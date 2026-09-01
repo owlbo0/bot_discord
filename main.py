@@ -1,0 +1,76 @@
+"""Entry point for the Discord community growth bot with TempVoice Panel & Voice Creator."""
+import asyncio
+
+import discord
+from discord.ext import commands
+
+from config import settings
+from db.database import initialize
+
+
+class GrowthBot(commands.Bot):
+    async def setup_hook(self):
+        db = await initialize()
+        await db.close()
+
+        extensions = (
+            "cogs.panel_hub",
+            "cogs.voice_creator",
+            "cogs.reminder_scheduler",
+            "cogs.streak",
+        )
+        for extension in extensions:
+            await self.load_extension(extension)
+
+        # Register persistent views for both TempVoice and Classic panels
+        from cogs.panel_hub import TempVoicePanelHubView, ClassicPanelHubView
+        self.add_view(TempVoicePanelHubView())
+        self.add_view(ClassicPanelHubView())
+
+        if settings.guild_id:
+            guild = discord.Object(id=settings.guild_id)
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+        else:
+            await self.tree.sync()
+
+
+intents = discord.Intents.default()
+intents.members = True
+intents.message_content = True
+intents.voice_states = True
+bot = GrowthBot(command_prefix="!", intents=intents)
+
+
+@bot.event
+async def on_ready():
+    print(f"Logged in as {bot.user}")
+
+
+@bot.event
+async def on_command_error(ctx, error):
+    print(
+        f"Command error in "
+        f"{getattr(ctx.command, 'qualified_name', 'unknown')}: {error!r}"
+    )
+    if not ctx.author:
+        return
+    try:
+        if ctx.interaction and ctx.interaction.response.is_done():
+            await ctx.followup.send(
+                "Lệnh gặp lỗi. Hãy xem cửa sổ PowerShell để biết chi tiết.",
+                ephemeral=True,
+            )
+        else:
+            await ctx.reply(
+                "Lệnh gặp lỗi. Hãy xem cửa sổ PowerShell để biết chi tiết.",
+                ephemeral=True,
+            )
+    except Exception:
+        pass
+
+
+try:
+    asyncio.run(bot.start(settings.token))
+except KeyboardInterrupt:
+    print("Bot đã được dừng an toàn.")

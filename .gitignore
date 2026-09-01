@@ -1,0 +1,31 @@
+# Environment & Secrets (CRITICAL)
+.env
+*.env
+
+# SQLite Databases & Local Data
+*.sqlite
+*.db
+*.sqlite3
+db_backup.sqlite
+
+# Python bytecode & cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+
+# Backups & Temp files
+*.bak
+*.tmp
+*.log
+
+# Virtual Environments
+venv/
+.venv/
+env/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
