@@ -1,24 +1,41 @@
-"""Voice Channel Creator & Multi-User Voice Tracker with Pomodoro Health Breaks & Celebrations."""
+"""Voice Channel Creator & Multi-User Voice Tracker with Pomodoro Health Breaks, Celebrations & Late Completion."""
 from __future__ import annotations
 
 import asyncio
-from datetime import date, datetime
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta
+import re
 
 import discord
 from discord.ext import commands, tasks
 
-from config import settings
+from config import local_now, settings
 from db.database import connection
+from utils.streak_helper import is_user_allowed, evaluate_daily_completion
 
-# active_sessions: {channel_id: {"cat_name": str, "guild_id": int, "is_temp": bool, "members": {user_id: {"session_seconds": int, "last_break_reminded_hour": int, "completed_notified": bool}}}}
+# active_sessions: {
+#     channel_id: {
+#         "cat_name": str,
+#         "guild_id": int,
+#         "is_temp": bool,
+#         "members": {
+#             user_id: {
+#                 "session_seconds": int,
+#                 "last_break_reminded_hour": int,
+#                 "completed_notified": bool,
+#                 "target_date_str": str,   # YYYY-MM-DD that this user's session targets
+#                 "joined_at_str": str,     # ISO timestamp when user joined
+#                 "is_late_eligible": bool, # True if joined before 23:00 on target_date
+#             }
+#         }
+#     }
+# }
 active_sessions: dict[int, dict] = {}
 pending_voice_intents: dict[int, dict] = {}
 
 
 def parse_time_to_seconds(val_str: str) -> int:
     """Parse time string like '4h', '30m', '1h30p', '2' into total seconds."""
-    s = val_str.lower().strip()
+    s = str(val_str).lower().strip()
     clean = s.replace(",", ".").replace(" ", "")
     try:
         hrs = float(clean)
@@ -27,7 +44,6 @@ def parse_time_to_seconds(val_str: str) -> int:
         pass
 
     total = 0
-    import re
     h_match = re.search(r"(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|tiếng|tieng|giờ|gio|h)", s)
     if h_match:
         total += int(float(h_match.group(1)) * 3600)
@@ -60,11 +76,12 @@ class VoiceSessionControlView(discord.ui.View):
     @discord.ui.button(label="Xem thời gian đã học/tập", emoji="📊", style=discord.ButtonStyle.primary, custom_id="voice_check_progress")
     async def check_progress(self, interaction: discord.Interaction, button: discord.ui.Button):
         uid = str(interaction.user.id)
-        today_str = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date().isoformat()
+        today_str = local_now().date().isoformat()
 
         async with connection() as db:
             row = await db.execute_fetchall(
-                "SELECT seconds_spent, target_seconds FROM voice_time_tracking WHERE discord_id=? AND category_name=? AND calendar_date=?",
+                "SELECT seconds_spent, target_seconds FROM voice_time_tracking "
+                "WHERE discord_id=? AND category_name=? AND calendar_date=?",
                 (uid, self.cat_name, today_str),
             )
             spent = row[0]["seconds_spent"] if row else 0
@@ -93,8 +110,8 @@ class VoiceCreator(commands.Cog):
     @tasks.loop(seconds=30)
     async def track_voice_timer(self):
         """Track active study/gym voice sessions for ALL members in the room every 30 seconds."""
-        now = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh"))
-        today_str = now.date().isoformat()
+        now = local_now()
+        current_today_str = now.date().isoformat()
 
         for ch_id, sess in list(active_sessions.items()):
             cat = sess["cat_name"]
@@ -124,23 +141,29 @@ class VoiceCreator(commands.Cog):
                 if stored_id not in current_member_ids:
                     sess["members"].pop(stored_id, None)
 
-            # Process every member currently in the room
+            # Process each member currently in the room
             for member in human_members:
                 uid = str(member.id)
 
-                # Initialize tracking for members joining later (e.g. friends joining 1 hour later)
+                # Initialize tracking for members joining later
                 if member.id not in sess["members"]:
+                    # Determine target_date: if joining after 23:00, target is current date.
+                    # If joining before 23:00, target is current date (and eligible for late completion if spans past midnight)
+                    is_late_ok = now.hour < 23
                     sess["members"][member.id] = {
                         "session_seconds": 0,
                         "last_break_reminded_hour": 0,
                         "completed_notified": False,
+                        "target_date_str": current_today_str,
+                        "joined_at_str": now.isoformat(),
+                        "is_late_eligible": is_late_ok,
                     }
                     try:
                         embed_join = discord.Embed(
                             title=f"👋 Chào mừng {member.display_name} vào phòng {cat.capitalize()}!",
                             description=(
                                 f"Bot đã tự động **bắt đầu tính giờ riêng** cho {member.mention}.\n"
-                                "Cứ sau mỗi 1 tiếng học, bot sẽ nhắc bạn nghỉ ngơi 5 phút để giữ gìn sức khỏe!"
+                                "Cứ sau mỗi 1 tiếng học, bot sẽ nhắc bạn nghỉ ngơi 5 phút để bảo vệ sức khỏe!"
                             ),
                             color=discord.Colour.blue(),
                         )
@@ -152,7 +175,7 @@ class VoiceCreator(commands.Cog):
                 m_data["session_seconds"] += 30
                 current_session_sec = m_data["session_seconds"]
 
-                # Health Break Reminder: Every 1 hour (3600 seconds) for this specific user
+                # Health Break Reminder: Every 1 hour (3600 seconds)
                 hours_passed = current_session_sec // 3600
                 if hours_passed > m_data.get("last_break_reminded_hour", 0):
                     m_data["last_break_reminded_hour"] = hours_passed
@@ -160,9 +183,9 @@ class VoiceCreator(commands.Cog):
                         embed_break = discord.Embed(
                             title="☕ Lời Nhắc Nghỉ Ngơi (Nghỉ 5 Phút)",
                             description=(
-                                f"**{member.mention} đã học liên tục được `{hours_passed} tiếng` rồi!**\n\n"
-                                "👉 Hãy tạm dừng 5 phút, đứng dậy vươn vai, uống một cốc nước và nhìn ra xa để thư giãn mắt nhé!\n"
-                                "*Nghỉ ngơi hợp lý sẽ giúp bạn tập trung và đạt hiệu suất cao hơn.*"
+                                f"**{member.mention} đã học/tập liên tục `{hours_passed} tiếng` rồi!**\n\n"
+                                "👉 Hãy tạm dừng 5 phút, đứng dậy vươn vai, uống cốc nước và thư giãn mắt nhé!\n"
+                                "*Nghỉ ngơi đúng nhịp sẽ giúp bạn duy trì phong độ tốt hơn.*"
                             ),
                             color=discord.Colour.teal(),
                         )
@@ -170,57 +193,123 @@ class VoiceCreator(commands.Cog):
                     except Exception:
                         pass
 
-                # Accumulate 30 seconds into Database for this specific member
+                # Target date calculation for Late Completion
+                target_date_str = m_data.get("target_date_str", current_today_str)
+
                 async with connection() as db:
+                    # Skip tracking if user is not in whitelist
+                    if not await is_user_allowed(db, member.id):
+                        continue
+
                     target_rows = await db.execute_fetchall(
                         "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
                         (uid, cat),
                     )
                     target_sec = parse_time_to_seconds(target_rows[0]["target_value"]) if target_rows else 3600
 
+                    # Accumulate 30 seconds into Database
                     await db.execute(
                         "INSERT INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) "
                         "VALUES(?,?,?,30,?) "
                         "ON CONFLICT(discord_id, category_name, calendar_date) DO UPDATE SET "
                         "seconds_spent = seconds_spent + 30, target_seconds = ?",
-                        (uid, cat, today_str, target_sec, target_sec),
+                        (uid, cat, target_date_str, target_sec, target_sec),
                     )
 
                     track_row = await db.execute_fetchall(
                         "SELECT seconds_spent, target_seconds FROM voice_time_tracking "
                         "WHERE discord_id=? AND category_name=? AND calendar_date=?",
-                        (uid, cat, today_str),
+                        (uid, cat, target_date_str),
                     )
-                    if track_row and track_row[0]["seconds_spent"] >= track_row[0]["target_seconds"]:
-                        await db.execute(
-                            "INSERT OR REPLACE INTO daily_target_completion"
-                            "(discord_id, category_name, calendar_date, done, done_at) "
-                            "VALUES(?,?,?,1,CURRENT_TIMESTAMP)",
-                            (uid, cat, today_str),
-                        )
-                        total_t = await db.execute_fetchall("SELECT COUNT(*) AS cnt FROM user_targets WHERE discord_id=?", (uid,))
-                        done_t = await db.execute_fetchall("SELECT COUNT(*) AS cnt FROM daily_target_completion WHERE discord_id=? AND calendar_date=? AND done=1", (uid, today_str))
-                        if total_t and done_t and total_t[0]["cnt"] > 0 and done_t[0]["cnt"] >= total_t[0]["cnt"]:
-                            await db.execute("INSERT OR REPLACE INTO daily_completion(discord_id, calendar_date, all_tasks_done) VALUES(?,?,1)", (uid, today_str))
 
-                        # Send Celebration message once per user
-                        if not m_data.get("completed_notified", False):
-                            m_data["completed_notified"] = True
-                            tgt_str = format_seconds_to_hm(target_sec)
-                            try:
-                                embed_done = discord.Embed(
-                                    title="🎉 CHÚC MỪNG HOÀN THÀNH MỤC TIÊU!",
-                                    description=(
-                                        f"Tuyệt vời quá {member.mention}! Bạn đã tích lũy đủ **`{tgt_str}`** cho mục tiêu **{cat.capitalize()}** hôm nay!\n\n"
-                                        "✨ **Tiến độ đã được tự động tích Done 100% vào chuỗi Streak của bạn.**"
-                                    ),
-                                    color=discord.Colour.green(),
-                                    timestamp=datetime.now(),
-                                )
-                                embed_done.set_footer(text="Giữ vững phong độ rèn luyện mỗi ngày nhé! 🔥")
-                                await channel.send(content=member.mention, embed=embed_done)
-                            except Exception:
+                    # If reached target for target_date
+                    if track_row and track_row[0]["seconds_spent"] >= track_row[0]["target_seconds"]:
+                        is_completed_past_midnight = (target_date_str != current_today_str)
+
+                        if is_completed_past_midnight:
+                            # User is completing late for yesterday's target
+                            # Check eligibility: must have joined before 23:00
+                            if not m_data.get("is_late_eligible", False):
+                                # Not eligible for late completion
                                 pass
+                            else:
+                                # Check how many late completions user already used in this challenge
+                                late_cnt_row = await db.execute_fetchall(
+                                    "SELECT COUNT(*) AS cnt FROM late_completions lc "
+                                    "WHERE lc.discord_id=? AND lc.completed_at >= COALESCE((SELECT started_at FROM challenge WHERE id=1), '2000-01-01')",
+                                    (uid,),
+                                )
+                                used_late_count = late_cnt_row[0]["cnt"] if late_cnt_row else 0
+
+                                if used_late_count >= 5:
+                                    if not m_data.get("completed_notified", False):
+                                        m_data["completed_notified"] = True
+                                        await channel.send(
+                                            f"⚠️ {member.mention}, bạn đã sử dụng hết **5/5 lần hoàn thành muộn** trong challenge này.\n"
+                                            f"Phiên này không được tính bù cho ngày hôm qua ({target_date_str}). Hãy sắp xếp hoàn thành trước 23:00 nhé!"
+                                        )
+                                else:
+                                    # Record late completion
+                                    await db.execute(
+                                        "INSERT OR IGNORE INTO late_completions(discord_id, calendar_date, completed_at) "
+                                        "VALUES(?,?,CURRENT_TIMESTAMP)",
+                                        (uid, target_date_str),
+                                    )
+                                    await db.execute(
+                                        "INSERT OR REPLACE INTO daily_target_completion"
+                                        "(discord_id, category_name, calendar_date, done, done_at) "
+                                        "VALUES(?,?,?,1,CURRENT_TIMESTAMP)",
+                                        (uid, cat, target_date_str),
+                                    )
+                                    await evaluate_daily_completion(db, uid, target_date_str)
+
+                                    if not m_data.get("completed_notified", False):
+                                        m_data["completed_notified"] = True
+                                        new_cnt = used_late_count + 1
+                                        warning_msg = ""
+                                        if new_cnt >= 3 and new_cnt < 5:
+                                            warning_msg = f"\n\n⚠️ **Lưu ý sức khỏe:** Bạn đã dùng **{new_cnt}/5 lần hoàn thành muộn** trong challenge này. Hãy cố gắng vào room sớm hơn trước 23:00 nhé!"
+                                        elif new_cnt == 5:
+                                            warning_msg = f"\n\n🚨 **CẢNH BÁO:** Bạn đã dùng lần thứ **5/5 (tối đa)** hoàn thành muộn. Từ lần sau nếu quá 23:00 chưa xong sẽ bị mất Streak!"
+
+                                        embed_late = discord.Embed(
+                                            title="🌙 HOÀN THÀNH MỤC TIÊU MUỘN HỢP LỆ!",
+                                            description=(
+                                                f"Chúc mừng {member.mention}! Bạn đã hoàn thành **{cat.capitalize()}** cho ngày {target_date_str}!\n"
+                                                f"✨ Streak ngày hôm qua đã được bảo vệ thành công.{warning_msg}"
+                                            ),
+                                            color=discord.Colour.gold(),
+                                            timestamp=now,
+                                        )
+                                        await channel.send(content=member.mention, embed=embed_late)
+                        else:
+                            # Normal on-time completion (before 23:00 or within the day)
+                            await db.execute(
+                                "INSERT OR REPLACE INTO daily_target_completion"
+                                "(discord_id, category_name, calendar_date, done, done_at) "
+                                "VALUES(?,?,?,1,CURRENT_TIMESTAMP)",
+                                (uid, cat, target_date_str),
+                            )
+                            await evaluate_daily_completion(db, uid, target_date_str)
+
+                            if not m_data.get("completed_notified", False):
+                                m_data["completed_notified"] = True
+                                tgt_str = format_seconds_to_hm(target_sec)
+                                try:
+                                    embed_done = discord.Embed(
+                                        title="🎉 CHÚC MỪNG HOÀN THÀNH MỤC TIÊU!",
+                                        description=(
+                                            f"Tuyệt vời quá {member.mention}! Bạn đã tích lũy đủ **`{tgt_str}`** cho mục tiêu **{cat.capitalize()}** hôm nay!\n\n"
+                                            "✨ **Tiến độ đã được tự động ghi nhận 100% vào chuỗi Streak của bạn.**"
+                                        ),
+                                        color=discord.Colour.green(),
+                                        timestamp=now,
+                                    )
+                                    embed_done.set_footer(text="Giữ vững phong độ rèn luyện mỗi ngày nhé! 🔥")
+                                    await channel.send(content=member.mention, embed=embed_done)
+                                except Exception:
+                                    pass
+
                     await db.commit()
 
     @commands.Cog.listener()
@@ -231,10 +320,18 @@ class VoiceCreator(commands.Cog):
 
         if after.channel:
             ch_name_lower = after.channel.name.lower()
-            is_creator_channel = "creator channel" in ch_name_lower or "+" in ch_name_lower or "creator" in ch_name_lower
+            # Only trigger room creation if entering the designated Creator Channel
+            is_creator_channel = "creator channel" in ch_name_lower or ch_name_lower.startswith("➕") or "tạo phòng" in ch_name_lower
 
-            intent = pending_voice_intents.get(member.id)
-            if is_creator_channel or intent:
+            if is_creator_channel:
+                async with connection() as db:
+                    if not await is_user_allowed(db, member.id):
+                        try:
+                            await member.send("⛔ Bạn chưa được Host thêm vào danh sách thử nghiệm. Hãy liên hệ Host để được thêm nhé!")
+                        except Exception:
+                            pass
+                        return
+
                 intent = pending_voice_intents.pop(member.id, None)
                 cat = intent["cat_name"] if intent else "study"
                 target_sec = intent["target_seconds"] if intent else 3600
@@ -255,7 +352,7 @@ class VoiceCreator(commands.Cog):
                         new_channel = await guild.create_voice_channel(
                             name=channel_name,
                             category=category,
-                            user_limit=0,  # Không giới hạn người
+                            user_limit=0,  # Unlimited members
                             reason=f"Tạo phòng {cat} tự động cho {member.display_name}",
                         )
                         await member.move_to(new_channel)
@@ -264,6 +361,8 @@ class VoiceCreator(commands.Cog):
                     except Exception as e:
                         print(f"Lỗi tạo voice room: {e}")
 
+                now = local_now()
+                is_late_ok = now.hour < 23
                 active_sessions[target_voice_channel.id] = {
                     "cat_name": cat,
                     "guild_id": guild.id,
@@ -273,6 +372,9 @@ class VoiceCreator(commands.Cog):
                             "session_seconds": 0,
                             "last_break_reminded_hour": 0,
                             "completed_notified": False,
+                            "target_date_str": now.date().isoformat(),
+                            "joined_at_str": now.isoformat(),
+                            "is_late_eligible": is_late_ok,
                         }
                     },
                 }
@@ -284,14 +386,14 @@ class VoiceCreator(commands.Cog):
                         title=f"🟢 Phiên {cat.capitalize()} Đã Bắt Đầu!",
                         description=(
                             f"Chào mừng {member.mention} và các bạn cùng phòng đến với không gian rèn luyện!\n\n"
-                            f"• 🎯 **Mục tiêu của bạn:** `{tgt_disp}`\n"
-                            f"• 👥 **Nhiều người cùng học:** Bất kỳ ai tham gia phòng đều được **tính giờ độc lập theo thời điểm vào phòng**.\n"
-                            f"• ⏳ **Trạng thái:** Bot đang tự động tính giờ (mỗi 30s ghi nhận DB)\n"
-                            f"• ☕ **Nghỉ ngơi lành mạnh:** Cứ sau mỗi **1 tiếng**, bot sẽ tự động nhắc bạn nghỉ 5 phút.\n"
-                            f"• 🏆 **Tự động hoàn thành:** Đủ giờ sẽ tự động tick Done 100% vào Streak!"
+                            f"• 🎯 **Mục tiêu cá nhân:** `{tgt_disp}`\n"
+                            f"• 👥 **Học cùng bạn bè:** Mỗi thành viên vào phòng đều được **tính giờ độc lập**.\n"
+                            f"• ⏳ **Tự động tính giờ:** Cứ mỗi 30s bot tự động lưu vào hệ thống.\n"
+                            f"• ☕ **Lời nhắc nghỉ ngơi:** Cứ mỗi **1 tiếng**, bot sẽ nhắc bạn nghỉ 5 phút.\n"
+                            f"• 🌙 **Vào trước 23:00:** Được phép học qua nửa đêm (tối đa 5 lần/challenge)."
                         ),
                         color=discord.Colour.from_rgb(34, 197, 94),
-                        timestamp=datetime.now(),
+                        timestamp=now,
                     )
                     embed_start.set_footer(text="Nhấn nút bên dưới để xem thời gian đã tích lũy bất kỳ lúc nào")
                     view = VoiceSessionControlView(cat_name=cat, target_sec=target_sec)

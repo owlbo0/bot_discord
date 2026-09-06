@@ -64,6 +64,52 @@ CREATE TABLE IF NOT EXISTS challenge (
     started_at TIMESTAMP,
     ended_at TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS allowed_users (
+    discord_id TEXT PRIMARY KEY,
+    added_by TEXT NOT NULL,
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS server_settings (
+    setting_key TEXT PRIMARY KEY,
+    setting_value TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_busy_schedule (
+    discord_id TEXT PRIMARY KEY,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS busy_date_overrides (
+    discord_id TEXT NOT NULL,
+    busy_date DATE NOT NULL,
+    start_time TEXT,
+    end_time TEXT,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (discord_id, busy_date)
+);
+
+CREATE TABLE IF NOT EXISTS voice_sessions (
+    discord_id TEXT NOT NULL,
+    category_name TEXT NOT NULL,
+    session_date DATE NOT NULL,
+    channel_id TEXT,
+    is_active BOOLEAN DEFAULT 0,
+    started_at TIMESTAMP NOT NULL,
+    last_active_at TIMESTAMP,
+    PRIMARY KEY (discord_id, category_name)
+);
+
+CREATE TABLE IF NOT EXISTS late_completions (
+    discord_id TEXT NOT NULL,
+    calendar_date DATE NOT NULL,
+    completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (discord_id, calendar_date)
+);
 """
 
 DEFAULT_CATEGORIES = [
@@ -88,6 +134,23 @@ async def connection():
         yield db
     finally:
         await db.close()
+
+
+async def get_setting(db, key: str) -> str | None:
+    row = await db.execute_fetchall(
+        "SELECT setting_value FROM server_settings WHERE setting_key=?", (key,)
+    )
+    return row[0]["setting_value"] if row else None
+
+
+async def set_setting(db, key: str, value: str) -> None:
+    await db.execute(
+        "INSERT INTO server_settings(setting_key, setting_value, updated_at) "
+        "VALUES(?,?,CURRENT_TIMESTAMP) "
+        "ON CONFLICT(setting_key) DO UPDATE SET "
+        "setting_value=excluded.setting_value, updated_at=CURRENT_TIMESTAMP",
+        (key, value),
+    )
 
 
 async def initialize():

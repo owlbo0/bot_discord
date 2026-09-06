@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import io
+import aiohttp
 import calendar as _cal
 from datetime import date, datetime, timedelta
 
 import discord
 from discord.ext import commands
 
-from config import settings
+from config import local_now, settings
 from db.database import connection
 from utils.stats_card import render_stats_card
+from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
 
 CATEGORY_CONFIG = {
     "meal": {"label": "Meal", "emoji": "🍲"},
@@ -20,10 +22,8 @@ CATEGORY_CONFIG = {
     "sleep": {"label": "Sleep", "emoji": "😴"},
 }
 
-# ── Helpers ────────────────────────────────────────────────────────────
 
-
-async def _ensure_user(db, author):
+async def _ensure_user(db, author: discord.User | discord.Member):
     await db.execute(
         "INSERT OR IGNORE INTO users(discord_id, username, joined_at) "
         "VALUES(?,?,CURRENT_TIMESTAMP)",
@@ -31,29 +31,9 @@ async def _ensure_user(db, author):
     )
 
 
-async def _refresh_streak(db, discord_id: str, today: date) -> None:
-    rows = await db.execute_fetchall(
-        "SELECT calendar_date FROM daily_completion "
-        "WHERE discord_id=? AND all_tasks_done=1 ORDER BY calendar_date DESC",
-        (discord_id,),
-    )
-    completed = {date.fromisoformat(str(row["calendar_date"])) for row in rows}
-    streak = 0
-    cursor = today
-    while cursor in completed:
-        streak += 1
-        cursor -= timedelta(days=1)
-
-    await db.execute(
-        "UPDATE users SET current_streak=?, max_streak=MAX(max_streak, ?) "
-        "WHERE discord_id=?",
-        (streak, streak, discord_id),
-    )
-
-
-async def _build_duolingo_stats_card(db, member: discord.Member) -> io.BytesIO:
+async def _build_duolingo_stats_card(db, member: discord.Member | discord.User) -> io.BytesIO:
     uid = str(member.id)
-    today = date.today()
+    today = local_now().date()
 
     # 1. User configured targets
     target_rows = await db.execute_fetchall(
@@ -71,13 +51,14 @@ async def _build_duolingo_stats_card(db, member: discord.Member) -> io.BytesIO:
     today_done_cats = {r["category_name"] for r in comp_rows}
     today_completions = {k: (k in today_done_cats) for k in user_targets}
 
-    # 3. User streak info
+    # 3. User streak info & mascot
+    curr_streak = await refresh_user_streak(db, uid, today)
     user_row = await db.execute_fetchall(
-        "SELECT current_streak, max_streak FROM users WHERE discord_id=?",
+        "SELECT max_streak, mascot_url FROM users WHERE discord_id=?",
         (uid,),
     )
-    curr_streak = user_row[0]["current_streak"] if user_row else 0
-    max_streak = user_row[0]["max_streak"] if user_row else 0
+    max_streak = user_row[0]["max_streak"] if user_row else curr_streak
+    mascot_url = user_row[0]["mascot_url"] if user_row else None
 
     # 4. Month statuses
     _, last_day = _cal.monthrange(today.year, today.month)
@@ -131,6 +112,17 @@ async def _build_duolingo_stats_card(db, member: discord.Member) -> io.BytesIO:
         except Exception:
             pass
 
+    # Mascot bytes
+    mascot_bytes = None
+    if mascot_url:
+        try:
+            async with aiohttp.ClientSession() as session:
+                async with session.get(mascot_url, timeout=5) as resp:
+                    if resp.status == 200:
+                        mascot_bytes = await resp.read()
+        except Exception:
+            pass
+
     return render_stats_card(
         username=member.name,
         display_name=member.display_name,
@@ -144,6 +136,7 @@ async def _build_duolingo_stats_card(db, member: discord.Member) -> io.BytesIO:
         month=today.month,
         day_statuses=day_statuses,
         today_day=today.day,
+        mascot_bytes=mascot_bytes,
     )
 
 
@@ -184,37 +177,19 @@ class DoneView(discord.ui.View):
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.user_id:
             return await interaction.response.send_message("Bảng chọn này không thuộc về bạn.", ephemeral=True)
+        uid = str(self.user_id)
+        today_str = local_now().date().isoformat()
+
         async with connection() as db:
-            today_str = date.today().isoformat()
             for cat in self.select.values:
                 await db.execute(
                     "INSERT OR REPLACE INTO daily_target_completion"
                     "(discord_id, category_name, calendar_date, done, done_at) "
                     "VALUES(?,?,?,1,CURRENT_TIMESTAMP)",
-                    (str(self.user_id), cat, today_str),
+                    (uid, cat, today_str),
                 )
+            await evaluate_daily_completion(db, uid, today_str)
             await db.commit()
-
-            # Check if all user targets are done today
-            total_rows = await db.execute_fetchall(
-                "SELECT COUNT(*) AS cnt FROM user_targets WHERE discord_id=?",
-                (str(self.user_id),),
-            )
-            done_rows = await db.execute_fetchall(
-                "SELECT COUNT(*) AS cnt FROM daily_target_completion "
-                "WHERE discord_id=? AND calendar_date=? AND done=1",
-                (str(self.user_id), today_str),
-            )
-            total = total_rows[0]["cnt"] if total_rows else 0
-            done = done_rows[0]["cnt"] if done_rows else 0
-            if total > 0 and done >= total:
-                await db.execute(
-                    "INSERT OR REPLACE INTO daily_completion"
-                    "(discord_id, calendar_date, all_tasks_done) VALUES(?,?,1)",
-                    (str(self.user_id), today_str),
-                )
-                await _refresh_streak(db, str(self.user_id), date.today())
-                await db.commit()
 
         await interaction.response.edit_message(content="✅ Đã ghi nhận hoàn thành mục tiêu hôm nay!", view=None)
 
@@ -225,7 +200,7 @@ class DoneView(discord.ui.View):
 class StatsButtonsView(discord.ui.View):
     """Stats card view with in-place refresh button."""
 
-    def __init__(self, member: discord.Member):
+    def __init__(self, member: discord.Member | discord.User):
         super().__init__(timeout=300)
         self.member = member
 
@@ -252,9 +227,12 @@ class Streak(commands.Cog):
     async def done(self, ctx):
         await ctx.defer(ephemeral=True)
         uid = str(ctx.author.id)
-        today_str = date.today().isoformat()
+        today_str = local_now().date().isoformat()
 
         async with connection() as db:
+            if not await is_user_allowed(db, ctx.author.id):
+                return await ctx.send("⛔ Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
+
             await _ensure_user(db, ctx.author)
             await db.commit()
 
@@ -275,7 +253,7 @@ class Streak(commands.Cog):
                 )
             if not all_targets:
                 return await ctx.send(
-                    "⚠️ Bạn chưa cài đặt mục tiêu nào. Hãy gõ `/task` để cài đặt mục tiêu trước nhé!",
+                    "⚠️ Bạn chưa cài đặt mục tiêu nào. Hãy nhấn nút **Mục tiêu** trên bảng điều khiển để cài đặt nhé!",
                     ephemeral=True,
                 )
             return await ctx.send("✅ Bạn đã hoàn thành hết mục tiêu hôm nay!", ephemeral=True)
@@ -288,6 +266,9 @@ class Streak(commands.Cog):
         target = member or ctx.author
 
         async with connection() as db:
+            if not await is_user_allowed(db, ctx.author.id):
+                return await ctx.send("⛔ Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
+
             await _ensure_user(db, target)
             await db.commit()
             buf = await _build_duolingo_stats_card(db, target)
@@ -298,11 +279,14 @@ class Streak(commands.Cog):
             ephemeral=True,
         )
 
-    @commands.hybrid_command(name="freeze", description="Dùng một lượt freeze")
+    @commands.hybrid_command(name="freeze", description="Dùng một lượt freeze bảo vệ streak")
     async def freeze(self, ctx):
-        today = date.today()
+        today = local_now().date()
         uid = str(ctx.author.id)
         async with connection() as db:
+            if not await is_user_allowed(db, ctx.author.id):
+                return await ctx.reply("⛔ Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
+
             await _ensure_user(db, ctx.author)
             row = await db.execute_fetchall(
                 "SELECT streak_freeze_available FROM users WHERE discord_id=?",
@@ -328,16 +312,16 @@ class Streak(commands.Cog):
                 "VALUES(?,?,1)",
                 (uid, today.isoformat()),
             )
-            await _refresh_streak(db, uid, today)
+            await refresh_user_streak(db, uid, today)
             await db.commit()
-        await ctx.reply("❄️ Đã dùng một lượt freeze.", ephemeral=True)
+        await ctx.reply("❄️ Đã dùng một lượt freeze thành công!", ephemeral=True)
 
     @commands.hybrid_command(name="leaderboard", description="Xem bảng xếp hạng streak")
     async def leaderboard(self, ctx):
         async with connection() as db:
             rows = await db.execute_fetchall(
                 "SELECT discord_id, current_streak, max_streak "
-                "FROM users ORDER BY current_streak DESC, max_streak DESC LIMIT 10"
+                "FROM users WHERE is_active=1 ORDER BY current_streak DESC, max_streak DESC LIMIT 10"
             )
         if not rows:
             return await ctx.reply("Chưa có dữ liệu streak.", ephemeral=True)
@@ -346,7 +330,7 @@ class Streak(commands.Cog):
         medals = ["🥇", "🥈", "🥉"]
         for i, r in enumerate(rows):
             medal = medals[i] if i < 3 else f"**{i+1}.**"
-            lines.append(f"{medal} <@{r['discord_id']}> — 🔥 {r['current_streak']} ngày (max: {r['max_streak']})")
+            lines.append(f"{medal} <@{r['discord_id']}> — 🔥 {r['current_streak']} ngày (kỷ lục: {r['max_streak']})")
         await ctx.reply("**🏆 Leaderboard**\n" + "\n".join(lines))
 
 

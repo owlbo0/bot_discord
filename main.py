@@ -22,8 +22,9 @@ class GrowthBot(commands.Bot):
         for extension in extensions:
             await self.load_extension(extension)
 
-        # Register persistent views for both TempVoice and Classic panels
-        from cogs.panel_hub import TempVoicePanelHubView, ClassicPanelHubView
+        # Register persistent views for Habit, TempVoice, and Classic panels
+        from cogs.panel_hub import HabitPanelView, TempVoicePanelHubView, ClassicPanelHubView
+        self.add_view(HabitPanelView())
         self.add_view(TempVoicePanelHubView())
         self.add_view(ClassicPanelHubView())
 

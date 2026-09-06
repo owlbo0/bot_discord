@@ -1,6 +1,7 @@
 """Environment-backed configuration. Copy .env.example to .env."""
 import os
 from dataclasses import dataclass
+from datetime import datetime
 from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
@@ -16,3 +17,8 @@ class Settings:
     timezone: ZoneInfo = ZoneInfo("Asia/Ho_Chi_Minh")
 
 settings = Settings()
+
+
+def local_now() -> datetime:
+    """Return the single authoritative clock used for habits and streaks."""
+    return datetime.now(settings.timezone)

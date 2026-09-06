@@ -1,14 +1,17 @@
-"""Daily 06:00 and 23:00 Automated Scheduler in #set-mission."""
-from datetime import date, datetime
+"""Automated Scheduler in #set-mission: 06:00 Kickoff, 23:00 Night Recap & Hourly Free-Time Reminders."""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
-
 import discord
+from discord.ext import commands, tasks
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from discord.ext import commands
 
-from config import settings
-from db.database import connection
+from config import local_now, settings
+from db.database import connection, get_setting
 from utils.stats_card import format_display_val
+from utils.streak_helper import is_user_allowed, evaluate_daily_completion
+from cogs.voice_creator import active_sessions
 
 CATEGORY_EMOJIS = {
     "meal": "🍲",
@@ -22,27 +25,59 @@ CATEGORY_EMOJIS = {
 class ReminderScheduler(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
-        self.scheduler = AsyncIOScheduler(timezone=ZoneInfo("Asia/Ho_Chi_Minh"))
+        self.scheduler = AsyncIOScheduler(timezone=settings.timezone)
         # 06:00 Morning Kickoff
         self.scheduler.add_job(self.morning_kickoff, "cron", hour=6, minute=0, id="morning_6h", replace_existing=True)
         # 23:00 Night Recap
         self.scheduler.add_job(self.night_recap, "cron", hour=23, minute=0, id="night_23h", replace_existing=True)
         self.scheduler.start()
 
+        # In-memory timestamp tracker: {user_id: datetime of last free-time reminder}
+        self.last_free_reminded: dict[str, datetime] = {}
+        self.hourly_free_time_check.start()
+
+    def cog_unload(self):
+        self.scheduler.shutdown(wait=False)
+        self.hourly_free_time_check.cancel()
+
+    async def _get_target_channel(self) -> discord.TextChannel | None:
+        """Find the mission channel from config or database server_settings."""
+        ch_id = settings.channel_id
+        if ch_id:
+            ch = self.bot.get_channel(ch_id)
+            if ch:
+                return ch
+
+        async with connection() as db:
+            saved_id = await get_setting(db, "mission_channel_id")
+            if saved_id:
+                try:
+                    ch = self.bot.get_channel(int(saved_id))
+                    if ch:
+                        return ch
+                except ValueError:
+                    pass
+        return None
+
     async def morning_kickoff(self):
         """06:00 AM: Announce daily targets to all active users in #set-mission."""
-        channel = self.bot.get_channel(settings.channel_id)
+        channel = await self._get_target_channel()
         if not channel:
             return
 
         async with connection() as db:
-            active_users = await db.execute_fetchall("SELECT discord_id, username FROM users WHERE is_active=1")
+            active_users = await db.execute_fetchall(
+                "SELECT discord_id, username FROM users WHERE is_active=1"
+            )
             if not active_users:
                 return
 
             lines = []
             for u in active_users:
                 uid = u["discord_id"]
+                if not await is_user_allowed(db, uid):
+                    continue
+
                 targets = await db.execute_fetchall(
                     "SELECT category_name, target_value FROM user_targets WHERE discord_id=?",
                     (uid,),
@@ -63,36 +98,45 @@ class ReminderScheduler(commands.Cog):
         if lines:
             embed = discord.Embed(
                 title="🌅 Chào Buổi Sáng — Mục Tiêu Ngày Mới (06:00)",
-                description="Chúc các bạn một ngày mới tràn đầy năng lượng! Dưới đây là mục tiêu hôm nay của bạn:\n\n" + "\n".join(lines),
+                description="Chúc các bạn một ngày mới nhiều năng lượng! Dưới đây là mục tiêu hôm nay của bạn:\n\n" + "\n".join(lines),
                 color=discord.Colour.orange(),
-                timestamp=datetime.now(),
+                timestamp=local_now(),
             )
-            embed.set_footer(text="Hãy dùng các nút bên dưới kênh #set-mission để hoàn thành nhé!")
+            embed.set_footer(text="Hãy dùng các nút bên dưới kênh #set-mission để cập nhật tiến độ nhé!")
             await channel.send(embed=embed)
 
     async def night_recap(self):
-        """23:00 PM: Announce daily completion recap to active users in #set-mission."""
-        channel = self.bot.get_channel(settings.channel_id)
+        """23:00 PM: Announce daily completion recap & evaluate streak rules in #set-mission."""
+        channel = await self._get_target_channel()
         if not channel:
             return
 
-        today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+        today = local_now().date()
         today_str = today.isoformat()
 
         async with connection() as db:
-            active_users = await db.execute_fetchall("SELECT discord_id, username, current_streak, max_streak FROM users WHERE is_active=1")
+            active_users = await db.execute_fetchall(
+                "SELECT discord_id, username, current_streak, max_streak FROM users WHERE is_active=1"
+            )
             if not active_users:
                 return
 
             lines = []
             for u in active_users:
                 uid = u["discord_id"]
-                targets = await db.execute_fetchall("SELECT category_name, target_value FROM user_targets WHERE discord_id=?", (uid,))
+                if not await is_user_allowed(db, uid):
+                    continue
+
+                targets = await db.execute_fetchall(
+                    "SELECT category_name, target_value FROM user_targets WHERE discord_id=?",
+                    (uid,),
+                )
                 if not targets:
                     continue
 
                 comp_rows = await db.execute_fetchall(
-                    "SELECT category_name FROM daily_target_completion WHERE discord_id=? AND calendar_date=? AND done=1",
+                    "SELECT category_name FROM daily_target_completion "
+                    "WHERE discord_id=? AND calendar_date=? AND done=1",
                     (uid, today_str),
                 )
                 done_cats = {r["category_name"] for r in comp_rows}
@@ -103,26 +147,31 @@ class ReminderScheduler(commands.Cog):
                     emoji = CATEGORY_EMOJIS.get(cat, "📌")
                     is_done = cat in done_cats
                     disp = format_display_val(cat, t["target_value"])
+                    icon = "✅" if is_done else "❌"
+                    recap_parts.append(f"{icon} {emoji} {cat.capitalize()} ({disp})")
 
-                    if cat in ("study", "gym", "sleep"):
-                        status_str = "100%" if is_done else "0%"
-                    elif cat in ("meal", "drink"):
-                        val_num = t["target_value"].split()[0]
-                        unit = "bữa" if cat == "meal" else "lít"
-                        status_str = f"{val_num}/{val_num} {unit}" if is_done else f"0/{val_num} {unit}"
-                    else:
-                        status_str = "100%" if is_done else "0%"
+                # Check if user is currently inside an active voice room started before 23:00 (late completion in progress)
+                is_currently_in_late_voice = False
+                for ch_id, sess in active_sessions.items():
+                    if int(uid) in sess.get("members", {}):
+                        m_info = sess["members"][int(uid)]
+                        if m_info.get("is_late_eligible", False):
+                            is_currently_in_late_voice = True
+                            break
 
-                    recap_parts.append(f"{emoji} {cat.capitalize()} ({status_str})")
+                all_done = await evaluate_daily_completion(db, uid, today_str)
 
-                # Update streak: Keep streak if active
-                if done_cats:
-                    new_streak = u["current_streak"] + 1
-                    new_max = max(u["max_streak"], new_streak)
-                    await db.execute("UPDATE users SET current_streak=?, max_streak=? WHERE discord_id=?", (new_streak, new_max, uid))
-                    await db.execute("INSERT OR REPLACE INTO daily_completion(discord_id, calendar_date, all_tasks_done) VALUES(?,?,?)", (uid, today_str, 1 if len(done_cats) >= len(targets) else 0))
-
-                lines.append(f"<@{uid}> — " + ", ".join(recap_parts))
+                if all_done:
+                    lines.append(f"<@{uid}> — 🔥 **Hoàn thành 100%!** (" + ", ".join(recap_parts) + ")")
+                elif is_currently_in_late_voice:
+                    lines.append(f"<@{uid}> — ⏳ **Đang học nước rút qua 23:00!** (" + ", ".join(recap_parts) + ")")
+                else:
+                    # Failed today's challenge: streak resets to 0
+                    await db.execute(
+                        "UPDATE users SET current_streak=0 WHERE discord_id=?",
+                        (uid,),
+                    )
+                    lines.append(f"<@{uid}> — 💔 **Chưa hoàn thành đủ mục tiêu** (" + ", ".join(recap_parts) + ")")
 
             await db.commit()
 
@@ -131,13 +180,119 @@ class ReminderScheduler(commands.Cog):
                 title="🌙 Tổng Kết Mục Tiêu Trong Ngày (23:00)",
                 description="Đã tới 23:00! Dưới đây là kết quả hoàn thành hôm nay của các thành viên:\n\n" + "\n".join(lines),
                 color=discord.Colour.purple(),
-                timestamp=datetime.now(),
+                timestamp=local_now(),
             )
-            embed.set_footer(text="Bảng điều khiển 11 nút vẫn sẵn sàng cho ngày mới!")
+            embed.set_footer(text="Ai hoàn thành đủ tất cả mục tiêu đã chọn sẽ được cộng Streak! 🔥")
             await channel.send(embed=embed)
 
-    def cog_unload(self):
-        self.scheduler.shutdown(wait=False)
+    @tasks.loop(minutes=15)
+    async def hourly_free_time_check(self):
+        """Every 15 minutes, check if any active user is currently in their FREE TIME and has pending voice tasks."""
+        now = local_now()
+        # Only remind between 07:00 and 22:30
+        if now.hour < 7 or now.hour >= 23:
+            return
+
+        channel = await self._get_target_channel()
+        if not channel:
+            return
+
+        today_str = now.date().isoformat()
+        current_time_str = now.strftime("%H:%M")
+
+        # Find all users currently inside voice channels in the guild
+        guild = channel.guild
+        voice_active_uids = {m.id for vc in guild.voice_channels for m in vc.members}
+
+        async with connection() as db:
+            active_users = await db.execute_fetchall(
+                "SELECT discord_id FROM users WHERE is_active=1"
+            )
+
+            for u in active_users:
+                uid = u["discord_id"]
+                if not await is_user_allowed(db, uid):
+                    continue
+
+                # If user is currently in voice, skip reminder
+                if int(uid) in voice_active_uids:
+                    continue
+
+                # Check if user has incomplete Study or Gym tasks today
+                pending_voice_cats = []
+                for cat in ("study", "gym"):
+                    target_row = await db.execute_fetchall(
+                        "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
+                        (uid, cat),
+                    )
+                    if not target_row:
+                        continue
+
+                    done_row = await db.execute_fetchall(
+                        "SELECT 1 FROM daily_target_completion WHERE discord_id=? AND category_name=? AND calendar_date=? AND done=1",
+                        (uid, cat, today_str),
+                    )
+                    if not done_row:
+                        pending_voice_cats.append((cat, target_row[0]["target_value"]))
+
+                if not pending_voice_cats:
+                    continue  # No pending study/gym
+
+                # Check user's schedule to see if they are currently FREE
+                is_busy = False
+                # 1. Check one-day override first
+                override = await db.execute_fetchall(
+                    "SELECT start_time, end_time FROM busy_date_overrides WHERE discord_id=? AND busy_date=?",
+                    (uid, today_str),
+                )
+                if override:
+                    sh, eh = override[0]["start_time"], override[0]["end_time"]
+                    if sh is not None and eh is not None:
+                        if sh <= current_time_str <= eh:
+                            is_busy = True
+                else:
+                    # 2. Check general recurring busy schedule
+                    normal = await db.execute_fetchall(
+                        "SELECT start_time, end_time FROM user_busy_schedule WHERE discord_id=?",
+                        (uid,),
+                    )
+                    if normal:
+                        sh, eh = normal[0]["start_time"], normal[0]["end_time"]
+                        if sh <= current_time_str <= eh:
+                            is_busy = True
+
+                if is_busy:
+                    continue  # User is in busy slot, do not disturb
+
+                # User is FREE and has unfinished tasks!
+                # Rate limit: remind at most once per 55 minutes
+                last_time = self.last_free_reminded.get(uid)
+                if last_time and (now - last_time) < timedelta(minutes=55):
+                    continue
+
+                self.last_free_reminded[uid] = now
+
+                # Send reminder to the channel
+                remind_parts = [f"**{c.capitalize()}** (`{v}`)" for c, v in pending_voice_cats]
+                embed = discord.Embed(
+                    title="⏰ Lời Nhắc Khung Giờ Rảnh",
+                    description=(
+                        f"Chào <@{uid}>! Hiện tại bạn đang có thời gian rảnh rỗi.\n"
+                        f"Mục tiêu hôm nay còn: {', '.join(remind_parts)}.\n\n"
+                        f"👉 Hãy bấm vào kênh voice **`➕ Creator Channel`** để vào phòng và bắt đầu tích lũy giờ nhé!"
+                    ),
+                    color=discord.Colour.teal(),
+                    timestamp=now,
+                )
+                embed.set_footer(text="Bot tự động nhắc 1 tiếng/lần khi bạn đang rảnh và chưa vào phòng voice.")
+                try:
+                    await channel.send(content=f"<@{uid}>", embed=embed)
+                except Exception:
+                    pass
+
+    @hourly_free_time_check.before_loop
+    async def before_hourly_check(self):
+        await self.bot.wait_until_ready()
 
 
 async def setup(bot):
