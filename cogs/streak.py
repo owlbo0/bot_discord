@@ -1,8 +1,7 @@
-"""Streak cog – /done, /stats, /freeze, /leaderboard with light-theme Duolingo streak stats card."""
+"""Streak cog – /done, /stats, /freeze, /leaderboard with Discord Embed & clean vector calendar grid."""
 from __future__ import annotations
 
 import io
-import aiohttp
 import calendar as _cal
 from datetime import date, datetime, timedelta
 
@@ -11,7 +10,7 @@ from discord.ext import commands
 
 from config import local_now, settings
 from db.database import connection
-from utils.stats_card import render_stats_card
+from utils.stats_card import build_streak_embed, render_calendar_grid, format_display_val
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
 
 CATEGORY_CONFIG = {
@@ -31,7 +30,7 @@ async def _ensure_user(db, author: discord.User | discord.Member):
     )
 
 
-async def _build_duolingo_stats_card(db, member: discord.Member | discord.User) -> io.BytesIO:
+async def _build_duolingo_stats(db, member: discord.Member | discord.User) -> tuple[discord.Embed, discord.File]:
     uid = str(member.id)
     today = local_now().date()
 
@@ -104,40 +103,23 @@ async def _build_duolingo_stats_card(db, member: discord.Member | discord.User) 
             else:
                 day_statuses[d] = "none"
 
-    # Avatar bytes
-    avatar_bytes: bytes | None = None
-    if member.display_avatar:
-        try:
-            avatar_bytes = await member.display_avatar.read()
-        except Exception:
-            pass
-
-    # Mascot bytes
-    mascot_bytes = None
-    if mascot_url:
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(mascot_url, timeout=5) as resp:
-                    if resp.status == 200:
-                        mascot_bytes = await resp.read()
-        except Exception:
-            pass
-
-    return render_stats_card(
-        username=member.name,
-        display_name=member.display_name,
-        discord_id=uid,
-        avatar_bytes=avatar_bytes,
+    embed = build_streak_embed(
+        member=member,
         user_targets=user_targets,
         today_completions=today_completions,
         current_streak=curr_streak,
         max_streak=max_streak,
+        mascot_url=mascot_url,
+    )
+
+    cal_buf = render_calendar_grid(
         year=today.year,
         month=today.month,
         day_statuses=day_statuses,
         today_day=today.day,
-        mascot_bytes=mascot_bytes,
     )
+    file = discord.File(cal_buf, filename="calendar.png")
+    return embed, file
 
 
 # ── Done UI ────────────────────────────────────────────────────────────
@@ -198,7 +180,7 @@ class DoneView(discord.ui.View):
 
 
 class StatsButtonsView(discord.ui.View):
-    """Stats card view with in-place refresh button."""
+    """Stats view with in-place refresh button."""
 
     def __init__(self, member: discord.Member | discord.User):
         super().__init__(timeout=300)
@@ -209,9 +191,10 @@ class StatsButtonsView(discord.ui.View):
         if interaction.user.id != self.member.id:
             return await interaction.response.send_message("Bảng này không thuộc về bạn.", ephemeral=True)
         async with connection() as db:
-            buf = await _build_duolingo_stats_card(db, self.member)
+            embed, file = await _build_duolingo_stats(db, self.member)
         await interaction.response.edit_message(
-            attachments=[discord.File(buf, filename="stats.png")],
+            embed=embed,
+            attachments=[file],
             view=self,
         )
 
@@ -271,10 +254,11 @@ class Streak(commands.Cog):
 
             await _ensure_user(db, target)
             await db.commit()
-            buf = await _build_duolingo_stats_card(db, target)
+            embed, file = await _build_duolingo_stats(db, target)
 
         await ctx.send(
-            file=discord.File(buf, filename="stats.png"),
+            embed=embed,
+            file=file,
             view=StatsButtonsView(target),
             ephemeral=True,
         )

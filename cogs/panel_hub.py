@@ -1,4 +1,4 @@
-"""Permanent #set-mission Panel with Multi-Style Support, Auto-Category Creation & Whitelist."""
+"""Permanent #set-mission Panel with 3-Row Logical Button Layout, Dynamic Status Color & Whitelist."""
 from __future__ import annotations
 
 import io
@@ -13,7 +13,7 @@ from discord.ext import commands
 
 from config import local_now, settings
 from db.database import connection, get_setting, set_setting
-from utils.stats_card import render_stats_card, format_display_val
+from utils.stats_card import build_streak_embed, render_calendar_grid, format_display_val
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
 
@@ -295,43 +295,6 @@ class TargetActionSubView(discord.ui.View):
         )
 
 
-class TargetSettingsView(discord.ui.View):
-    def __init__(self):
-        super().__init__(timeout=300)
-
-    async def _open_target(self, interaction: discord.Interaction, cat_key: str):
-        if not await _require_allowed(interaction):
-            return
-        if cat_key in {"study", "gym"}:
-            await interaction.response.send_modal(StudyGymModal(cat_key))
-        else:
-            await interaction.response.send_message(
-                f"{CATEGORY_INFO[cat_key]['emoji']} **Cài đặt hoặc hoàn thành {CATEGORY_INFO[cat_key]['label']}:**",
-                view=TargetActionSubView(cat_key),
-                ephemeral=True,
-            )
-
-    @discord.ui.button(label="Meal", emoji="🍲", style=discord.ButtonStyle.secondary, row=0)
-    async def meal(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._open_target(interaction, "meal")
-
-    @discord.ui.button(label="Drink", emoji="💧", style=discord.ButtonStyle.secondary, row=0)
-    async def drink(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._open_target(interaction, "drink")
-
-    @discord.ui.button(label="Sleep", emoji="😴", style=discord.ButtonStyle.secondary, row=0)
-    async def sleep(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._open_target(interaction, "sleep")
-
-    @discord.ui.button(label="Study", emoji="📚", style=discord.ButtonStyle.primary, row=1)
-    async def study(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._open_target(interaction, "study")
-
-    @discord.ui.button(label="Gym", emoji="💪", style=discord.ButtonStyle.primary, row=1)
-    async def gym(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await self._open_target(interaction, "gym")
-
-
 # ── Action Handlers ───────────────────────────────────────────────────
 
 
@@ -344,7 +307,7 @@ async def handle_start(interaction: discord.Interaction):
         targets = await db.execute_fetchall("SELECT 1 FROM user_targets WHERE discord_id=?", (uid,))
         if not targets:
             return await interaction.response.send_message(
-                "tui không biết có dữ liệu này ;-;\n👉 Hãy nhấn nút **Mục tiêu** (Meal, Drink, Study, Gym, Sleep) để cài đặt mục tiêu trước khi Start nhé!",
+                "tui không biết có dữ liệu này ;-;\n👉 Hãy nhấn các nút **Meal, Drink, Study, Gym, Sleep** để cài đặt mục tiêu trước khi Start nhé!",
                 ephemeral=True,
             )
         await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (uid,))
@@ -355,16 +318,6 @@ async def handle_start(interaction: discord.Interaction):
         "• Hệ thống sẽ tự động gửi thông báo mục tiêu vào **06:00 sáng** hàng ngày.\n"
         "• Tự động tổng kết kết quả vào **23:00 đêm** tại kênh này.\n"
         "• Nếu có giờ rảnh, bot sẽ nhắc bạn vào phòng học/tập cứ mỗi 1 tiếng.",
-        ephemeral=True,
-    )
-
-
-async def handle_targets(interaction: discord.Interaction):
-    if not await _require_allowed(interaction):
-        return
-    await interaction.response.send_message(
-        "🎯 **Mục tiêu hôm nay**\nChọn mục bạn muốn cài đặt hoặc đánh dấu hoàn thành:",
-        view=TargetSettingsView(),
         ephemeral=True,
     )
 
@@ -408,7 +361,7 @@ async def handle_streak(interaction: discord.Interaction):
         target_rows = await db.execute_fetchall("SELECT category_name, target_value FROM user_targets WHERE discord_id=?", (uid,))
         if not target_rows:
             return await interaction.followup.send(
-                "tui không biết có dữ liệu này ;-;\n👉 Hãy nhấn **Mục tiêu** để cài đặt mục tiêu trước nhé!",
+                "tui không biết có dữ liệu này ;-;\n👉 Hãy nhấn **Meal, Drink, Study, Gym, Sleep** để cài đặt mục tiêu trước nhé!",
                 ephemeral=True,
             )
 
@@ -421,7 +374,6 @@ async def handle_streak(interaction: discord.Interaction):
         today_done_cats = {r["category_name"] for r in comp_rows}
         today_completions = {k: (k in today_done_cats) for k in user_targets}
 
-        # Refresh streak from db
         curr_streak = await refresh_user_streak(db, uid, today)
         user_row = await db.execute_fetchall("SELECT max_streak, mascot_url FROM users WHERE discord_id=?", (uid,))
         max_streak = user_row[0]["max_streak"] if user_row else curr_streak
@@ -461,40 +413,26 @@ async def handle_streak(interaction: discord.Interaction):
                 else:
                     day_statuses[d] = "none"
 
-    av_bytes = None
-    if interaction.user.display_avatar:
-        try:
-            av_bytes = await interaction.user.display_avatar.read()
-        except Exception:
-            pass
-
-    mascot_bytes = None
-    if mascot_url:
-        try:
-            async with aiohttp.ClientSession() as session:
-                async with session.get(mascot_url, timeout=5) as resp:
-                    if resp.status == 200:
-                        mascot_bytes = await resp.read()
-        except Exception:
-            pass
-
-    buf = render_stats_card(
-        username=interaction.user.name,
-        display_name=interaction.user.display_name,
-        discord_id=uid,
-        avatar_bytes=av_bytes,
+    # Build rich Embed (no text in image, avoiding tofu Unicode error completely)
+    embed = build_streak_embed(
+        member=interaction.user,
         user_targets=user_targets,
         today_completions=today_completions,
         current_streak=curr_streak,
         max_streak=max_streak,
+        mascot_url=mascot_url,
+    )
+
+    # Render clean vector calendar grid image (contains only ASCII numbers & weekdays)
+    cal_buf = render_calendar_grid(
         year=today.year,
         month=today.month,
         day_statuses=day_statuses,
         today_day=today.day,
-        mascot_bytes=mascot_bytes,
     )
+    file = discord.File(cal_buf, filename="calendar.png")
 
-    await interaction.followup.send(file=discord.File(buf, filename="streak.png"), ephemeral=True)
+    await interaction.followup.send(embed=embed, file=file, ephemeral=True)
 
 
 async def handle_reset(interaction: discord.Interaction):
@@ -532,32 +470,37 @@ async def handle_rule(interaction: discord.Interaction):
         timestamp=local_now(),
     )
     embed.add_field(
-        name="🚀 Bắt đầu",
+        name="🚀 Start (Hàng 1 — Hành động chính)",
         value="Kích hoạt tham gia thử thách. Nhận thông báo mục tiêu lúc **06:00 sáng** và tổng kết lúc **23:00 đêm** mỗi ngày.",
         inline=False,
     )
     embed.add_field(
-        name="🎯 Mục tiêu (5 Mục)",
-        value="• 🍲 **Meal** / 💧 **Drink** / 😴 **Sleep**: Nhập số lượng và bấm **Đánh dấu Done** khi hoàn thành.\n• 📚 **Study** / 💪 **Gym**: Vào kênh voice **`➕ Creator Channel`** để bot đếm giờ tự động.",
+        name="📚 Study & 💪 Gym (Hàng 1 — Phòng Voice Tự Động)",
+        value="Đặt thời gian học/tập -> Bấm vào kênh voice **`➕ Creator Channel`**. Bot tự động tạo phòng riêng và tích lũy thời gian.",
         inline=False,
     )
     embed.add_field(
-        name="🕒 Time (Lịch bận/rảnh)",
-        value="Cài đặt khung giờ bận (ví dụ `09:00-17:00`). Bot sẽ **nhắc bạn 1 tiếng/lần** vào khung giờ rảnh nếu bạn chưa hoàn thành Study/Gym.",
+        name="🍲 Meal, 💧 Drink, 😴 Sleep & 🔥 Streak (Hàng 2 — Log sinh hoạt)",
+        value="• Nhập số lượng và bấm **Đánh dấu Done** khi hoàn thành.\n• Bấm **Streak** để xem bảng theo dõi tiến độ và lịch chuỗi ngày (Duolingo style).",
         inline=False,
     )
     embed.add_field(
-        name="🔥 Streak (Chuỗi ngày)",
-        value="• Bạn chỉ cần hoàn thành các mục bạn đã cài đặt.\n• **23:00 là mốc chốt ngày**: Thiếu 1 mục đã chọn thì mất chuỗi.\n• 🌙 **Vào room trước 23:00**: Được phép học tiếp qua nửa đêm (tối đa **5 lần/challenge**)!",
+        name="⚙️ Quản trị (Hàng 3 — Chỉ Host/Maintainer)",
+        value="• 🔄 **Reset**: Đặt lại mục tiêu (giữ nguyên streak)\n• 🖼️ **Add**: Thêm linh vật cá nhân\n• 🗑️ **Delete**: Xóa dữ liệu và bỏ cuộc\n• 🏁 **End**: Kết thúc và tổng kết thử thách toàn server",
         inline=False,
     )
-    embed.set_footer(text="Mọi tương tác đều được phản hồi riêng tư chỉ bạn nhìn thấy.")
+    embed.add_field(
+        name="🌙 Quy tắc hoàn thành muộn (Late Completion)",
+        value="Vào phòng học trước 23:00 được phép học qua nửa đêm (tối đa **5 lần/challenge**).",
+        inline=False,
+    )
+    embed.set_footer(text="Mọi thao tác cá nhân đều được phản hồi riêng tư chỉ bạn nhìn thấy.")
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 async def handle_end(interaction: discord.Interaction):
-    if interaction.user.id != settings.host_id:
-        return await interaction.response.send_message("❌ Chỉ Host mới có quyền bấm End kết thúc thử thách.", ephemeral=True)
+    if interaction.user.id not in (settings.host_id, settings.maintainer_id):
+        return await interaction.response.send_message("❌ Chỉ Host hoặc Maintainer mới có quyền kết thúc thử thách.", ephemeral=True)
 
     await interaction.response.defer()
     async with connection() as db:
@@ -587,154 +530,115 @@ async def handle_end(interaction: discord.Interaction):
     await interaction.followup.send(embed=embed)
 
 
-# ── View 1: HabitPanelView (Clean, Native Discord UI) ──────────────────
+# ── Embed Helper with Dynamic Status Color ─────────────────────────────
 
 
-class HabitPanelView(discord.ui.View):
-    """Clean persistent entry panel (Row 0: core workflow, Row 1: helpers & host)."""
+def build_dashboard_embed(is_running: bool) -> discord.Embed:
+    """
+    Build dashboard embed with dynamic status color:
+    - 0x57F287 (Green) when challenge is currently running.
+    - 0x99AAB5 (Grey) when challenge has not started yet.
+    """
+    color = 0x57F287 if is_running else 0x99AAB5
+    status_badge = "🟢 **Đang hoạt động**" if is_running else "⚪ **Chưa bắt đầu**"
 
-    def __init__(self):
+    embed = discord.Embed(
+        title="✨ Bảng Điều Khiển Nhiệm Vụ & Thử Thách",
+        description=(
+            f"Trạng thái: {status_badge}\n\n"
+            "Chào mừng bạn đến với hệ thống theo dõi mục tiêu hàng ngày!\n\n"
+            "**🚀 Hàng 1 — Hành động chính:**\n"
+            "• **Start**: Kích hoạt tham gia thử thách hàng ngày\n"
+            "• **Study / Gym**: Cài đặt giờ và vào `➕ Creator Channel` để đếm giờ tự động\n\n"
+            "**📋 Hàng 2 — Log sinh hoạt & Tiến độ:**\n"
+            "• **Meal / Drink / Sleep**: Cài đặt mục tiêu và tích Done\n"
+            "• **Streak**: Xem thẻ tiến độ và lịch tháng Duolingo Style\n\n"
+            "**⚙️ Hàng 3 — Quản trị (Chỉ Host/Maintainer):**\n"
+            "• **Reset**: Đặt lại mục tiêu (Giữ nguyên Streak)\n"
+            "• **Add**: Cài đặt ảnh linh vật (Mascot) cá nhân\n"
+            "• **Rule**: Xem toàn bộ quy tắc & hướng dẫn\n"
+            "• **Delete**: Bỏ cuộc và xóa trắng dữ liệu\n"
+            "• **End**: Host tổng kết và chốt kết quả thử thách\n\n"
+            "*Nhấn các nút bên dưới để thao tác.*"
+        ),
+        color=color,
+        timestamp=local_now(),
+    )
+    embed.set_footer(text="Hệ thống tự động chốt ngày lúc 23:00 (giờ Việt Nam).")
+    return embed
+
+
+# ── The Primary 3-Row Logical Dashboard Panel View ─────────────────────
+
+
+class DashboardPanelView(discord.ui.View):
+    """
+    Logical 3-Row Button Panel:
+    - Row 0 (Hành động chính): Start (Success), Study (Primary), Gym (Primary)
+    - Row 1 (Log sinh hoạt): Meal (Primary), Drink (Primary), Sleep (Primary), Streak (Primary)
+    - Row 2 (Quản trị): Reset (Secondary), Add (Secondary), Rule (Secondary), Delete (Danger), End (Danger)
+    Non-admin users do not see Row 2 buttons.
+    """
+
+    def __init__(self, is_admin: bool = False):
         super().__init__(timeout=None)
+        self.is_admin = is_admin
+        if not is_admin:
+            for item in list(self.children):
+                if getattr(item, "row", None) == 2:
+                    self.remove_item(item)
 
-    # Row 0: Workflow chính
-    @discord.ui.button(label="Bắt đầu", emoji="🚀", style=discord.ButtonStyle.success, custom_id="habit_start", row=0)
-    async def start(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_start(interaction)
-
-    @discord.ui.button(label="Mục tiêu", emoji="🎯", style=discord.ButtonStyle.primary, custom_id="habit_targets", row=0)
-    async def targets(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_targets(interaction)
-
-    @discord.ui.button(label="Time", emoji="🕒", style=discord.ButtonStyle.primary, custom_id="habit_time", row=0)
-    async def time(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_time(interaction)
-
-    @discord.ui.button(label="Tiến độ", emoji="📊", style=discord.ButtonStyle.secondary, custom_id="habit_progress", row=0)
-    async def progress(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_streak(interaction)
-
-    @discord.ui.button(label="Rời thử thách", emoji="🗑️", style=discord.ButtonStyle.danger, custom_id="habit_leave", row=0)
-    async def leave(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_delete(interaction)
-
-    # Row 1: Tiện ích & Linh vật
-    @discord.ui.button(label="Quy tắc", emoji="📜", style=discord.ButtonStyle.secondary, custom_id="habit_rule", row=1)
-    async def rule(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_rule(interaction)
-
-    @discord.ui.button(label="Linh vật", emoji="🖼️", style=discord.ButtonStyle.secondary, custom_id="habit_mascot", row=1)
-    async def mascot(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(AddMascotModal())
-
-    @discord.ui.button(label="Reset mục tiêu", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="habit_reset", row=1)
-    async def reset(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_reset(interaction)
-
-
-# ── View 2: TempVoice Dark Icon-Grid Panel View (12 Buttons) ──────────
-
-
-class TempVoicePanelHubView(discord.ui.View):
-    """Sleek dark icon-only button panel matching TempVoice (12 buttons: 4x3)."""
-
-    def __init__(self):
-        super().__init__(timeout=None)
-
-    # Row 0: 🚀 Start, 🍲 Meal, 💧 Drink, 😴 Sleep
-    @discord.ui.button(emoji="🚀", style=discord.ButtonStyle.secondary, custom_id="tv_start", row=0)
-    async def btn_start(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_start(interaction)
-
-    @discord.ui.button(emoji="🍲", style=discord.ButtonStyle.secondary, custom_id="tv_meal", row=0)
-    async def btn_meal(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("🍲 **Cài đặt hoặc Đánh dấu Meal:**", view=TargetActionSubView("meal"), ephemeral=True)
-
-    @discord.ui.button(emoji="💧", style=discord.ButtonStyle.secondary, custom_id="tv_drink", row=0)
-    async def btn_drink(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("💧 **Cài đặt hoặc Đánh dấu Drink:**", view=TargetActionSubView("drink"), ephemeral=True)
-
-    @discord.ui.button(emoji="😴", style=discord.ButtonStyle.secondary, custom_id="tv_sleep", row=0)
-    async def btn_sleep(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("😴 **Cài đặt hoặc Đánh dấu Sleep:**", view=TargetActionSubView("sleep"), ephemeral=True)
-
-    # Row 1: 📚 Study, 💪 Gym, 🔥 Streak, 🔄 Reset
-    @discord.ui.button(emoji="📚", style=discord.ButtonStyle.secondary, custom_id="tv_study", row=1)
-    async def btn_study(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(StudyGymModal("study"))
-
-    @discord.ui.button(emoji="💪", style=discord.ButtonStyle.secondary, custom_id="tv_gym", row=1)
-    async def btn_gym(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(StudyGymModal("gym"))
-
-    @discord.ui.button(emoji="🔥", style=discord.ButtonStyle.secondary, custom_id="tv_streak", row=1)
-    async def btn_streak(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_streak(interaction)
-
-    @discord.ui.button(emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="tv_reset", row=1)
-    async def btn_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_reset(interaction)
-
-    # Row 2: 🖼️ Mascot, 📜 Rule, 🗑️ Delete, 🏁 End
-    @discord.ui.button(emoji="🖼️", style=discord.ButtonStyle.secondary, custom_id="tv_add", row=2)
-    async def btn_add_mascot(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_modal(AddMascotModal())
-
-    @discord.ui.button(emoji="📜", style=discord.ButtonStyle.secondary, custom_id="tv_rule", row=2)
-    async def btn_rule(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_rule(interaction)
-
-    @discord.ui.button(emoji="🗑️", style=discord.ButtonStyle.secondary, custom_id="tv_delete", row=2)
-    async def btn_delete(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_delete(interaction)
-
-    @discord.ui.button(emoji="🏁", style=discord.ButtonStyle.secondary, custom_id="tv_end", row=2)
-    async def btn_end(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_end(interaction)
-
-
-# ── View 3: Classic Labeled Colored Buttons View (12 Buttons) ──────────
-
-
-class ClassicPanelHubView(discord.ui.View):
-    """Original colorful labeled buttons panel with Rule button."""
-
-    def __init__(self):
-        super().__init__(timeout=None)
-
+    # ── Hàng 1 (row=0) — Hành động chính ──
     @discord.ui.button(label="Start", emoji="🚀", style=discord.ButtonStyle.success, custom_id="panel_start", row=0)
     async def btn_start(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_start(interaction)
 
-    @discord.ui.button(label="Meal", emoji="🍲", style=discord.ButtonStyle.primary, custom_id="panel_meal", row=0)
-    async def btn_meal(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("🍲 **Cài đặt hoặc Đánh dấu Meal:**", view=TargetActionSubView("meal"), ephemeral=True)
-
-    @discord.ui.button(label="Drink", emoji="💧", style=discord.ButtonStyle.primary, custom_id="panel_drink", row=0)
-    async def btn_drink(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("💧 **Cài đặt hoặc Đánh dấu Drink:**", view=TargetActionSubView("drink"), ephemeral=True)
-
-    @discord.ui.button(label="Sleep", emoji="😴", style=discord.ButtonStyle.primary, custom_id="panel_sleep", row=0)
-    async def btn_sleep(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.send_message("😴 **Cài đặt hoặc Đánh dấu Sleep:**", view=TargetActionSubView("sleep"), ephemeral=True)
-
-    @discord.ui.button(label="Study", emoji="📚", style=discord.ButtonStyle.primary, custom_id="panel_study", row=1)
+    @discord.ui.button(label="Study", emoji="📚", style=discord.ButtonStyle.primary, custom_id="panel_study", row=0)
     async def btn_study(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await _require_allowed(interaction):
+            return
         await interaction.response.send_modal(StudyGymModal("study"))
 
-    @discord.ui.button(label="Gym", emoji="💪", style=discord.ButtonStyle.primary, custom_id="panel_gym", row=1)
+    @discord.ui.button(label="Gym", emoji="💪", style=discord.ButtonStyle.primary, custom_id="panel_gym", row=0)
     async def btn_gym(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await _require_allowed(interaction):
+            return
         await interaction.response.send_modal(StudyGymModal("gym"))
+
+    # ── Hàng 2 (row=1) — Log sinh hoạt & Tiến độ ──
+    @discord.ui.button(label="Meal", emoji="🍲", style=discord.ButtonStyle.primary, custom_id="panel_meal", row=1)
+    async def btn_meal(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await _require_allowed(interaction):
+            return
+        await interaction.response.send_message("🍲 **Cài đặt hoặc Đánh dấu Meal:**", view=TargetActionSubView("meal"), ephemeral=True)
+
+    @discord.ui.button(label="Drink", emoji="💧", style=discord.ButtonStyle.primary, custom_id="panel_drink", row=1)
+    async def btn_drink(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await _require_allowed(interaction):
+            return
+        await interaction.response.send_message("💧 **Cài đặt hoặc Đánh dấu Drink:**", view=TargetActionSubView("drink"), ephemeral=True)
+
+    @discord.ui.button(label="Sleep", emoji="😴", style=discord.ButtonStyle.primary, custom_id="panel_sleep", row=1)
+    async def btn_sleep(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if not await _require_allowed(interaction):
+            return
+        await interaction.response.send_message("😴 **Cài đặt hoặc Đánh dấu Sleep:**", view=TargetActionSubView("sleep"), ephemeral=True)
 
     @discord.ui.button(label="Streak", emoji="🔥", style=discord.ButtonStyle.primary, custom_id="panel_streak", row=1)
     async def btn_streak(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_streak(interaction)
 
-    @discord.ui.button(label="Reset", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="panel_reset", row=1)
+    # ── Hàng 3 (row=2) — Quản trị (chỉ Host/Maintainer) ──
+    @discord.ui.button(label="Reset", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="panel_reset", row=2)
     async def btn_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
+            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền Reset.", ephemeral=True)
         await handle_reset(interaction)
 
     @discord.ui.button(label="Add", emoji="🖼️", style=discord.ButtonStyle.secondary, custom_id="panel_add_mascot", row=2)
     async def btn_add_mascot(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
+            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền này.", ephemeral=True)
         await interaction.response.send_modal(AddMascotModal())
 
     @discord.ui.button(label="Rule", emoji="📜", style=discord.ButtonStyle.secondary, custom_id="panel_rule", row=2)
@@ -743,10 +647,14 @@ class ClassicPanelHubView(discord.ui.View):
 
     @discord.ui.button(label="Delete", emoji="🗑️", style=discord.ButtonStyle.danger, custom_id="panel_delete", row=2)
     async def btn_delete(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
+            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền Delete.", ephemeral=True)
         await handle_delete(interaction)
 
     @discord.ui.button(label="End", emoji="🏁", style=discord.ButtonStyle.danger, custom_id="panel_end", row=2)
     async def btn_end(self, interaction: discord.Interaction, button: discord.ui.Button):
+        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
+            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền kết thúc thử thách.", ephemeral=True)
         await handle_end(interaction)
 
 
@@ -757,15 +665,10 @@ class PanelHub(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển")
-    async def setup_panel(
-        self,
-        ctx,
-        style: Literal["habit", "tempvoice", "classic"] = "habit",
-        auto_create_category: bool = True,
-    ):
-        if ctx.author.id != settings.host_id:
-            return await ctx.reply("❌ Chỉ Host mới có quyền tạo bảng điều khiển.", ephemeral=True)
+    @commands.hybrid_command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển 3 hàng")
+    async def setup_panel(self, ctx, auto_create_category: bool = True):
+        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
+            return await ctx.reply("❌ Chỉ Host hoặc Maintainer mới có quyền tạo bảng điều khiển.", ephemeral=True)
 
         target_channel = ctx.channel
 
@@ -802,35 +705,31 @@ class PanelHub(commands.Cog):
             )
             await db.commit()
 
-        embed = discord.Embed(
-            title="✨ BẢNG ĐIỀU KHIỂN THỬ THÁCH HẰNG NGÀY",
-            description=(
-                "Chào mừng bạn đến với khu vực rèn luyện thói quen!\n\n"
-                "1. Nhấn **🚀 Bắt đầu** để kích hoạt theo dõi thử thách.\n"
-                "2. Nhấn **🎯 Mục tiêu** để cài đặt các mục (Meal, Drink, Sleep, Study, Gym).\n"
-                "3. Nhấn **🕒 Time** để bot biết khung giờ rảnh và nhắc nhở hợp lý.\n"
-                "4. Tham gia **`➕ Creator Channel`** để học/tập Study & Gym tính giờ tự động.\n\n"
-                "💡 *Ngày chỉ hoàn thành khi bạn làm đủ các mục đã cài đặt. Chốt ngày lúc 23:00!*"
-            ),
-            color=discord.Colour.blurple(),
-        )
-        embed.set_footer(text="Hệ thống tự động chốt ngày lúc 23:00 (Giờ Việt Nam).")
+            ch_row = await db.execute_fetchall("SELECT started_at, ended_at FROM challenge WHERE id=1")
+            is_running = bool(ch_row and ch_row[0]["started_at"] and not ch_row[0]["ended_at"])
 
-        view: discord.ui.View
-        if style == "tempvoice":
-            view = TempVoicePanelHubView()
-        elif style == "classic":
-            view = ClassicPanelHubView()
-        else:
-            view = HabitPanelView()
+        embed = build_dashboard_embed(is_running=is_running)
+        # Server-wide public panel displays full 3 rows (host/maintainer permissions enforced on row 2)
+        view = DashboardPanelView(is_admin=True)
 
         await target_channel.send(embed=embed, view=view)
         if target_channel != ctx.channel:
-            await ctx.reply(f"✅ Đã tạo bảng điều khiển ({style}) tại {target_channel.mention}.", ephemeral=True)
+            await ctx.reply(f"✅ Đã tạo bảng điều khiển tại {target_channel.mention}.", ephemeral=True)
+
+    @commands.hybrid_command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
+    async def panel(self, ctx):
+        is_admin = ctx.author.id in (settings.host_id, settings.maintainer_id)
+        async with connection() as db:
+            ch_row = await db.execute_fetchall("SELECT started_at, ended_at FROM challenge WHERE id=1")
+            is_running = bool(ch_row and ch_row[0]["started_at"] and not ch_row[0]["ended_at"])
+
+        embed = build_dashboard_embed(is_running=is_running)
+        view = DashboardPanelView(is_admin=is_admin)
+        await ctx.reply(embed=embed, view=view, ephemeral=True)
 
     @commands.hybrid_command(name="member_add", description="Host thêm người vào nhóm thử nghiệm (Whitelist)")
     async def member_add(self, ctx, member: discord.Member):
-        if ctx.author.id != settings.host_id:
+        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("❌ Chỉ Host mới có quyền quản lý thành viên.", ephemeral=True)
         async with connection() as db:
             await db.execute(
@@ -842,7 +741,7 @@ class PanelHub(commands.Cog):
 
     @commands.hybrid_command(name="member_remove", description="Host xóa người khỏi nhóm thử nghiệm")
     async def member_remove(self, ctx, member: discord.Member):
-        if ctx.author.id != settings.host_id:
+        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("❌ Chỉ Host mới có quyền quản lý thành viên.", ephemeral=True)
         async with connection() as db:
             await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(member.id),))
@@ -851,7 +750,7 @@ class PanelHub(commands.Cog):
 
     @commands.hybrid_command(name="member_list", description="Xem danh sách thành viên trong nhóm thử nghiệm")
     async def member_list(self, ctx):
-        if ctx.author.id != settings.host_id:
+        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("❌ Chỉ Host mới có quyền xem danh sách này.", ephemeral=True)
         async with connection() as db:
             rows = await db.execute_fetchall("SELECT discord_id, added_at FROM allowed_users")
@@ -863,7 +762,7 @@ class PanelHub(commands.Cog):
 
     @commands.hybrid_command(name="challenge_start", description="Host bắt đầu một challenge mới")
     async def challenge_start(self, ctx):
-        if ctx.author.id != settings.host_id:
+        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("❌ Chỉ Host mới có quyền bắt đầu challenge mới.", ephemeral=True)
         async with connection() as db:
             await db.execute(
@@ -873,7 +772,7 @@ class PanelHub(commands.Cog):
             )
             await db.execute("UPDATE users SET current_streak=0, is_active=0")
             await db.commit()
-        await ctx.reply("🚀 Đã bắt đầu Challenge mới! Các thành viên hãy bấm **Bắt đầu** trên bảng điều khiển.", ephemeral=True)
+        await ctx.reply("🚀 Đã bắt đầu Challenge mới! Các thành viên hãy bấm **Start** trên bảng điều khiển.", ephemeral=True)
 
 
 async def setup(bot):
