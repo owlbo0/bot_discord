@@ -12,6 +12,7 @@ from db.database import connection, get_setting
 from utils.stats_card import format_display_val
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
 from cogs.voice_creator import active_sessions
+from cogs import music_voice
 
 CATEGORY_EMOJIS = {
     "meal": "🍲",
@@ -34,6 +35,8 @@ class ReminderScheduler(commands.Cog):
 
         # In-memory timestamp tracker: {user_id: datetime of last free-time reminder}
         self.last_free_reminded: dict[str, datetime] = {}
+        # In-memory timestamp tracker: {user_id: datetime of last voice room reminder}
+        self.last_voice_reminded: dict[str, datetime] = {}
         self.hourly_free_time_check.start()
 
     def cog_unload(self):
@@ -289,6 +292,56 @@ class ReminderScheduler(commands.Cog):
                     await channel.send(content=f"<@{uid}>", embed=embed)
                 except Exception:
                     pass
+
+            # Voice Room TTS Reminder: Check members who ARE currently sitting in voice rooms after 21:00 with unfinished tasks
+            if now.hour >= 21 and music_voice.voice_player_mgr:
+                for vc in guild.voice_channels:
+                    for m in vc.members:
+                        if m.bot:
+                            continue
+                        m_uid = str(m.id)
+                        if not await is_user_allowed(db, m_uid):
+                            continue
+
+                        # Rate limit: remind each user via voice at most once per 60 minutes
+                        last_v_remind = self.last_voice_reminded.get(m_uid)
+                        if last_v_remind and (now - last_v_remind) < timedelta(minutes=60):
+                            continue
+
+                        # Check if user has incomplete goals today
+                        unfin = []
+                        for cat in ("study", "gym"):
+                            target_row = await db.execute_fetchall(
+                                "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
+                                (m_uid, cat),
+                            )
+                            if not target_row:
+                                continue
+                            done_row = await db.execute_fetchall(
+                                "SELECT 1 FROM daily_target_completion WHERE discord_id=? AND category_name=? AND calendar_date=? AND done=1",
+                                (m_uid, cat, today_str),
+                            )
+                            if not done_row:
+                                unfin.append(cat)
+
+                        if unfin:
+                            self.last_voice_reminded[m_uid] = now
+                            unfin_str = " và ".join([c.capitalize() for c in unfin])
+                            voice_msg = (
+                                f"A lô {m.display_name} ơi! Đã quá chín giờ tối rồi mà bạn vẫn chưa hoàn thành xong mục tiêu {unfin_str} hôm nay đấy nhé. "
+                                f"Hãy tranh thủ hoàn thành trước mười một giờ đêm để bảo vệ chuỗi ngày liên tục nha!"
+                            )
+                            # Bot joins room, speaks reminder, and auto disconnects
+                            asyncio.create_task(
+                                music_voice.voice_player_mgr.announce_tts(
+                                    vc,
+                                    voice_msg,
+                                    voice="vi-VN-HoaiMyNeural",
+                                    auto_disconnect=True,
+                                )
+                            )
+                            # Only visit one voice channel at a time per check cycle
+                            break
 
     @hourly_free_time_check.before_loop
     async def before_hourly_check(self):

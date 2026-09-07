@@ -19,6 +19,7 @@ class GrowthBot(commands.Bot):
             "cogs.reminder_scheduler",
             "cogs.streak",
             "cogs.calendar_sync",
+            "cogs.music_voice",
         )
         for extension in extensions:
             await self.load_extension(extension)

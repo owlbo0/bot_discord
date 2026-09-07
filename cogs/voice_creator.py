@@ -12,6 +12,7 @@ from discord.ext import commands, tasks
 from config import local_now, settings
 from db.database import connection
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
+from cogs import music_voice
 
 # active_sessions: {
 #     channel_id: {
@@ -258,6 +259,11 @@ class VoiceCreator(commands.Cog):
                     except Exception:
                         pass
 
+                    # Voice TTS Announcement for 1h break
+                    if music_voice.voice_player_mgr:
+                        tts_msg = f"Lời nhắc nghỉ ngơi: {member.display_name} đã tập trung liên tục {hours_passed} tiếng rồi. Các bạn hãy tạm dừng 5 phút để thư giãn nhé!"
+                        asyncio.create_task(music_voice.voice_player_mgr.announce_tts(channel, tts_msg))
+
                 # Target date calculation for Late Completion
                 target_date_str = m_data.get("target_date_str", current_today_str)
 
@@ -374,6 +380,11 @@ class VoiceCreator(commands.Cog):
                                     await channel.send(content=member.mention, embed=embed_done)
                                 except Exception:
                                     pass
+
+                                # Voice TTS Announcement for 100% goal completion
+                                if music_voice.voice_player_mgr:
+                                    tts_done_msg = f"Chúc mừng {member.display_name} đã hoàn thành xuất sắc một trăm phần trăm mục tiêu {cat} của ngày hôm nay!"
+                                    asyncio.create_task(music_voice.voice_player_mgr.announce_tts(channel, tts_done_msg))
 
                     await db.commit()
 

@@ -1,0 +1,278 @@
+"""Music Player (YouTube/SoundCloud/Spotify) and Voice TTS Alert System."""
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import timedelta
+import discord
+from discord.ext import commands
+
+from config import local_now, settings
+from utils.voice_audio import (
+    YTDLSource,
+    synthesize_vietnamese_tts,
+    create_local_audio_source,
+)
+
+# Global audio manager reference for access from other cogs
+voice_player_mgr: VoicePlayerManager | None = None
+
+
+class SongItem:
+    def __init__(self, query: str, requester: discord.Member):
+        self.query = query
+        self.requester = requester
+        self.source: YTDLSource | None = None
+
+
+class VoicePlayerManager:
+    """Manages playback queues, voice connections, and TTS interruptions per guild."""
+
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        self.queues: dict[int, list[SongItem]] = {}
+        self.current_song: dict[int, SongItem] = {}
+        self.is_playing_tts: dict[int, bool] = {}
+        self.is_paused_for_tts: dict[int, bool] = {}
+
+    def get_queue(self, guild_id: int) -> list[SongItem]:
+        if guild_id not in self.queues:
+            self.queues[guild_id] = []
+        return self.queues[guild_id]
+
+    async def play_next(self, guild: discord.Guild):
+        vc = guild.voice_client
+        if not vc or not vc.is_connected():
+            return
+
+        if self.is_playing_tts.get(guild.id, False):
+            return
+
+        q = self.get_queue(guild.id)
+        if not q:
+            self.current_song.pop(guild.id, None)
+            return
+
+        next_song = q.pop(0)
+        self.current_song[guild.id] = next_song
+
+        try:
+            if not next_song.source:
+                next_song.source = await YTDLSource.from_query(next_song.query, loop=self.bot.loop)
+
+            def after_play(error):
+                if error:
+                    print(f"[Music] Play error: {error}")
+                # Play next in event loop
+                fut = asyncio.run_coroutine_threadsafe(self.play_next(guild), self.bot.loop)
+                try:
+                    fut.result()
+                except Exception:
+                    pass
+
+            vc.play(next_song.source, after=after_play)
+        except Exception as e:
+            print(f"[Music] Không thể tải bài hát: {e}")
+            await self.play_next(guild)
+
+    async def announce_tts(
+        self,
+        voice_channel: discord.VoiceChannel,
+        message: str,
+        voice: str = "vi-VN-HoaiMyNeural",
+        auto_disconnect: bool = False,
+    ):
+        """
+        Synthesize TTS and speak in the target voice channel.
+        If music is currently playing, smoothly pause it, speak, and resume music.
+        """
+        guild = voice_channel.guild
+        vc: discord.VoiceClient | None = guild.voice_client
+
+        # Connect if not connected
+        if not vc:
+            try:
+                vc = await voice_channel.connect(reconnect=True, timeout=10)
+            except Exception as e:
+                print(f"[TTS] Lỗi kết nối voice: {e}")
+                return
+        elif vc.channel.id != voice_channel.id:
+            try:
+                await vc.move_to(voice_channel)
+            except Exception as e:
+                print(f"[TTS] Lỗi di chuyển voice: {e}")
+                return
+
+        # Handle music pause if currently playing
+        was_playing_music = vc.is_playing()
+        if was_playing_music:
+            vc.pause()
+            self.is_paused_for_tts[guild.id] = True
+
+        self.is_playing_tts[guild.id] = True
+
+        try:
+            # Generate Vietnamese TTS audio
+            mp3_path = await synthesize_vietnamese_tts(message, voice=voice)
+            source = create_local_audio_source(mp3_path, volume=0.9)
+
+            tts_done_event = asyncio.Event()
+
+            def after_tts(err):
+                if err:
+                    print(f"[TTS] Lỗi phát âm: {err}")
+                self.bot.loop.call_soon_threadsafe(tts_done_event.set)
+                # Cleanup temp mp3 file
+                try:
+                    if os.path.exists(mp3_path):
+                        os.remove(mp3_path)
+                except Exception:
+                    pass
+
+            vc.play(source, after=after_tts)
+            await tts_done_event.wait()
+        except Exception as e:
+            print(f"[TTS] Lỗi phát giọng nói: {e}")
+        finally:
+            self.is_playing_tts[guild.id] = False
+
+            # Resume music if it was playing before
+            if was_playing_music and vc and vc.is_connected() and not auto_disconnect:
+                if vc.is_paused() and self.is_paused_for_tts.get(guild.id, False):
+                    vc.resume()
+                self.is_paused_for_tts[guild.id] = False
+
+            # Auto disconnect if requested (e.g. for reminder visit)
+            if auto_disconnect and vc and vc.is_connected():
+                # Wait 2 seconds before leaving
+                await asyncio.sleep(2)
+                try:
+                    await vc.disconnect(force=True)
+                except Exception:
+                    pass
+
+
+class MusicVoice(commands.Cog):
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+        global voice_player_mgr
+        self.manager = VoicePlayerManager(bot)
+        voice_player_mgr = self.manager
+
+    @commands.hybrid_command(name="play", description="Phát nhạc từ link YouTube, SoundCloud, Spotify hoặc từ khóa tìm kiếm")
+    async def play(self, ctx, query: str):
+        """Play or queue a song from YouTube, SoundCloud, or Spotify."""
+        if not ctx.author.voice or not ctx.author.voice.channel:
+            return await ctx.reply("❌ Bạn cần vào một phòng voice trước khi dùng lệnh phát nhạc.", ephemeral=True)
+
+        user_vc = ctx.author.voice.channel
+        guild = ctx.guild
+
+        await ctx.defer()
+
+        # Connect to voice channel if bot is not already connected
+        vc: discord.VoiceClient | None = guild.voice_client
+        if not vc:
+            try:
+                vc = await user_vc.connect(reconnect=True, timeout=10)
+            except Exception as e:
+                return await ctx.followup.send(f"❌ Bot không thể kết nối vào phòng voice: `{e}`", ephemeral=True)
+        elif vc.channel.id != user_vc.id:
+            try:
+                await vc.move_to(user_vc)
+            except Exception:
+                pass
+
+        try:
+            song = SongItem(query=query, requester=ctx.author)
+            song.source = await YTDLSource.from_query(query, loop=self.bot.loop)
+
+            if vc.is_playing() or vc.is_paused() or self.manager.is_playing_tts.get(guild.id, False):
+                # Add to queue
+                q = self.manager.get_queue(guild.id)
+                q.append(song)
+                dur = str(timedelta(seconds=song.source.duration)) if song.source.duration else "N/A"
+                embed = discord.Embed(
+                    title="🎵 Đã thêm vào hàng đợi",
+                    description=f"**[{song.source.title}]({song.source.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
+                    color=discord.Colour.purple(),
+                )
+                await ctx.followup.send(embed=embed)
+            else:
+                self.manager.current_song[guild.id] = song
+
+                def after_play(err):
+                    if err:
+                        print(f"[Music] Playback error: {err}")
+                    fut = asyncio.run_coroutine_threadsafe(self.manager.play_next(guild), self.bot.loop)
+                    try:
+                        fut.result()
+                    except Exception:
+                        pass
+
+                vc.play(song.source, after=after_play)
+                dur = str(timedelta(seconds=song.source.duration)) if song.source.duration else "N/A"
+                embed = discord.Embed(
+                    title="🎶 Đang phát nhạc",
+                    description=f"**[{song.source.title}]({song.source.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
+                    color=discord.Colour.green(),
+                )
+                await ctx.followup.send(embed=embed)
+        except Exception as e:
+            await ctx.followup.send(f"❌ Không thể tải âm thanh từ link/từ khóa này: `{e}`", ephemeral=True)
+
+    @commands.hybrid_command(name="pause", description="Tạm dừng phát nhạc")
+    async def pause(self, ctx):
+        vc: discord.VoiceClient | None = ctx.guild.voice_client
+        if vc and vc.is_playing():
+            vc.pause()
+            await ctx.reply("⏸️ Đã tạm dừng phát nhạc.", ephemeral=True)
+        else:
+            await ctx.reply("❌ Hiện không có bài hát nào đang phát.", ephemeral=True)
+
+    @commands.hybrid_command(name="resume", description="Tiếp tục phát nhạc")
+    async def resume(self, ctx):
+        vc: discord.VoiceClient | None = ctx.guild.voice_client
+        if vc and vc.is_paused():
+            vc.resume()
+            await ctx.reply("▶️ Tiếp tục phát nhạc.", ephemeral=True)
+        else:
+            await ctx.reply("❌ Nhạc chưa bị tạm dừng.", ephemeral=True)
+
+    @commands.hybrid_command(name="skip", description="Bỏ qua bài hát hiện tại")
+    async def skip(self, ctx):
+        vc: discord.VoiceClient | None = ctx.guild.voice_client
+        if vc and (vc.is_playing() or vc.is_paused()):
+            vc.stop()
+            await ctx.reply("⏭️ Đã bỏ qua bài hát hiện tại.", ephemeral=True)
+        else:
+            await ctx.reply("❌ Không có bài hát nào để bỏ qua.", ephemeral=True)
+
+    @commands.hybrid_command(name="stop", description="Dừng phát nhạc, xóa hàng đợi và rời phòng voice")
+    async def stop(self, ctx):
+        vc: discord.VoiceClient | None = ctx.guild.voice_client
+        if vc:
+            self.manager.queues.pop(ctx.guild.id, None)
+            self.manager.current_song.pop(ctx.guild.id, None)
+            vc.stop()
+            await vc.disconnect(force=True)
+            await ctx.reply("⏹️ Đã dừng phát nhạc và rời khỏi phòng voice.", ephemeral=True)
+        else:
+            await ctx.reply("❌ Bot hiện không ở trong phòng voice nào.", ephemeral=True)
+
+    @commands.hybrid_command(name="speak", description="Yêu cầu bot nói một câu bất kỳ bằng giọng tiếng Việt tự nhiên")
+    async def speak(self, ctx, text: str):
+        """Speak any text into the voice channel using natural Vietnamese TTS."""
+        if not ctx.author.voice or not ctx.author.voice.channel:
+            return await ctx.reply("❌ Bạn cần ở trong một phòng voice để bot có thể nói cho bạn nghe.", ephemeral=True)
+
+        await ctx.defer(ephemeral=True)
+        try:
+            await self.manager.announce_tts(ctx.author.voice.channel, message=text)
+            await ctx.followup.send("🗣️ Đã phát giọng nói thành công!", ephemeral=True)
+        except Exception as e:
+            await ctx.followup.send(f"❌ Lỗi khi phát giọng nói: `{e}`", ephemeral=True)
+
+
+async def setup(bot: commands.Bot):
+    await bot.add_cog(MusicVoice(bot))

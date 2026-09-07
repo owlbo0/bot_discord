@@ -29,3 +29,10 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Executables & Audio Cache
+*.exe
+*.mp3
+*.m4a
+*.webm
+audio_cache/
