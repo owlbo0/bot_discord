@@ -1,4 +1,4 @@
-"""Permanent #set-mission Panel with 3-Row Logical Button Layout, Dynamic Status Color & Whitelist."""
+"""Permanent #set-mission Panel with Dank Memer 2-Column Layout, Unicode Progress Bars & Whitelist."""
 from __future__ import annotations
 
 import io
@@ -13,7 +13,12 @@ from discord.ext import commands
 
 from config import local_now, settings
 from db.database import connection, get_setting, set_setting
-from utils.stats_card import build_streak_embed, render_calendar_grid, format_display_val
+from utils.stats_card import (
+    build_streak_embed,
+    render_calendar_grid,
+    format_display_val,
+    generate_progress_bar,
+)
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
 
@@ -135,7 +140,7 @@ class StudyGymModal(discord.ui.Modal):
 
         emoji = "📚" if self.cat_key == "study" else "💪"
         await interaction.response.send_message(
-            f"⏱️ **Đã thiết lập mục tiêu {self.cat_key.capitalize()}**: `{val}`\n"
+            f"⏱️ **Đã thiết lập mục tiêu {self.cat_key.capitalize()}**: `{val}`\n\n"
             f"👉 Hãy bấm vào kênh voice **`➕ Creator Channel`** bên trái. Bot sẽ tự động tạo phòng **{emoji} {self.cat_key.capitalize()} - {interaction.user.display_name}** và theo dõi đủ `{val}` để tự động hoàn thành cho bạn!",
             ephemeral=True,
         )
@@ -166,7 +171,7 @@ class AddMascotModal(discord.ui.Modal):
             await db.execute("UPDATE users SET mascot_url=? WHERE discord_id=?", (url, uid))
             await db.commit()
 
-        await interaction.response.send_message("🖼️ **Đã lưu link ảnh linh vật cá nhân thành công!** Thẻ Streak của bạn sẽ hiển thị linh vật này.", ephemeral=True)
+        await interaction.response.send_message("🖼️ **Đã lưu link ảnh linh vật cá nhân thành công!** Thẻ Streak và Panel của bạn sẽ hiển thị linh vật này ở góc phải.", ephemeral=True)
 
 
 class BusyTimeModal(discord.ui.Modal):
@@ -314,37 +319,10 @@ async def handle_start(interaction: discord.Interaction):
         await db.commit()
 
     await interaction.response.send_message(
-        "🚀 **Bạn đã kích hoạt tham gia thử thách thành công!**\n"
-        "• Hệ thống sẽ tự động gửi thông báo mục tiêu vào **06:00 sáng** hàng ngày.\n"
+        "🚀 **Bạn đã kích hoạt tham gia thử thách thành công!**\n\n"
+        "• Nhận thông báo mục tiêu vào **06:00 sáng** hàng ngày.\n"
         "• Tự động tổng kết kết quả vào **23:00 đêm** tại kênh này.\n"
         "• Nếu có giờ rảnh, bot sẽ nhắc bạn vào phòng học/tập cứ mỗi 1 tiếng.",
-        ephemeral=True,
-    )
-
-
-async def handle_time(interaction: discord.Interaction):
-    if not await _require_allowed(interaction):
-        return
-    uid = str(interaction.user.id)
-    today = local_now().date().isoformat()
-    async with connection() as db:
-        normal = await db.execute_fetchall(
-            "SELECT start_time, end_time FROM user_busy_schedule WHERE discord_id=?", (uid,)
-        )
-        override = await db.execute_fetchall(
-            "SELECT start_time, end_time FROM busy_date_overrides WHERE discord_id=? AND busy_date=?",
-            (uid, today),
-        )
-    default_text = f"bận {normal[0]['start_time']}–{normal[0]['end_time']}" if normal else "chưa đặt (mặc định là rảnh)"
-    if override:
-        row = override[0]
-        today_text = "cả ngày rảnh" if row["start_time"] is None else f"bận {row['start_time']}–{row['end_time']}"
-    else:
-        today_text = "dùng lịch mặc định"
-    await interaction.response.send_message(
-        f"🕒 **Cài đặt khung giờ (Time)**\n• Lịch bận lặp mỗi ngày: **{default_text}**\n• Lịch hôm nay ({today}): **{today_text}**\n\n"
-        "`Thay đổi tất cả` áp dụng lặp mọi ngày; `Thay đổi một ngày` chỉ áp dụng riêng cho ngày đã chọn.",
-        view=TimeSettingsView(),
         ephemeral=True,
     )
 
@@ -413,7 +391,6 @@ async def handle_streak(interaction: discord.Interaction):
                 else:
                     day_statuses[d] = "none"
 
-    # Build rich Embed (no text in image, avoiding tofu Unicode error completely)
     embed = build_streak_embed(
         member=interaction.user,
         user_targets=user_targets,
@@ -423,7 +400,6 @@ async def handle_streak(interaction: discord.Interaction):
         mascot_url=mascot_url,
     )
 
-    # Render clean vector calendar grid image (contains only ASCII numbers & weekdays)
     cal_buf = render_calendar_grid(
         year=today.year,
         month=today.month,
@@ -463,38 +439,49 @@ async def handle_delete(interaction: discord.Interaction):
 
 
 async def handle_rule(interaction: discord.Interaction):
+    """Detailed popup modal/ephemeral guide explaining all buttons and rules."""
     embed = discord.Embed(
-        title="📜 QUY TẮC & HƯỚNG DẪN THỬ THÁCH",
-        description="Hệ thống rèn luyện thói quen và duy trì chuỗi Streak mỗi ngày!",
+        title="📜 QUY TẮC & HƯỚNG DẪN BẢNG ĐIỀU KHIỂN",
+        description="Chi tiết chức năng của các nút bấm và quy tắc rèn luyện thói quen:",
         color=discord.Colour.gold(),
         timestamp=local_now(),
     )
     embed.add_field(
-        name="🚀 Start (Hàng 1 — Hành động chính)",
-        value="Kích hoạt tham gia thử thách. Nhận thông báo mục tiêu lúc **06:00 sáng** và tổng kết lúc **23:00 đêm** mỗi ngày.",
+        name="🚀 Hàng 1 — Hành Động Chính",
+        value=(
+            "• **Start**: Kích hoạt theo dõi thử thách cá nhân.\n"
+            "• **Study / Gym**: Nhập thời gian dự kiến (VD: `4h`, `30m`) rồi vào kênh voice **`➕ Creator Channel`**. Bot tự động tạo phòng riêng và tích lũy thời gian."
+        ),
         inline=False,
     )
     embed.add_field(
-        name="📚 Study & 💪 Gym (Hàng 1 — Phòng Voice Tự Động)",
-        value="Đặt thời gian học/tập -> Bấm vào kênh voice **`➕ Creator Channel`**. Bot tự động tạo phòng riêng và tích lũy thời gian.",
+        name="📋 Hàng 2 — Log Sinh Hoạt & Tiến Độ",
+        value=(
+            "• **Meal / Drink / Sleep**: Bấm để nhập mục tiêu và bấm `Đánh dấu Done` sau khi hoàn thành.\n"
+            "• **Streak**: Mở thẻ tiến độ cá nhân & lịch tháng dạng khối Duolingo."
+        ),
         inline=False,
     )
     embed.add_field(
-        name="🍲 Meal, 💧 Drink, 😴 Sleep & 🔥 Streak (Hàng 2 — Log sinh hoạt)",
-        value="• Nhập số lượng và bấm **Đánh dấu Done** khi hoàn thành.\n• Bấm **Streak** để xem bảng theo dõi tiến độ và lịch chuỗi ngày (Duolingo style).",
+        name="⚙️ Hàng 3 — Quản Trị (Chỉ Host / Maintainer)",
+        value=(
+            "• **Reset**: Đặt lại mục tiêu cá nhân (không mất chuỗi).\n"
+            "• **Add**: Cài đặt URL ảnh linh vật (Mascot) cá nhân.\n"
+            "• **Rule**: Xem lại thông điệp hướng dẫn này.\n"
+            "• **Delete**: Bỏ cuộc và xóa trắng dữ liệu cá nhân.\n"
+            "• **End**: Host chốt và công bố bảng vàng thử thách toàn server."
+        ),
         inline=False,
     )
     embed.add_field(
-        name="⚙️ Quản trị (Hàng 3 — Chỉ Host/Maintainer)",
-        value="• 🔄 **Reset**: Đặt lại mục tiêu (giữ nguyên streak)\n• 🖼️ **Add**: Thêm linh vật cá nhân\n• 🗑️ **Delete**: Xóa dữ liệu và bỏ cuộc\n• 🏁 **End**: Kết thúc và tổng kết thử thách toàn server",
+        name="🌙 Quy Tắc Chốt Ngày & Hoàn Thành Muộn",
+        value=(
+            "• **23:00 mỗi đêm**: Bot tự động tổng kết, ai thiếu bất kỳ mục tiêu nào đã đặt sẽ bị reset chuỗi.\n"
+            "• **Vào phòng trước 23:00**: Được học qua nửa đêm để hoàn thành (tối đa **5 lần/challenge**)."
+        ),
         inline=False,
     )
-    embed.add_field(
-        name="🌙 Quy tắc hoàn thành muộn (Late Completion)",
-        value="Vào phòng học trước 23:00 được phép học qua nửa đêm (tối đa **5 lần/challenge**).",
-        inline=False,
-    )
-    embed.set_footer(text="Mọi thao tác cá nhân đều được phản hồi riêng tư chỉ bạn nhìn thấy.")
+    embed.set_footer(text="Mọi thao tác cá nhân đều là phản hồi riêng tư chỉ bạn nhìn thấy.")
     await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
@@ -530,41 +517,161 @@ async def handle_end(interaction: discord.Interaction):
     await interaction.followup.send(embed=embed)
 
 
-# ── Embed Helper with Dynamic Status Color ─────────────────────────────
+# ── Sleek 2-Column Dank Memer Style Dashboard Embed ───────────────────
 
 
-def build_dashboard_embed(is_running: bool) -> discord.Embed:
+async def build_dashboard_embed(
+    db,
+    is_running: bool,
+    user: discord.Member | discord.User | None = None,
+) -> discord.Embed:
     """
-    Build dashboard embed with dynamic status color:
-    - 0x57F287 (Green) when challenge is currently running.
-    - 0x99AAB5 (Grey) when challenge has not started yet.
+    Build a clean, spacious Dank Memer style 2-column Dashboard Embed:
+    - Status badge & concise 1-2 line intro (no long bullet lists).
+    - Left Column (inline=True): Today's target checklist + progress bar.
+    - Right Column (inline=True): Streak & Voice completion bars.
+    - Top-right thumbnail: Custom mascot or avatar (like Dank Memer fish).
+    - Dynamic color: 0x57F287 (running) / 0x99AAB5 (not started).
     """
     color = 0x57F287 if is_running else 0x99AAB5
     status_badge = "🟢 **Đang hoạt động**" if is_running else "⚪ **Chưa bắt đầu**"
 
     embed = discord.Embed(
-        title="✨ Bảng Điều Khiển Nhiệm Vụ & Thử Thách",
+        title="✨ BẢNG ĐIỀU KHIỂN NHIỆM VỤ & THỬ THÁCH",
         description=(
-            f"Trạng thái: {status_badge}\n\n"
-            "Chào mừng bạn đến với hệ thống theo dõi mục tiêu hàng ngày!\n\n"
-            "**🚀 Hàng 1 — Hành động chính:**\n"
-            "• **Start**: Kích hoạt tham gia thử thách hàng ngày\n"
-            "• **Study / Gym**: Cài đặt giờ và vào `➕ Creator Channel` để đếm giờ tự động\n\n"
-            "**📋 Hàng 2 — Log sinh hoạt & Tiến độ:**\n"
-            "• **Meal / Drink / Sleep**: Cài đặt mục tiêu và tích Done\n"
-            "• **Streak**: Xem thẻ tiến độ và lịch tháng Duolingo Style\n\n"
-            "**⚙️ Hàng 3 — Quản trị (Chỉ Host/Maintainer):**\n"
-            "• **Reset**: Đặt lại mục tiêu (Giữ nguyên Streak)\n"
-            "• **Add**: Cài đặt ảnh linh vật (Mascot) cá nhân\n"
-            "• **Rule**: Xem toàn bộ quy tắc & hướng dẫn\n"
-            "• **Delete**: Bỏ cuộc và xóa trắng dữ liệu\n"
-            "• **End**: Host tổng kết và chốt kết quả thử thách\n\n"
-            "*Nhấn các nút bên dưới để thao tác.*"
+            f"**Trạng thái:** {status_badge}\n\n"
+            "Không gian rèn luyện thói quen và duy trì chuỗi Streak mỗi ngày.\n"
+            "Hoàn thành các mục tiêu bên dưới trước **23:00** để giữ chuỗi!"
         ),
         color=color,
         timestamp=local_now(),
     )
-    embed.set_footer(text="Hệ thống tự động chốt ngày lúc 23:00 (giờ Việt Nam).")
+
+    mascot_url = None
+
+    if user and db:
+        uid = str(user.id)
+        today_str = local_now().date().isoformat()
+
+        # 1. Fetch user targets
+        t_rows = await db.execute_fetchall(
+            "SELECT category_name, target_value FROM user_targets WHERE discord_id=?",
+            (uid,),
+        )
+        user_targets = {r["category_name"]: r["target_value"] for r in t_rows}
+
+        # 2. Fetch completions today
+        c_rows = await db.execute_fetchall(
+            "SELECT category_name FROM daily_target_completion WHERE discord_id=? AND calendar_date=? AND done=1",
+            (uid, today_str),
+        )
+        done_cats = {r["category_name"] for r in c_rows}
+
+        # 3. Fetch streak & mascot
+        u_row = await db.execute_fetchall(
+            "SELECT current_streak, max_streak, mascot_url FROM users WHERE discord_id=?",
+            (uid,),
+        )
+        curr_streak = u_row[0]["current_streak"] if u_row else 0
+        max_streak = u_row[0]["max_streak"] if u_row else curr_streak
+        mascot_url = u_row[0]["mascot_url"] if u_row else None
+
+        # 4. Fetch voice time spent today
+        v_rows = await db.execute_fetchall(
+            "SELECT category_name, seconds_spent, target_seconds FROM voice_time_tracking WHERE discord_id=? AND calendar_date=?",
+            (uid, today_str),
+        )
+        voice_data = {r["category_name"]: (r["seconds_spent"], r["target_seconds"]) for r in v_rows}
+
+        total_targets = len(user_targets)
+        done_targets = len([c for c in user_targets if c in done_cats])
+
+        # ── Column 1 (Left): Today's Progress Checklist ──
+        col1_lines = []
+        if total_targets > 0:
+            bar_all = generate_progress_bar(done_targets, total_targets, length=8)
+            col1_lines.append(f"**Tổng quan:** `{done_targets}/{total_targets}` xong\n{bar_all}\n")
+
+            habit_items = []
+            for cat in ("meal", "drink", "sleep"):
+                if cat in user_targets:
+                    is_done = cat in done_cats
+                    icon = "✅" if is_done else "⭕"
+                    disp = format_display_val(cat, user_targets[cat])
+                    habit_items.append(f"{icon} **{cat.capitalize()}** ({disp})")
+            if habit_items:
+                col1_lines.extend(habit_items)
+            else:
+                col1_lines.append("*Chưa chọn mục sinh hoạt.*")
+        else:
+            col1_lines.append("*Chưa cài đặt mục tiêu nào.*\n*Nhấn các nút bên dưới để chọn.*")
+
+        embed.add_field(
+            name="🎯 TIẾN ĐỘ HÔM NAY",
+            value="\n".join(col1_lines),
+            inline=True,
+        )
+
+        # ── Column 2 (Right): Streak & Voice Tracking ──
+        col2_lines = []
+        cycle_streak = curr_streak % 7 if (curr_streak % 7 != 0) else (7 if curr_streak > 0 else 0)
+        streak_bar = generate_progress_bar(cycle_streak, 7, length=8)
+        col2_lines.append(f"🔥 **Chuỗi:** `{curr_streak} ngày` (Max: `{max_streak}`)\n{streak_bar}\n")
+
+        voice_items = []
+        for cat in ("study", "gym"):
+            if cat in user_targets:
+                spent, tgt = voice_data.get(cat, (0, 3600))
+                is_done = cat in done_cats
+                status_icon = "✅" if is_done else "⏳"
+                v_bar = generate_progress_bar(tgt if is_done else spent, tgt, length=6)
+                voice_items.append(f"{status_icon} **{cat.capitalize()}:** {v_bar}")
+        if voice_items:
+            col2_lines.extend(voice_items)
+        else:
+            col2_lines.append("*Chưa chọn Study / Gym.*")
+
+        embed.add_field(
+            name="🔥 CHUỖI RÈN LUYỆN",
+            value="\n".join(col2_lines),
+            inline=True,
+        )
+
+    else:
+        # Default public channel server view
+        col1_lines = [
+            "**5 Mục tiêu theo dõi:**",
+            "• 🍲 **Meal** • 💧 **Drink** • 😴 **Sleep**",
+            "• 📚 **Study** • 💪 **Gym** (Voice)\n",
+            "**Tiến độ chuẩn:**",
+            f"{generate_progress_bar(100, 100, length=8)}",
+        ]
+        embed.add_field(
+            name="🎯 HỆ THỐNG MỤC TIÊU",
+            value="\n".join(col1_lines),
+            inline=True,
+        )
+
+        col2_lines = [
+            "**Quy tắc duy trì chuỗi:**",
+            "• Chốt ngày lúc **23:00** hàng đêm",
+            "• Vào room trước 23:00: tính bù tối đa **5 lần**\n",
+            "**Duy trì kỷ lục:**",
+            f"{generate_progress_bar(7, 7, length=8)}",
+        ]
+        embed.add_field(
+            name="🔥 QUY TẮC STREAK",
+            value="\n".join(col2_lines),
+            inline=True,
+        )
+
+    # ── Corner Thumbnail (Custom Mascot or Avatar) ──
+    if mascot_url and (mascot_url.startswith("http://") or mascot_url.startswith("https://")):
+        embed.set_thumbnail(url=mascot_url)
+    elif user and user.display_avatar:
+        embed.set_thumbnail(url=user.display_avatar.url)
+
+    embed.set_footer(text="💡 Nhấn 'Rule' để xem chi tiết hướng dẫn • Chốt ngày lúc 23:00")
     return embed
 
 
@@ -707,9 +814,8 @@ class PanelHub(commands.Cog):
 
             ch_row = await db.execute_fetchall("SELECT started_at, ended_at FROM challenge WHERE id=1")
             is_running = bool(ch_row and ch_row[0]["started_at"] and not ch_row[0]["ended_at"])
+            embed = await build_dashboard_embed(db, is_running=is_running, user=ctx.author)
 
-        embed = build_dashboard_embed(is_running=is_running)
-        # Server-wide public panel displays full 3 rows (host/maintainer permissions enforced on row 2)
         view = DashboardPanelView(is_admin=True)
 
         await target_channel.send(embed=embed, view=view)
@@ -722,10 +828,48 @@ class PanelHub(commands.Cog):
         async with connection() as db:
             ch_row = await db.execute_fetchall("SELECT started_at, ended_at FROM challenge WHERE id=1")
             is_running = bool(ch_row and ch_row[0]["started_at"] and not ch_row[0]["ended_at"])
+            embed = await build_dashboard_embed(db, is_running=is_running, user=ctx.author)
 
-        embed = build_dashboard_embed(is_running=is_running)
         view = DashboardPanelView(is_admin=is_admin)
         await ctx.reply(embed=embed, view=view, ephemeral=True)
+
+    @commands.hybrid_command(name="rule", description="Xem toàn bộ quy tắc & hướng dẫn chức năng các nút")
+    async def rule(self, ctx):
+        embed = discord.Embed(
+            title="📜 QUY TẮC & HƯỚNG DẪN THỬ THÁCH",
+            description="Chi tiết chức năng của các nút bấm và quy tắc rèn luyện thói quen:",
+            color=discord.Colour.gold(),
+            timestamp=local_now(),
+        )
+        embed.add_field(
+            name="🚀 Hàng 1 — Hành Động Chính",
+            value=(
+                "• **Start**: Kích hoạt theo dõi thử thách cá nhân.\n"
+                "• **Study / Gym**: Nhập thời gian dự kiến (VD: `4h`, `30m`) rồi vào kênh voice **`➕ Creator Channel`**. Bot tự động tạo phòng riêng và tích lũy thời gian."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="📋 Hàng 2 — Log Sinh Hoạt & Tiến Độ",
+            value=(
+                "• **Meal / Drink / Sleep**: Bấm để nhập mục tiêu và bấm `Đánh dấu Done` sau khi hoàn thành.\n"
+                "• **Streak**: Mở thẻ tiến độ cá nhân & lịch tháng dạng khối Duolingo."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="⚙️ Hàng 3 — Quản Trị (Chỉ Host / Maintainer)",
+            value=(
+                "• **Reset**: Đặt lại mục tiêu cá nhân (không mất chuỗi).\n"
+                "• **Add**: Cài đặt URL ảnh linh vật (Mascot) cá nhân.\n"
+                "• **Rule**: Xem lại thông điệp hướng dẫn này.\n"
+                "• **Delete**: Bỏ cuộc và xóa trắng dữ liệu cá nhân.\n"
+                "• **End**: Host chốt và công bố bảng vàng thử thách toàn server."
+            ),
+            inline=False,
+        )
+        embed.set_footer(text="Mọi thao tác cá nhân đều là phản hồi riêng tư chỉ bạn nhìn thấy.")
+        await ctx.reply(embed=embed, ephemeral=True)
 
     @commands.hybrid_command(name="member_add", description="Host thêm người vào nhóm thử nghiệm (Whitelist)")
     async def member_add(self, ctx, member: discord.Member):

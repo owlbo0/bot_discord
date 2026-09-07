@@ -1,4 +1,4 @@
-"""Duolingo-style Streak Dashboard: Discord Embed with Unicode Progress Bars + Clean Vector Calendar Grid Image."""
+"""Duolingo & Dank Memer style Streak Dashboard: Discord Embed with Unicode Progress Bars + Clean Vector Calendar Grid Image."""
 from __future__ import annotations
 
 import io
@@ -49,16 +49,31 @@ def get_calendar_font(size: int):
     return ImageFont.load_default()
 
 
-def make_unicode_bar(pct: float, length: int = 10) -> str:
+def generate_progress_bar(
+    current: int | float,
+    total: int | float,
+    length: int = 10,
+    filled_char: str = "▰",
+    empty_char: str = "▱",
+) -> str:
     """
-    Render a clean Unicode block progress bar, e.g. '████████░░ 80%'.
-    Uses standard unicode block characters (U+2588 and U+2591) that Discord renders natively.
+    Generate a reusable Dank Memer style Unicode progress bar.
+    Example: ▰▰▰▰▰▱▱▱▱▱ 50%
     """
-    pct = max(0.0, min(1.0, float(pct)))
-    filled = int(round(pct * length))
+    if total <= 0:
+        ratio = 1.0 if current > 0 else 0.0
+    else:
+        ratio = max(0.0, min(1.0, float(current) / float(total)))
+
+    filled = int(round(ratio * length))
     empty = length - filled
-    percent_str = f"{int(round(pct * 100))}%"
-    return f"`{'█' * filled}{'░' * empty}` **{percent_str}**"
+    pct = int(round(ratio * 100))
+    return f"`{filled_char * filled}{empty_char * empty}` **{pct}%**"
+
+
+def make_unicode_bar(pct: float, length: int = 10) -> str:
+    """Convenience wrapper for block characters."""
+    return generate_progress_bar(pct, 1.0, length=length, filled_char="▰", empty_char="▱")
 
 
 def format_display_val(cat_key: str, raw_val: str) -> str:
@@ -272,13 +287,11 @@ def build_streak_embed(
             is_done = today_completions.get(cat, False)
 
             if cat in ("study", "gym"):
-                # Unicode block progress bar
                 pct = 1.0 if is_done else 0.0
-                bar_str = make_unicode_bar(pct, length=10)
+                bar_str = generate_progress_bar(pct, 1.0, length=10)
                 status_icon = "✅" if is_done else "⏳"
                 progress_lines.append(f"{cfg['emoji']} **{cfg['label']}**: {bar_str} ({disp}) {status_icon}")
             else:
-                # Habit log items (Meal, Drink, Sleep)
                 status_icon = "✅" if is_done else "⭕"
                 progress_lines.append(f"{status_icon} {cfg['emoji']} **{cfg['label']}**: `{disp}`")
 
@@ -288,7 +301,7 @@ def build_streak_embed(
         inline=False,
     )
 
-    # 4. Mascot Thumbnail or User Avatar
+    # 4. Mascot Thumbnail or User Avatar (Dank Memer corner thumbnail style)
     if mascot_url and (mascot_url.startswith("http://") or mascot_url.startswith("https://")):
         embed.set_thumbnail(url=mascot_url)
     elif av_url:
