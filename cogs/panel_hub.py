@@ -141,7 +141,8 @@ class StudyGymModal(discord.ui.Modal):
         emoji = "📚" if self.cat_key == "study" else "💪"
         await interaction.response.send_message(
             f"⏱️ **Đã thiết lập mục tiêu {self.cat_key.capitalize()}**: `{val}`\n\n"
-            f"👉 Hãy bấm vào kênh voice **`➕ Creator Channel`** bên trái. Bot sẽ tự động tạo phòng **{emoji} {self.cat_key.capitalize()} - {interaction.user.display_name}** và theo dõi đủ `{val}` để tự động hoàn thành cho bạn!",
+            f"👉 Hãy bấm vào kênh voice **`➕ Creator Channel`** bên trái. Bot sẽ tự động tạo phòng **✨ Mission - {interaction.user.display_name}** và theo dõi tích luỹ `{val}` cho bạn!\n"
+            f"*(Trong phòng voice, bạn có thể bấm nút để đổi qua lại giữa Study và Gym bất cứ lúc nào!)*",
             ephemeral=True,
         )
 
@@ -415,12 +416,19 @@ async def handle_reset(interaction: discord.Interaction):
     if not await _require_allowed(interaction):
         return
     uid = str(interaction.user.id)
+    today_str = local_now().date().isoformat()
     async with connection() as db:
         await _ensure_user(db, interaction.user)
         await db.execute("DELETE FROM user_targets WHERE discord_id=?", (uid,))
+        await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=? AND calendar_date=?", (uid, today_str))
+        await db.execute("DELETE FROM daily_target_completion WHERE discord_id=? AND calendar_date=?", (uid, today_str))
         await db.commit()
 
-    await interaction.response.send_message("🔄 **Đã đặt lại toàn bộ mục tiêu của bạn.** (Chuỗi Streak vẫn được giữ nguyên!)", ephemeral=True)
+    await interaction.response.send_message(
+        "🔄 **Đã đặt lại toàn bộ mục tiêu & tiến độ hôm nay của bạn.**\n"
+        "(Chuỗi Streak các ngày trước vẫn được giữ nguyên! Bạn có thể thiết lập lại mục tiêu và bắt đầu rèn luyện từ đầu.)",
+        ephemeral=True,
+    )
 
 
 async def handle_delete(interaction: discord.Interaction):
@@ -918,6 +926,52 @@ class PanelHub(commands.Cog):
             await db.commit()
         await ctx.reply("🚀 Đã bắt đầu Challenge mới! Các thành viên hãy bấm **Start** trên bảng điều khiển.", ephemeral=True)
 
+    @commands.hybrid_command(name="reset_data", description="Host/Maintainer xóa dữ liệu tích luỹ hôm nay hoặc toàn bộ để kiểm thử sạch sẽ")
+    async def reset_data(
+        self,
+        ctx,
+        scope: Literal["today", "all"] = "today",
+        target_user: discord.Member | None = None,
+    ):
+        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
+            return await ctx.reply("❌ Chỉ Host hoặc Maintainer mới có quyền dùng lệnh này.", ephemeral=True)
+
+        today_str = local_now().date().isoformat()
+        target_uid = str(target_user.id) if target_user else None
+
+        async with connection() as db:
+            if scope == "today":
+                if target_uid:
+                    await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=? AND calendar_date=?", (target_uid, today_str))
+                    await db.execute("DELETE FROM daily_target_completion WHERE discord_id=? AND calendar_date=?", (target_uid, today_str))
+                    await db.execute("DELETE FROM user_targets WHERE discord_id=?", (target_uid,))
+                    msg = f"🧹 Đã xóa sạch dữ liệu và giờ tích luỹ **hôm nay** của {target_user.mention}."
+                else:
+                    await db.execute("DELETE FROM voice_time_tracking WHERE calendar_date=?", (today_str,))
+                    await db.execute("DELETE FROM daily_target_completion WHERE calendar_date=?", (today_str,))
+                    await db.execute("DELETE FROM user_targets")
+                    msg = "🧹 Đã xóa sạch dữ liệu và giờ tích luỹ **hôm nay** của **toàn bộ server**."
+            else:  # all
+                if target_uid:
+                    await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=?", (target_uid,))
+                    await db.execute("DELETE FROM daily_target_completion WHERE discord_id=?", (target_uid,))
+                    await db.execute("DELETE FROM daily_completion WHERE discord_id=?", (target_uid,))
+                    await db.execute("DELETE FROM user_targets WHERE discord_id=?", (target_uid,))
+                    await db.execute("UPDATE users SET current_streak=0, max_streak=0, is_active=0 WHERE discord_id=?", (target_uid,))
+                    msg = f"💥 Đã xóa sạch **toàn bộ lịch sử rèn luyện & streak** của {target_user.mention}."
+                else:
+                    await db.execute("DELETE FROM voice_time_tracking")
+                    await db.execute("DELETE FROM daily_target_completion")
+                    await db.execute("DELETE FROM daily_completion")
+                    await db.execute("DELETE FROM user_targets")
+                    await db.execute("UPDATE users SET current_streak=0, max_streak=0, is_active=0")
+                    msg = "💥 Đã xóa sạch **toàn bộ lịch sử rèn luyện & streak** của **toàn bộ server**."
+
+            await db.commit()
+
+        await ctx.reply(f"✅ {msg}\nBây giờ bạn có thể thiết lập lại mục tiêu và test hoàn toàn sạch sẽ!", ephemeral=True)
+
 
 async def setup(bot):
     await bot.add_cog(PanelHub(bot))
+

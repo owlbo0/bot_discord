@@ -22,9 +22,11 @@ class GrowthBot(commands.Bot):
         for extension in extensions:
             await self.load_extension(extension)
 
-        # Register persistent views for DashboardPanel and others
+        # Register persistent views for DashboardPanel and VoiceSessionControlView
         from cogs.panel_hub import DashboardPanelView
+        from cogs.voice_creator import VoiceSessionControlView
         self.add_view(DashboardPanelView(is_admin=True))
+        self.add_view(VoiceSessionControlView())
 
         if settings.guild_id:
             guild = discord.Object(id=settings.guild_id)

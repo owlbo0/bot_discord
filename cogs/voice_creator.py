@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, timedelta
 import re
+from typing import Literal
 
 import discord
 from discord.ext import commands, tasks
@@ -66,35 +67,84 @@ def format_seconds_to_hm(seconds: int) -> str:
 
 
 class VoiceSessionControlView(discord.ui.View):
-    """Interactive button inside Voice Channel text chat for live stats."""
+    """Interactive buttons inside Voice Channel text chat for selecting mode and checking stats."""
 
-    def __init__(self, cat_name: str, target_sec: int):
+    def __init__(self, cat_name: str = "study", target_sec: int = 3600):
         super().__init__(timeout=None)
         self.cat_name = cat_name
         self.target_sec = target_sec
 
-    @discord.ui.button(label="Xem thời gian đã học/tập", emoji="📊", style=discord.ButtonStyle.primary, custom_id="voice_check_progress")
+    @discord.ui.button(label="Xem thời gian", emoji="📊", style=discord.ButtonStyle.primary, custom_id="voice_check_progress", row=0)
     async def check_progress(self, interaction: discord.Interaction, button: discord.ui.Button):
         uid = str(interaction.user.id)
         today_str = local_now().date().isoformat()
+
+        # Find which activity this user is currently tracking
+        ch_id = interaction.channel.id if interaction.channel else None
+        current_act = "study"
+        if ch_id and ch_id in active_sessions:
+            member_data = active_sessions[ch_id].get("members", {}).get(interaction.user.id)
+            if member_data:
+                current_act = member_data.get("activity", "study")
 
         async with connection() as db:
             row = await db.execute_fetchall(
                 "SELECT seconds_spent, target_seconds FROM voice_time_tracking "
                 "WHERE discord_id=? AND category_name=? AND calendar_date=?",
-                (uid, self.cat_name, today_str),
+                (uid, current_act, today_str),
+            )
+            tgt_row = await db.execute_fetchall(
+                "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
+                (uid, current_act),
             )
             spent = row[0]["seconds_spent"] if row else 0
-            tgt = row[0]["target_seconds"] if row else self.target_sec
+            if tgt_row:
+                tgt = parse_time_to_seconds(tgt_row[0]["target_value"])
+            else:
+                tgt = row[0]["target_seconds"] if row else self.target_sec
 
         spent_str = format_seconds_to_hm(spent)
         tgt_str = format_seconds_to_hm(tgt)
         pct = min(100, int((spent / tgt) * 100)) if tgt > 0 else 100
+        emoji = "📚" if current_act == "study" else "💪"
 
         await interaction.response.send_message(
-            f"⏱️ **Tiến độ {self.cat_name.capitalize()} hôm nay của {interaction.user.display_name}:**\n"
+            f"⏱️ **Tiến độ {emoji} {current_act.capitalize()} hôm nay của {interaction.user.display_name}:**\n"
+            f"• Đang tính vào: **{current_act.capitalize()}**\n"
             f"• Đã tích lũy: **`{spent_str}`** / **`{tgt_str}`** ({pct}%)\n"
-            f"• Trạng thái: {'✅ Đã hoàn thành mục tiêu!' if pct >= 100 else '⏳ Đang tiếp tục tính giờ...'}",
+            f"• Trạng thái: {'✅ Đã hoàn thành mục tiêu!' if pct >= 100 else '⏳ Đang tiếp tục tính giờ...'}\n\n"
+            f"*💡 Bạn có thể bấm nút **Chuyển sang Gym** hoặc **Chuyển sang Study** bên dưới để đổi mục tiêu tính giờ!*",
+            ephemeral=True,
+        )
+
+    @discord.ui.button(label="Tính giờ Study", emoji="📚", style=discord.ButtonStyle.secondary, custom_id="voice_select_study", row=0)
+    async def select_study(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._switch_activity(interaction, "study")
+
+    @discord.ui.button(label="Tính giờ Gym", emoji="💪", style=discord.ButtonStyle.secondary, custom_id="voice_select_gym", row=0)
+    async def select_gym(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await self._switch_activity(interaction, "gym")
+
+    async def _switch_activity(self, interaction: discord.Interaction, new_act: str):
+        ch_id = interaction.channel.id if interaction.channel else None
+        if not ch_id or ch_id not in active_sessions:
+            return await interaction.response.send_message(
+                "❌ Bạn cần ở trong phòng voice rèn luyện để thực hiện thao tác này.",
+                ephemeral=True,
+            )
+
+        sess = active_sessions[ch_id]
+        if interaction.user.id not in sess.get("members", {}):
+            return await interaction.response.send_message(
+                "❌ Bạn chưa tham gia phòng voice này hoặc chưa được nhận diện.",
+                ephemeral=True,
+            )
+
+        sess["members"][interaction.user.id]["activity"] = new_act
+        emoji = "📚" if new_act == "study" else "💪"
+        await interaction.response.send_message(
+            f"✅ **Đã chuyển chế độ tính giờ của bạn sang: {emoji} {new_act.capitalize()}**!\n"
+            f"Từ bây giờ, thời gian trong phòng của bạn sẽ được tích luỹ vào mục tiêu **{new_act.capitalize()}**.",
             ephemeral=True,
         )
 
@@ -147,10 +197,22 @@ class VoiceCreator(commands.Cog):
 
                 # Initialize tracking for members joining later
                 if member.id not in sess["members"]:
-                    # Determine target_date: if joining after 23:00, target is current date.
-                    # If joining before 23:00, target is current date (and eligible for late completion if spans past midnight)
+                    # Check user's intended activity from pending_voice_intents or DB targets
+                    user_act = "study"
+                    if member.id in pending_voice_intents:
+                        user_act = pending_voice_intents.pop(member.id).get("cat_name", "study")
+                    else:
+                        async with connection() as db:
+                            t_rows = await db.execute_fetchall(
+                                "SELECT category_name FROM user_targets WHERE discord_id=? AND category_name IN ('gym', 'study') ORDER BY updated_at DESC LIMIT 1",
+                                (uid,),
+                            )
+                            if t_rows:
+                                user_act = t_rows[0]["category_name"]
+
                     is_late_ok = now.hour < 23
                     sess["members"][member.id] = {
+                        "activity": user_act,
                         "session_seconds": 0,
                         "last_break_reminded_hour": 0,
                         "completed_notified": False,
@@ -159,11 +221,13 @@ class VoiceCreator(commands.Cog):
                         "is_late_eligible": is_late_ok,
                     }
                     try:
+                        act_emoji = "💪" if user_act == "gym" else "📚"
                         embed_join = discord.Embed(
-                            title=f"👋 Chào mừng {member.display_name} vào phòng {cat.capitalize()}!",
+                            title=f"👋 Chào mừng {member.display_name} vào không gian rèn luyện!",
                             description=(
-                                f"Bot đã tự động **bắt đầu tính giờ riêng** cho {member.mention}.\n"
-                                "Cứ sau mỗi 1 tiếng học, bot sẽ nhắc bạn nghỉ ngơi 5 phút để bảo vệ sức khỏe!"
+                                f"Bot đã tự động bắt đầu tính giờ **{act_emoji} {user_act.capitalize()}** riêng cho {member.mention}.\n\n"
+                                f"• 💡 *Muốn đổi sang mục tiêu khác? Hãy bấm nút **Tính giờ Gym** hoặc **Tính giờ Study** bên dưới!*\n"
+                                f"• ☕ Cứ sau mỗi 1 tiếng học/tập, bot sẽ nhắc bạn nghỉ ngơi 5 phút để bảo vệ sức khỏe."
                             ),
                             color=discord.Colour.blue(),
                         )
@@ -172,6 +236,7 @@ class VoiceCreator(commands.Cog):
                         pass
 
                 m_data = sess["members"][member.id]
+                cat = m_data.get("activity", "study")
                 m_data["session_seconds"] += 30
                 current_session_sec = m_data["session_seconds"]
 
@@ -333,10 +398,24 @@ class VoiceCreator(commands.Cog):
                         return
 
                 intent = pending_voice_intents.pop(member.id, None)
-                cat = intent["cat_name"] if intent else "study"
-                target_sec = intent["target_seconds"] if intent else 3600
-                emoji = "📚" if cat in ("study", "learn") else "💪"
-                channel_name = f"{emoji} {cat.capitalize()} - {member.display_name}"
+                cat = "study"
+                target_sec = 3600
+
+                async with connection() as db:
+                    if intent:
+                        cat = intent.get("cat_name", "study")
+                        target_sec = intent.get("target_seconds", 3600)
+                    else:
+                        t_rows = await db.execute_fetchall(
+                            "SELECT category_name, target_value FROM user_targets WHERE discord_id=? AND category_name IN ('gym', 'study') ORDER BY updated_at DESC LIMIT 1",
+                            (str(member.id),),
+                        )
+                        if t_rows:
+                            cat = t_rows[0]["category_name"]
+                            target_sec = parse_time_to_seconds(t_rows[0]["target_value"])
+
+                # Unified room name without forcing single category
+                channel_name = f"✨ Mission - {member.display_name}"
 
                 category = after.channel.category
                 guild = member.guild
@@ -353,7 +432,7 @@ class VoiceCreator(commands.Cog):
                             name=channel_name,
                             category=category,
                             user_limit=0,  # Unlimited members
-                            reason=f"Tạo phòng {cat} tự động cho {member.display_name}",
+                            reason=f"Tạo phòng Mission tự động cho {member.display_name}",
                         )
                         await member.move_to(new_channel)
                         target_voice_channel = new_channel
@@ -369,6 +448,7 @@ class VoiceCreator(commands.Cog):
                     "is_temp": is_temp,
                     "members": {
                         member.id: {
+                            "activity": cat,
                             "session_seconds": 0,
                             "last_break_reminded_hour": 0,
                             "completed_notified": False,
@@ -381,21 +461,23 @@ class VoiceCreator(commands.Cog):
 
                 # Send Start Dashboard into the Voice Channel's text chat
                 try:
+                    act_emoji = "💪" if cat == "gym" else "📚"
                     tgt_disp = format_seconds_to_hm(target_sec)
                     embed_start = discord.Embed(
-                        title=f"🟢 Phiên {cat.capitalize()} Đã Bắt Đầu!",
+                        title="🟢 Không Gian Rèn Luyện (Mission Room)",
                         description=(
-                            f"Chào mừng {member.mention} và các bạn cùng phòng đến với không gian rèn luyện!\n\n"
-                            f"• 🎯 **Mục tiêu cá nhân:** `{tgt_disp}`\n"
-                            f"• 👥 **Học cùng bạn bè:** Mỗi thành viên vào phòng đều được **tính giờ độc lập**.\n"
-                            f"• ⏳ **Tự động tính giờ:** Cứ mỗi 30s bot tự động lưu vào hệ thống.\n"
+                            f"Chào mừng {member.mention} và mọi người cùng phòng đến với không gian rèn luyện!\n\n"
+                            f"• 🎯 **Đang tính giờ cho bạn:** **{act_emoji} {cat.capitalize()}** (`{tgt_disp}`)\n"
+                            f"• 👥 **Tính giờ độc lập:** Mỗi thành viên đều được tính giờ riêng cho Study hoặc Gym.\n"
+                            f"• 🔄 **Đổi mục tiêu bất cứ lúc nào:** Dùng nút **Tính giờ Study/Gym** hoặc lệnh `/select`.\n"
+                            f"• ⏳ **Tự động lưu:** Cứ mỗi 30 giây bot tự động đồng bộ vào hệ thống.\n"
                             f"• ☕ **Lời nhắc nghỉ ngơi:** Cứ mỗi **1 tiếng**, bot sẽ nhắc bạn nghỉ 5 phút.\n"
                             f"• 🌙 **Vào trước 23:00:** Được phép học qua nửa đêm (tối đa 5 lần/challenge)."
                         ),
                         color=discord.Colour.from_rgb(34, 197, 94),
                         timestamp=now,
                     )
-                    embed_start.set_footer(text="Nhấn nút bên dưới để xem thời gian đã tích lũy bất kỳ lúc nào")
+                    embed_start.set_footer(text="Nhấn nút bên dưới để đổi mục tiêu hoặc xem tiến độ bất kỳ lúc nào")
                     view = VoiceSessionControlView(cat_name=cat, target_sec=target_sec)
                     await target_voice_channel.send(content=member.mention, embed=embed_start, view=view)
                 except Exception as e:
@@ -410,6 +492,29 @@ class VoiceCreator(commands.Cog):
                 except Exception:
                     pass
                 active_sessions.pop(before.channel.id, None)
+
+    @commands.hybrid_command(name="select", description="Chọn mục tiêu tính giờ trong phòng voice (Gym hoặc Study)")
+    async def select_activity(self, ctx, activity: Literal["gym", "study"]):
+        """Allow any user currently in a voice session to switch tracking activity."""
+        member = ctx.author
+        if not member.voice or not member.voice.channel:
+            return await ctx.reply("❌ Bạn phải đang ở trong phòng voice rèn luyện mới dùng được lệnh này.", ephemeral=True)
+
+        ch_id = member.voice.channel.id
+        if ch_id not in active_sessions:
+            return await ctx.reply("❌ Kênh thoại này không phải là phòng rèn luyện do bot tạo.", ephemeral=True)
+
+        sess = active_sessions[ch_id]
+        if member.id not in sess.get("members", {}):
+            return await ctx.reply("❌ Bot chưa ghi nhận bạn trong phòng thoại này.", ephemeral=True)
+
+        sess["members"][member.id]["activity"] = activity
+        emoji = "💪" if activity == "gym" else "📚"
+        await ctx.reply(
+            f"✅ **Đã chuyển chế độ tính giờ của {member.mention} sang: {emoji} {activity.capitalize()}**!\n"
+            f"Từ lúc này, thời gian trong phòng sẽ được tích luỹ vào mục tiêu **{activity.capitalize()}** của bạn.",
+            ephemeral=True,
+        )
 
 
 async def setup(bot):
