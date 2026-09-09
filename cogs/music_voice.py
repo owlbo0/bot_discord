@@ -298,20 +298,37 @@ class MusicVoice(commands.Cog):
     @commands.hybrid_command(name="pause", description="Tạm dừng phát nhạc")
     async def pause(self, ctx):
         vc: discord.VoiceClient | None = ctx.guild.voice_client
-        if vc and vc.is_playing():
+        if not vc or not vc.is_connected():
+            return await ctx.send("❌ Bot hiện không ở trong phòng voice nào.", ephemeral=True)
+
+        if vc.is_paused():
+            return await ctx.send("⏸️ Nhạc đã được tạm dừng từ trước đó rồi.", ephemeral=True)
+
+        if vc.is_playing():
             vc.pause()
-            await ctx.send("⏸️ Đã tạm dừng phát nhạc.", ephemeral=True)
+            await ctx.send("⏸️ Đã tạm dừng phát nhạc. Gõ `/resume` để tiếp tục nghe!", ephemeral=True)
         else:
-            await ctx.send("❌ Hiện không có bài hát nào đang phát.", ephemeral=True)
+            await ctx.send("❌ Hiện không có bài hát nào đang phát để tạm dừng.", ephemeral=True)
 
     @commands.hybrid_command(name="resume", description="Tiếp tục phát nhạc")
     async def resume(self, ctx):
         vc: discord.VoiceClient | None = ctx.guild.voice_client
-        if vc and vc.is_paused():
+        if not vc or not vc.is_connected():
+            return await ctx.send("❌ Bot hiện không ở trong phòng voice nào.", ephemeral=True)
+
+        if vc.is_paused():
             vc.resume()
-            await ctx.send("▶️ Tiếp tục phát nhạc.", ephemeral=True)
+            await ctx.send("▶️ Đã tiếp tục phát nhạc.", ephemeral=True)
+        elif vc.is_playing():
+            await ctx.send("🎶 Nhạc vẫn đang phát bình thường, không bị tạm dừng.", ephemeral=True)
         else:
-            await ctx.send("❌ Nhạc chưa bị tạm dừng.", ephemeral=True)
+            # Check if there is something in queue to play
+            q = self.manager.get_queue(ctx.guild.id)
+            if q:
+                await self.manager.play_next(ctx.guild)
+                await ctx.send("▶️ Bắt đầu phát bài tiếp theo trong hàng đợi.", ephemeral=True)
+            else:
+                await ctx.send("❌ Hiện không có bài hát nào bị tạm dừng hoặc trong hàng đợi.", ephemeral=True)
 
     @commands.hybrid_command(name="skip", description="Bỏ qua bài hát hiện tại")
     async def skip(self, ctx):
