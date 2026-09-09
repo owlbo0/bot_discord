@@ -74,8 +74,8 @@ class YTDLSource(discord.PCMVolumeTransformer):
         if "spotify.com" in clean_query.lower():
             clean_query = await _extract_spotify_query(clean_query)
 
-        # Handle direct search query (prefix with ytsearch: if not a direct URL)
-        if not clean_query.startswith(("http://", "https://")):
+        # Handle direct search query (prefix with ytsearch: if not a URL or search keyword)
+        if not clean_query.startswith(("http://", "https://", "ytsearch:", "ytsearch1:", "scsearch:")):
             clean_query = f"ytsearch:{clean_query}"
 
         data = await loop.run_in_executor(None, lambda: ytdl_single.extract_info(clean_query, download=False))
@@ -113,8 +113,9 @@ async def extract_tracks_from_query(
 
     # Spotify check
     if "spotify.com" in clean_query.lower():
-        title = await _extract_spotify_query(clean_query)
-        return title, [TrackInfo(title=title, query_or_url=title)]
+        sp_title, sp_tracks = await _extract_spotify_data(clean_query, loop=loop, max_items=max_playlist_items)
+        if sp_tracks:
+            return sp_title, sp_tracks
 
     # Check if query is a playlist URL (contains list= or /playlist? or /sets/)
     is_playlist_url = any(k in clean_query.lower() for k in ("list=", "/playlist", "/sets/"))
@@ -142,7 +143,7 @@ async def extract_tracks_from_query(
                 return pl_title, tracks
 
     # Single track or normal search
-    clean_search = clean_query if clean_query.startswith(("http://", "https://")) else f"ytsearch:{clean_query}"
+    clean_search = clean_query if clean_query.startswith(("http://", "https://", "ytsearch:", "ytsearch1:", "scsearch:")) else f"ytsearch:{clean_query}"
     data = await loop.run_in_executor(
         None,
         lambda: ytdl_single.extract_info(clean_search, download=False),
@@ -161,26 +162,128 @@ async def extract_tracks_from_query(
     return title, [TrackInfo(title=title, query_or_url=webpage, duration=dur, webpage_url=webpage)]
 
 
-async def _extract_spotify_query(url: str) -> str:
-    """Best-effort extraction of song title from Spotify URL."""
+async def _extract_spotify_data(
+    url: str,
+    *,
+    loop: asyncio.AbstractEventLoop | None = None,
+    max_items: int = 50,
+) -> tuple[str, list[TrackInfo]]:
+    """
+    Extract song or playlist information from a Spotify URL.
+    Returns: (title, list of TrackInfo)
+    """
+    loop = loop or asyncio.get_event_loop()
     try:
         parsed = urllib.parse.urlparse(url)
         path_parts = [p for p in parsed.path.split("/") if p]
-        if len(path_parts) >= 2 and path_parts[0] == "track":
-            track_id = path_parts[1].split("?")[0]
-            # Use public oEmbed to get title without requiring Spotify API keys
-            import aiohttp
-            oembed_url = f"https://open.spotify.com/oembed?url=https://open.spotify.com/track/{track_id}"
-            async with aiohttp.ClientSession() as session:
-                async with session.get(oembed_url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
-                    if resp.status == 200:
-                        json_data = await resp.json()
-                        title = json_data.get("title")
-                        if title:
-                            return title
-    except Exception:
-        pass
-    # Fallback to general query
+        if path_parts and path_parts[0].startswith("intl-"):
+            path_parts = path_parts[1:]
+
+        if len(path_parts) >= 2:
+            entity_type = path_parts[0].lower()
+            entity_id = path_parts[1].split("?")[0]
+
+            if entity_type == "playlist":
+                from spotapi.playlist import PublicPlaylist
+
+                def _fetch_playlist():
+                    pl = PublicPlaylist(entity_id)
+                    return pl.get_playlist_info(limit=max_items)
+
+                info = await loop.run_in_executor(None, _fetch_playlist)
+                v2 = info.get("data", {}).get("playlistV2", {})
+                pl_title = v2.get("name") or "Spotify Playlist"
+                items = v2.get("content", {}).get("items", [])
+                tracks: list[TrackInfo] = []
+                for it in items:
+                    data = it.get("itemV2", {}).get("data", {})
+                    t_name = data.get("name")
+                    if not t_name:
+                        continue
+                    artists = [a.get("profile", {}).get("name") for a in data.get("artists", {}).get("items", [])]
+                    art_str = ", ".join(filter(None, artists))
+                    search_str = f"{t_name} {art_str}".strip() if art_str else t_name
+                    dur = int(data.get("trackDuration", {}).get("totalMilliseconds", 0) / 1000)
+                    tracks.append(TrackInfo(title=search_str, query_or_url=f"ytsearch:{search_str}", duration=dur, webpage_url=url))
+                    if len(tracks) >= max_items:
+                        break
+                if tracks:
+                    return pl_title, tracks
+
+            elif entity_type == "album":
+                from spotapi.album import PublicAlbum
+
+                def _fetch_album():
+                    alb = PublicAlbum(entity_id)
+                    return alb.get_album_info(limit=max_items)
+
+                info = await loop.run_in_executor(None, _fetch_album)
+                u = info.get("data", {}).get("albumUnion", {})
+                alb_title = u.get("name") or "Spotify Album"
+                items = u.get("tracksV2", {}).get("items", [])
+                tracks: list[TrackInfo] = []
+                for it in items:
+                    t = it.get("track", {})
+                    t_name = t.get("name")
+                    if not t_name:
+                        continue
+                    artists = [a.get("profile", {}).get("name") for a in t.get("artists", {}).get("items", [])]
+                    art_str = ", ".join(filter(None, artists))
+                    search_str = f"{t_name} {art_str}".strip() if art_str else t_name
+                    dur = int(t.get("duration", {}).get("totalMilliseconds", 0) / 1000)
+                    tracks.append(TrackInfo(title=search_str, query_or_url=f"ytsearch:{search_str}", duration=dur, webpage_url=url))
+                    if len(tracks) >= max_items:
+                        break
+                if tracks:
+                    return alb_title, tracks
+
+            elif entity_type == "track":
+                # First try oEmbed for speed and reliability
+                import aiohttp
+                oembed_url = f"https://open.spotify.com/oembed?url=https://open.spotify.com/track/{entity_id}"
+                try:
+                    async with aiohttp.ClientSession() as session:
+                        async with session.get(oembed_url, timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                            if resp.status == 200:
+                                json_data = await resp.json()
+                                title = json_data.get("title")
+                                if title:
+                                    return title, [TrackInfo(title=title, query_or_url=f"ytsearch:{title}", webpage_url=url)]
+                except Exception:
+                    pass
+
+                # Fallback to spotapi Song
+                from spotapi.song import Song
+
+                def _fetch_track():
+                    s = Song()
+                    return s.get_track_info(entity_id)
+
+                info = await loop.run_in_executor(None, _fetch_track)
+                tu = info.get("data", {}).get("trackUnion", {})
+                t_name = tu.get("name")
+                if t_name:
+                    artists = []
+                    if tu.get("firstArtist", {}).get("items"):
+                        artists.extend([a.get("profile", {}).get("name") for a in tu["firstArtist"]["items"]])
+                    if tu.get("otherArtists", {}).get("items"):
+                        artists.extend([a.get("profile", {}).get("name") for a in tu["otherArtists"]["items"]])
+                    art_str = ", ".join(filter(None, artists))
+                    search_str = f"{t_name} {art_str}".strip() if art_str else t_name
+                    return search_str, [TrackInfo(title=search_str, query_or_url=f"ytsearch:{search_str}", webpage_url=url)]
+    except Exception as e:
+        print(f"[Spotify] Extraction error: {e}")
+
+    # Ultimate fallback: return search query using raw url stripped to prevent yt-dlp DRM crash
+    fallback_title = "Spotify Music"
+    return fallback_title, [TrackInfo(title=fallback_title, query_or_url=f"ytsearch:{url}", webpage_url=url)]
+
+
+async def _extract_spotify_query(url: str) -> str:
+    """Best-effort extraction of song title from Spotify URL for single queries."""
+    title, tracks = await _extract_spotify_data(url, max_items=1)
+    if tracks:
+        return tracks[0].title
     return url
 
 
