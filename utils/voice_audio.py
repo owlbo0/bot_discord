@@ -289,7 +289,7 @@ async def _extract_spotify_query(url: str) -> str:
 
 async def synthesize_vietnamese_tts(
     text: str,
-    voice: str = "vi-VN-HoaiMyNeural",
+    voice: str = "vi-VN-NamMinhNeural",
     rate: str = "+0%",
 ) -> str:
     """

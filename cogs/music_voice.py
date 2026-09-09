@@ -126,7 +126,7 @@ class VoicePlayerManager:
         self,
         voice_channel: discord.VoiceChannel,
         message: str,
-        voice: str = "vi-VN-HoaiMyNeural",
+        voice: str = "vi-VN-NamMinhNeural",
         auto_disconnect: bool = False,
     ):
         """

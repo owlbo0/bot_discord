@@ -336,7 +336,7 @@ class ReminderScheduler(commands.Cog):
                                 music_voice.voice_player_mgr.announce_tts(
                                     vc,
                                     voice_msg,
-                                    voice="vi-VN-HoaiMyNeural",
+                                    voice="vi-VN-NamMinhNeural",
                                     auto_disconnect=True,
                                 )
                             )
