@@ -176,7 +176,7 @@ class MusicVoice(commands.Cog):
             try:
                 vc = await user_vc.connect(reconnect=True, timeout=10)
             except Exception as e:
-                return await ctx.followup.send(f"❌ Bot không thể kết nối vào phòng voice: `{e}`", ephemeral=True)
+                return await ctx.send(f"❌ Bot không thể kết nối vào phòng voice: `{e}`", ephemeral=True)
         elif vc.channel.id != user_vc.id:
             try:
                 await vc.move_to(user_vc)
@@ -197,7 +197,7 @@ class MusicVoice(commands.Cog):
                     description=f"**[{song.source.title}]({song.source.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
                     color=discord.Colour.purple(),
                 )
-                await ctx.followup.send(embed=embed)
+                await ctx.send(embed=embed)
             else:
                 self.manager.current_song[guild.id] = song
 
@@ -217,36 +217,36 @@ class MusicVoice(commands.Cog):
                     description=f"**[{song.source.title}]({song.source.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
                     color=discord.Colour.green(),
                 )
-                await ctx.followup.send(embed=embed)
+                await ctx.send(embed=embed)
         except Exception as e:
-            await ctx.followup.send(f"❌ Không thể tải âm thanh từ link/từ khóa này: `{e}`", ephemeral=True)
+            await ctx.send(f"❌ Không thể tải âm thanh từ link/từ khóa này: `{e}`", ephemeral=True)
 
     @commands.hybrid_command(name="pause", description="Tạm dừng phát nhạc")
     async def pause(self, ctx):
         vc: discord.VoiceClient | None = ctx.guild.voice_client
         if vc and vc.is_playing():
             vc.pause()
-            await ctx.reply("⏸️ Đã tạm dừng phát nhạc.", ephemeral=True)
+            await ctx.send("⏸️ Đã tạm dừng phát nhạc.", ephemeral=True)
         else:
-            await ctx.reply("❌ Hiện không có bài hát nào đang phát.", ephemeral=True)
+            await ctx.send("❌ Hiện không có bài hát nào đang phát.", ephemeral=True)
 
     @commands.hybrid_command(name="resume", description="Tiếp tục phát nhạc")
     async def resume(self, ctx):
         vc: discord.VoiceClient | None = ctx.guild.voice_client
         if vc and vc.is_paused():
             vc.resume()
-            await ctx.reply("▶️ Tiếp tục phát nhạc.", ephemeral=True)
+            await ctx.send("▶️ Tiếp tục phát nhạc.", ephemeral=True)
         else:
-            await ctx.reply("❌ Nhạc chưa bị tạm dừng.", ephemeral=True)
+            await ctx.send("❌ Nhạc chưa bị tạm dừng.", ephemeral=True)
 
     @commands.hybrid_command(name="skip", description="Bỏ qua bài hát hiện tại")
     async def skip(self, ctx):
         vc: discord.VoiceClient | None = ctx.guild.voice_client
         if vc and (vc.is_playing() or vc.is_paused()):
             vc.stop()
-            await ctx.reply("⏭️ Đã bỏ qua bài hát hiện tại.", ephemeral=True)
+            await ctx.send("⏭️ Đã bỏ qua bài hát hiện tại.", ephemeral=True)
         else:
-            await ctx.reply("❌ Không có bài hát nào để bỏ qua.", ephemeral=True)
+            await ctx.send("❌ Không có bài hát nào để bỏ qua.", ephemeral=True)
 
     @commands.hybrid_command(name="stop", description="Dừng phát nhạc, xóa hàng đợi và rời phòng voice")
     async def stop(self, ctx):
@@ -256,22 +256,22 @@ class MusicVoice(commands.Cog):
             self.manager.current_song.pop(ctx.guild.id, None)
             vc.stop()
             await vc.disconnect(force=True)
-            await ctx.reply("⏹️ Đã dừng phát nhạc và rời khỏi phòng voice.", ephemeral=True)
+            await ctx.send("⏹️ Đã dừng phát nhạc và rời khỏi phòng voice.", ephemeral=True)
         else:
-            await ctx.reply("❌ Bot hiện không ở trong phòng voice nào.", ephemeral=True)
+            await ctx.send("❌ Bot hiện không ở trong phòng voice nào.", ephemeral=True)
 
     @commands.hybrid_command(name="speak", description="Yêu cầu bot nói một câu bất kỳ bằng giọng tiếng Việt tự nhiên")
     async def speak(self, ctx, text: str):
         """Speak any text into the voice channel using natural Vietnamese TTS."""
         if not ctx.author.voice or not ctx.author.voice.channel:
-            return await ctx.reply("❌ Bạn cần ở trong một phòng voice để bot có thể nói cho bạn nghe.", ephemeral=True)
+            return await ctx.send("❌ Bạn cần ở trong một phòng voice để bot có thể nói cho bạn nghe.", ephemeral=True)
 
         await ctx.defer(ephemeral=True)
         try:
             await self.manager.announce_tts(ctx.author.voice.channel, message=text)
-            await ctx.followup.send("🗣️ Đã phát giọng nói thành công!", ephemeral=True)
+            await ctx.send("🗣️ Đã phát giọng nói thành công!", ephemeral=True)
         except Exception as e:
-            await ctx.followup.send(f"❌ Lỗi khi phát giọng nói: `{e}`", ephemeral=True)
+            await ctx.send(f"❌ Lỗi khi phát giọng nói: `{e}`", ephemeral=True)
 
 
 async def setup(bot: commands.Bot):
