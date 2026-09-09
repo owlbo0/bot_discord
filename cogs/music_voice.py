@@ -37,6 +37,7 @@ class VoicePlayerManager:
         self.queues: dict[int, list[SongItem]] = {}
         self.current_song: dict[int, SongItem] = {}
         self.loop_mode: dict[int, str] = {}  # "off", "song", "queue"
+        self.idle_tasks: dict[int, asyncio.Task] = {}
         self.is_playing_tts: dict[int, bool] = {}
         self.is_paused_for_tts: dict[int, bool] = {}
 
@@ -44,6 +45,32 @@ class VoicePlayerManager:
         if guild_id not in self.queues:
             self.queues[guild_id] = []
         return self.queues[guild_id]
+
+    def cancel_idle_timer(self, guild_id: int):
+        task = self.idle_tasks.pop(guild_id, None)
+        if task and not task.done():
+            task.cancel()
+
+    def start_idle_timer(self, guild: discord.Guild):
+        self.cancel_idle_timer(guild.id)
+
+        async def _idle_disconnect():
+            try:
+                # Wait 5 minutes (300 seconds)
+                await asyncio.sleep(300)
+                vc = guild.voice_client
+                if vc and vc.is_connected() and not vc.is_playing() and not vc.is_paused():
+                    self.queues.pop(guild.id, None)
+                    self.current_song.pop(guild.id, None)
+                    self.loop_mode.pop(guild.id, None)
+                    await vc.disconnect(force=True)
+                    print(f"[Music] Tự động rời phòng voice ở server {guild.name} sau 5 phút không phát nhạc.")
+            except asyncio.CancelledError:
+                pass
+            finally:
+                self.idle_tasks.pop(guild.id, None)
+
+        self.idle_tasks[guild.id] = self.bot.loop.create_task(_idle_disconnect())
 
     async def play_next(self, guild: discord.Guild):
         vc = guild.voice_client
@@ -58,19 +85,23 @@ class VoicePlayerManager:
 
         if mode == "song" and curr:
             # Repeat current song
-            next_song = SongItem(query=curr.query, requester=curr.requester)
+            next_song = SongItem(query=curr.query, requester=curr.requester, title=curr.title)
         else:
             if mode == "queue" and curr:
                 # Put finished song to the end of the queue
-                self.get_queue(guild.id).append(SongItem(query=curr.query, requester=curr.requester))
+                self.get_queue(guild.id).append(SongItem(query=curr.query, requester=curr.requester, title=curr.title))
 
             q = self.get_queue(guild.id)
             if not q:
                 self.current_song.pop(guild.id, None)
+                # Start 5-minute idle countdown before disconnecting
+                self.start_idle_timer(guild)
                 return
 
             next_song = q.pop(0)
 
+        # Cancel any idle countdown as a new song is starting
+        self.cancel_idle_timer(guild.id)
         self.current_song[guild.id] = next_song
 
         try:
@@ -298,6 +329,7 @@ class MusicVoice(commands.Cog):
             self.manager.queues.pop(ctx.guild.id, None)
             self.manager.current_song.pop(ctx.guild.id, None)
             self.manager.loop_mode.pop(ctx.guild.id, None)
+            self.manager.cancel_idle_timer(ctx.guild.id)
             vc.stop()
             await vc.disconnect(force=True)
             await ctx.send("⏹️ Đã dừng phát nhạc và rời khỏi phòng voice.", ephemeral=True)
