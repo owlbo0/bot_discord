@@ -145,9 +145,9 @@ class CalendarSync(commands.Cog):
             else:
                 msg += "\n*(Chưa có sự kiện nào gắn tag [tên] trong 30 ngày tới trên lịch)*"
 
-            await ctx.followup.send(msg, ephemeral=True)
+            await ctx.send(msg, ephemeral=True)
         except Exception as e:
-            await ctx.followup.send(f"❌ Lỗi khi đồng bộ lịch: `{e}`", ephemeral=True)
+            await ctx.send(f"❌ Lỗi khi đồng bộ lịch: `{e}`", ephemeral=True)
 
     @commands.hybrid_command(name="calendar_status", description="Xem trạng thái đồng bộ và lịch bận sắp tới từ Google Calendar")
     async def calendar_status(self, ctx):
