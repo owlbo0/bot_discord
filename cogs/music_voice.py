@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import os
 from datetime import timedelta
+from typing import Literal
 import discord
 from discord.ext import commands
 
@@ -32,6 +33,7 @@ class VoicePlayerManager:
         self.bot = bot
         self.queues: dict[int, list[SongItem]] = {}
         self.current_song: dict[int, SongItem] = {}
+        self.loop_mode: dict[int, str] = {}  # "off", "song", "queue"
         self.is_playing_tts: dict[int, bool] = {}
         self.is_paused_for_tts: dict[int, bool] = {}
 
@@ -48,22 +50,33 @@ class VoicePlayerManager:
         if self.is_playing_tts.get(guild.id, False):
             return
 
-        q = self.get_queue(guild.id)
-        if not q:
-            self.current_song.pop(guild.id, None)
-            return
+        mode = self.loop_mode.get(guild.id, "off")
+        curr = self.current_song.get(guild.id)
 
-        next_song = q.pop(0)
+        if mode == "song" and curr:
+            # Repeat current song
+            next_song = SongItem(query=curr.query, requester=curr.requester)
+        else:
+            if mode == "queue" and curr:
+                # Put finished song to the end of the queue
+                self.get_queue(guild.id).append(SongItem(query=curr.query, requester=curr.requester))
+
+            q = self.get_queue(guild.id)
+            if not q:
+                self.current_song.pop(guild.id, None)
+                return
+
+            next_song = q.pop(0)
+
         self.current_song[guild.id] = next_song
 
         try:
-            if not next_song.source:
-                next_song.source = await YTDLSource.from_query(next_song.query, loop=self.bot.loop)
+            # Always fetch fresh stream URL so expired YouTube tokens do not fail
+            next_song.source = await YTDLSource.from_query(next_song.query, loop=self.bot.loop)
 
             def after_play(error):
                 if error:
                     print(f"[Music] Play error: {error}")
-                # Play next in event loop
                 fut = asyncio.run_coroutine_threadsafe(self.play_next(guild), self.bot.loop)
                 try:
                     fut.result()
@@ -254,11 +267,61 @@ class MusicVoice(commands.Cog):
         if vc:
             self.manager.queues.pop(ctx.guild.id, None)
             self.manager.current_song.pop(ctx.guild.id, None)
+            self.manager.loop_mode.pop(ctx.guild.id, None)
             vc.stop()
             await vc.disconnect(force=True)
             await ctx.send("⏹️ Đã dừng phát nhạc và rời khỏi phòng voice.", ephemeral=True)
         else:
             await ctx.send("❌ Bot hiện không ở trong phòng voice nào.", ephemeral=True)
+
+    @commands.hybrid_command(name="queue", description="Xem danh sách bài hát đang chờ trong hàng đợi")
+    async def queue(self, ctx):
+        """Show the current music queue."""
+        q = self.manager.get_queue(ctx.guild.id)
+        curr = self.manager.current_song.get(ctx.guild.id)
+        mode = self.manager.loop_mode.get(ctx.guild.id, "off")
+
+        if not curr and not q:
+            return await ctx.send("📭 Hàng đợi hiện đang trống. Hãy dùng `/play` để thêm bài hát!", ephemeral=True)
+
+        lines = []
+        if curr and curr.source:
+            dur = str(timedelta(seconds=curr.source.duration)) if curr.source.duration else "N/A"
+            lines.append(f"▶️ **Đang phát:** [{curr.source.title}]({curr.source.webpage_url}) (`{dur}`) • Bởi: {curr.requester.mention}\n")
+
+        if q:
+            lines.append(f"**Danh sách chờ ({len(q)} bài):**")
+            for idx, item in enumerate(q[:10], start=1):
+                name = item.source.title if item.source else item.query
+                lines.append(f"`{idx}.` {name} • Bởi: {item.requester.mention}")
+            if len(q) > 10:
+                lines.append(f"*... và còn {len(q) - 10} bài hát khác.*")
+
+        mode_text = "🔁 Lặp bài hiện tại" if mode == "song" else ("🔄 Lặp toàn bộ hàng đợi" if mode == "queue" else "Tắt lặp")
+        embed = discord.Embed(
+            title="🎶 Hàng Đợi Âm Nhạc",
+            description="\n".join(lines),
+            color=discord.Colour.blurple(),
+        )
+        embed.set_footer(text=f"Chế độ lặp: {mode_text} • Dùng /loop để đổi chế độ lặp")
+        await ctx.send(embed=embed)
+
+    @commands.hybrid_command(name="loop", description="Đổi chế độ lặp nhạc: tắt / lặp 1 bài / lặp cả hàng đợi")
+    async def loop(self, ctx, mode: Literal["off", "song", "queue"] | None = None):
+        """Toggle or set loop mode: off, song, queue."""
+        current = self.manager.loop_mode.get(ctx.guild.id, "off")
+        if mode is None:
+            # Cycle through off -> song -> queue -> off
+            transitions = {"off": "song", "song": "queue", "queue": "off"}
+            mode = transitions.get(current, "off")
+
+        self.manager.loop_mode[ctx.guild.id] = mode
+        modes_vn = {
+            "off": "❌ Đã **TẮT** chế độ lặp.",
+            "song": "🔂 Đã bật chế độ **LẶP 1 BÀI HIỆN TẠI** (sẽ phát đi phát lại bài này).",
+            "queue": "🔁 Đã bật chế độ **LẶP TOÀN BỘ HÀNG ĐỢI** (hết danh sách sẽ tự động phát lại từ đầu).",
+        }
+        await ctx.send(modes_vn.get(mode, f"Chế độ lặp: `{mode}`"))
 
     @commands.hybrid_command(name="speak", description="Yêu cầu bot nói một câu bất kỳ bằng giọng tiếng Việt tự nhiên")
     async def speak(self, ctx, text: str):
