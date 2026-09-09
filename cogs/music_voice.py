@@ -11,6 +11,8 @@ from discord.ext import commands
 from config import local_now, settings
 from utils.voice_audio import (
     YTDLSource,
+    TrackInfo,
+    extract_tracks_from_query,
     synthesize_vietnamese_tts,
     create_local_audio_source,
 )
@@ -20,9 +22,10 @@ voice_player_mgr: VoicePlayerManager | None = None
 
 
 class SongItem:
-    def __init__(self, query: str, requester: discord.Member):
+    def __init__(self, query: str, requester: discord.Member, title: str = ""):
         self.query = query
         self.requester = requester
+        self.title = title
         self.source: YTDLSource | None = None
 
 
@@ -197,40 +200,67 @@ class MusicVoice(commands.Cog):
                 pass
 
         try:
-            song = SongItem(query=query, requester=ctx.author)
-            song.source = await YTDLSource.from_query(query, loop=self.bot.loop)
+            pl_title, tracks = await extract_tracks_from_query(query, loop=self.bot.loop)
+            if not tracks:
+                return await ctx.send("❌ Không tìm thấy bài hát nào từ link này.", ephemeral=True)
 
-            if vc.is_playing() or vc.is_paused() or self.manager.is_playing_tts.get(guild.id, False):
-                # Add to queue
-                q = self.manager.get_queue(guild.id)
-                q.append(song)
-                dur = str(timedelta(seconds=song.source.duration)) if song.source.duration else "N/A"
+            q = self.manager.get_queue(guild.id)
+            is_busy = vc.is_playing() or vc.is_paused() or self.manager.is_playing_tts.get(guild.id, False)
+
+            if len(tracks) > 1:
+                # Playlist detected!
+                for t in tracks:
+                    q.append(SongItem(query=t.query_or_url, requester=ctx.author, title=t.title))
+
+                if not is_busy:
+                    await self.manager.play_next(guild)
+
                 embed = discord.Embed(
-                    title="🎵 Đã thêm vào hàng đợi",
-                    description=f"**[{song.source.title}]({song.source.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
-                    color=discord.Colour.purple(),
+                    title="📑 Đã thêm danh sách phát vào hàng đợi",
+                    description=(
+                        f"**Playlist:** {pl_title}\n"
+                        f"**Số lượng bài:** `{len(tracks)}` bài hát\n"
+                        f"Yêu cầu bởi: {ctx.author.mention}"
+                    ),
+                    color=discord.Colour.gold(),
                 )
+                embed.set_footer(text="Gõ /queue để xem danh sách chờ hoặc /loop để lặp cả danh sách!")
                 await ctx.send(embed=embed)
             else:
-                self.manager.current_song[guild.id] = song
+                # Single song
+                single_track = tracks[0]
+                song = SongItem(query=single_track.query_or_url, requester=ctx.author, title=single_track.title)
 
-                def after_play(err):
-                    if err:
-                        print(f"[Music] Playback error: {err}")
-                    fut = asyncio.run_coroutine_threadsafe(self.manager.play_next(guild), self.bot.loop)
-                    try:
-                        fut.result()
-                    except Exception:
-                        pass
+                if is_busy:
+                    q.append(song)
+                    dur = str(timedelta(seconds=single_track.duration)) if single_track.duration else "N/A"
+                    embed = discord.Embed(
+                        title="🎵 Đã thêm vào hàng đợi",
+                        description=f"**[{single_track.title}]({single_track.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
+                        color=discord.Colour.purple(),
+                    )
+                    await ctx.send(embed=embed)
+                else:
+                    self.manager.current_song[guild.id] = song
+                    song.source = await YTDLSource.from_query(song.query, loop=self.bot.loop)
 
-                vc.play(song.source, after=after_play)
-                dur = str(timedelta(seconds=song.source.duration)) if song.source.duration else "N/A"
-                embed = discord.Embed(
-                    title="🎶 Đang phát nhạc",
-                    description=f"**[{song.source.title}]({song.source.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
-                    color=discord.Colour.green(),
-                )
-                await ctx.send(embed=embed)
+                    def after_play(err):
+                        if err:
+                            print(f"[Music] Playback error: {err}")
+                        fut = asyncio.run_coroutine_threadsafe(self.manager.play_next(guild), self.bot.loop)
+                        try:
+                            fut.result()
+                        except Exception:
+                            pass
+
+                    vc.play(song.source, after=after_play)
+                    dur = str(timedelta(seconds=song.source.duration)) if song.source.duration else "N/A"
+                    embed = discord.Embed(
+                        title="🎶 Đang phát nhạc",
+                        description=f"**[{song.source.title}]({song.source.webpage_url})**\nThời lượng: `{dur}` • Yêu cầu bởi: {ctx.author.mention}",
+                        color=discord.Colour.green(),
+                    )
+                    await ctx.send(embed=embed)
         except Exception as e:
             await ctx.send(f"❌ Không thể tải âm thanh từ link/từ khóa này: `{e}`", ephemeral=True)
 
@@ -292,7 +322,7 @@ class MusicVoice(commands.Cog):
         if q:
             lines.append(f"**Danh sách chờ ({len(q)} bài):**")
             for idx, item in enumerate(q[:10], start=1):
-                name = item.source.title if item.source else item.query
+                name = item.title or (item.source.title if item.source else item.query)
                 lines.append(f"`{idx}.` {name} • Bởi: {item.requester.mention}")
             if len(q) > 10:
                 lines.append(f"*... và còn {len(q) - 10} bài hát khác.*")
