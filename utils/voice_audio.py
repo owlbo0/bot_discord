@@ -297,6 +297,16 @@ async def synthesize_vietnamese_tts(
     Returns the absolute path to the generated temporary mp3 file.
     """
     clean_text = text.strip()
+    # Remove unsupported SSML/XML tags and markdown formatting that might break TTS
+    clean_text = re.sub(r"<[^>]+>", " ", clean_text)
+    clean_text = re.sub(r"[*_~`#|]+", " ", clean_text).strip()
+
+    # Check if text contains actual pronounceable alphanumeric characters
+    has_words = bool(re.search(r"[\w\d\u00C0-\u1EF9]", clean_text, re.UNICODE))
+    if not has_words:
+        # Fallback if text is empty or only special punctuation (e.g. '...', '!!!')
+        clean_text = "Không có nội dung để đọc"
+
     temp_file = tempfile.NamedTemporaryFile(
         delete=False,
         suffix=".mp3",
@@ -305,8 +315,20 @@ async def synthesize_vietnamese_tts(
     temp_path = temp_file.name
     temp_file.close()
 
-    comm = edge_tts.Communicate(clean_text, voice=voice, rate=rate)
-    await comm.save(temp_path)
+    try:
+        comm = edge_tts.Communicate(clean_text, voice=voice, rate=rate)
+        await comm.save(temp_path)
+    except Exception as e:
+        # Try fallback to HoaiMyNeural if NamMinhNeural hits any temporary Microsoft server glitch
+        if "No audio was received" in str(e) or "vi-VN-NamMinhNeural" in voice:
+            try:
+                fallback_comm = edge_tts.Communicate(clean_text, voice="vi-VN-HoaiMyNeural", rate=rate)
+                await fallback_comm.save(temp_path)
+            except Exception:
+                raise e
+        else:
+            raise e
+
     return temp_path
 
 

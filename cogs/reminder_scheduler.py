@@ -27,10 +27,10 @@ class ReminderScheduler(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.scheduler = AsyncIOScheduler(timezone=settings.timezone)
-        # 06:00 Morning Kickoff
-        self.scheduler.add_job(self.morning_kickoff, "cron", hour=6, minute=0, id="morning_6h", replace_existing=True)
+        # 06:00 Morning Kickoff (allow up to 1 hour grace time if bot starts slightly late)
+        self.scheduler.add_job(self.morning_kickoff, "cron", hour=6, minute=0, id="morning_6h", replace_existing=True, misfire_grace_time=3600)
         # 23:00 Night Recap
-        self.scheduler.add_job(self.night_recap, "cron", hour=23, minute=0, id="night_23h", replace_existing=True)
+        self.scheduler.add_job(self.night_recap, "cron", hour=23, minute=0, id="night_23h", replace_existing=True, misfire_grace_time=3600)
         self.scheduler.start()
 
         # In-memory timestamp tracker: {user_id: datetime of last free-time reminder}
