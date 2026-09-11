@@ -13,14 +13,17 @@ class GrowthBot(commands.Bot):
         db = await initialize()
         await db.close()
 
-        extensions = (
+        extensions = [
             "cogs.panel_hub",
             "cogs.voice_creator",
             "cogs.reminder_scheduler",
             "cogs.streak",
             "cogs.calendar_sync",
-            "cogs.music_voice",
-        )
+        ]
+        # Only load music cog on Bot 1 if there is no separate Bot 2 token
+        if not settings.music_token:
+            extensions.append("cogs.music_voice")
+
         for extension in extensions:
             await self.load_extension(extension)
 
@@ -73,7 +76,20 @@ async def on_command_error(ctx, error):
         pass
 
 
-try:
-    asyncio.run(bot.start(settings.token))
-except KeyboardInterrupt:
-    print("Bot đã được dừng an toàn.")
+async def run_bots():
+    tasks = [bot.start(settings.token)]
+    if settings.music_token:
+        from music_bot import bot as music_bot
+        tasks.append(music_bot.start(settings.music_token))
+        print("🤖 [Dual Bot Mode] Đang khởi động đồng thời cả 2 Bot (Xyallia & Kiki)...")
+    else:
+        print("🤖 [Single Bot Mode] Đang khởi động Bot...")
+
+    await asyncio.gather(*tasks)
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run_bots())
+    except KeyboardInterrupt:
+        print("\nCả 2 Bot đã được dừng an toàn.")
