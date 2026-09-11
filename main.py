@@ -55,6 +55,8 @@ async def on_ready():
 
 @bot.event
 async def on_command_error(ctx, error):
+    if isinstance(error, commands.CommandNotFound):
+        return
     print(
         f"Command error in "
         f"{getattr(ctx.command, 'qualified_name', 'unknown')}: {error!r}"

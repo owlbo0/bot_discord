@@ -20,7 +20,7 @@ intents = discord.Intents.default()
 intents.members = True
 intents.message_content = True
 intents.voice_states = True
-bot = MusicBot(command_prefix="!m", intents=intents)
+bot = MusicBot(command_prefix=["!", "m!", "!m"], intents=intents)
 
 
 @bot.event
@@ -29,13 +29,15 @@ async def on_ready():
     await bot.change_presence(
         activity=discord.Activity(
             type=discord.ActivityType.listening,
-            name="/play • YouTube & Spotify"
+            name="/play or !p • YouTube & Spotify"
         )
     )
 
 
 @bot.event
 async def on_command_error(ctx, error):
+    if isinstance(error, commands.CommandNotFound):
+        return
     print(f"[MusicBot] Command error in {getattr(ctx.command, 'qualified_name', 'unknown')}: {error!r}")
     try:
         from cogs.music_voice import jockie_error

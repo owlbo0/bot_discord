@@ -286,7 +286,7 @@ class MusicVoice(commands.Cog):
         voice_player_mgr = self.manager
 
     @commands.hybrid_command(name="play", aliases=["p"], description="Play or queue a track from YouTube, Spotify, or SoundCloud")
-    async def play(self, ctx, query: str):
+    async def play(self, ctx, *, query: str):
         """Play or queue a track from YouTube, Spotify, or SoundCloud."""
         if not ctx.author.voice or not ctx.author.voice.channel:
             return await ctx.reply(
@@ -541,7 +541,7 @@ class MusicVoice(commands.Cog):
         await ctx.send(embed=jockie_embed(f"Set the volume to {volume}%"))
 
     @commands.hybrid_command(name="speak", description="Play a text-to-speech message in the voice channel")
-    async def speak(self, ctx, text: str):
+    async def speak(self, ctx, *, text: str):
         """Speak any text into the voice channel using natural Vietnamese TTS."""
         if not ctx.author.voice or not ctx.author.voice.channel:
             return await ctx.send(
