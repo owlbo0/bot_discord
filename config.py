@@ -10,6 +10,7 @@ load_dotenv()
 @dataclass(frozen=True)
 class Settings:
     token: str = os.getenv("DISCORD_TOKEN", "")
+    music_token: str = os.getenv("MUSIC_DISCORD_TOKEN", "")
     guild_id: int = int(os.getenv("GUILD_ID", "0"))
     host_id: int = int(os.getenv("HOST_ID", "0"))
     maintainer_id: int = int(os.getenv("MAINTAINER_ID", "0"))
