@@ -34,23 +34,12 @@ def jockie_error(description: str) -> discord.Embed:
 
 
 def get_source_icon(bot: commands.Bot, query_or_url: str) -> str:
-    """Return platform emoji icon (Spotify / YouTube / SoundCloud) matching Jockie Music."""
+    """Return platform emoji icon only if available on the bot (never return broken text)."""
     low = query_or_url.lower()
     if "spotify.com" in low:
         for emoji in getattr(bot, "emojis", []):
             if "spotify" in emoji.name.lower():
                 return f"{emoji} "
-        return "<:spotify:1078713217985888277> "
-    elif "youtube.com" in low or "youtu.be" in low:
-        for emoji in getattr(bot, "emojis", []):
-            if "youtube" in emoji.name.lower():
-                return f"{emoji} "
-        return "<:youtube:1078713219579723876> "
-    elif "soundcloud.com" in low:
-        for emoji in getattr(bot, "emojis", []):
-            if "soundcloud" in emoji.name.lower():
-                return f"{emoji} "
-        return "<:soundcloud:1078713216345915473> "
     return ""
 
 
@@ -187,11 +176,16 @@ class VoicePlayerManager:
             vc.play(next_song.source, after=after_play)
 
             # Build announcement embed matching Jockie Music
-            icon = get_source_icon(self.bot, next_song.webpage_url or next_song.query)
+            is_spotify = "spotify.com" in (next_song.webpage_url or next_song.query).lower()
             raw_title = next_song.title or next_song.source.title
             title = clean_markdown_title(raw_title)
-            url = next_song.webpage_url or next_song.source.webpage_url or "https://youtube.com"
-            embed = jockie_embed(f"{icon}Started playing [{title}]({url})")
+
+            if is_spotify:
+                icon = get_source_icon(self.bot, next_song.webpage_url or next_song.query)
+                url = next_song.webpage_url or next_song.source.webpage_url or "https://open.spotify.com"
+                embed = jockie_embed(f"{icon}Started playing [{title}]({url})")
+            else:
+                embed = jockie_embed(f"Started playing {title}")
 
             if ctx:
                 await ctx.send(embed=embed)
@@ -333,9 +327,20 @@ class MusicVoice(commands.Cog):
                         )
                     )
 
-                icon = get_source_icon(self.bot, query)
                 clean_pl = clean_markdown_title(pl_title)
-                embed = jockie_embed(f"{icon}Added [{clean_pl}]({query}) with {len(tracks)} tracks to the queue")
+                total_sec = sum(t.duration for t in tracks if t.duration)
+                if total_sec > 0:
+                    hours = total_sec // 3600
+                    mins = (total_sec % 3600) // 60
+                    secs = total_sec % 60
+                    pl_length = f"{hours:02d}:{mins:02d}:{secs:02d}"
+                else:
+                    pl_length = "Unknown"
+
+                embed = discord.Embed(title="Added Playlist")
+                embed.add_field(name="Playlist", value=clean_pl[:1020], inline=False)
+                embed.add_field(name="Playlist Length", value=pl_length, inline=True)
+                embed.add_field(name="Tracks", value=str(len(tracks)), inline=True)
                 await ctx.send(embed=embed)
 
                 if not is_busy:
@@ -352,11 +357,15 @@ class MusicVoice(commands.Cog):
 
                 if is_busy:
                     q.append(song)
-                    icon = get_source_icon(self.bot, single_track.webpage_url or single_track.query_or_url)
                     raw_title = single_track.title or query
                     title = clean_markdown_title(raw_title)
-                    url = single_track.webpage_url or "https://youtube.com"
-                    embed = jockie_embed(f"{icon}Added [{title}]({url}) to the queue")
+                    is_spotify = "spotify.com" in (single_track.webpage_url or single_track.query_or_url).lower()
+                    if is_spotify:
+                        icon = get_source_icon(self.bot, single_track.webpage_url or single_track.query_or_url)
+                        url = single_track.webpage_url or "https://open.spotify.com"
+                        embed = jockie_embed(f"{icon}Added [{title}]({url}) to the queue")
+                    else:
+                        embed = jockie_embed(f"Added {title} to the queue")
                     await ctx.send(embed=embed)
                 else:
                     q.append(song)

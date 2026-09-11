@@ -121,6 +121,7 @@ async def extract_tracks_from_query(
     is_playlist_url = any(k in clean_query.lower() for k in ("list=", "/playlist", "/sets/"))
 
     if is_playlist_url:
+        limit = 25 if "list=rd" in clean_query.lower() else max_playlist_items
         data = await loop.run_in_executor(
             None,
             lambda: ytdl_playlist.extract_info(clean_query, download=False),
@@ -131,13 +132,13 @@ async def extract_tracks_from_query(
             for entry in data["entries"]:
                 if not entry:
                     continue
-                t_title = entry.get("title") or "Bài hát không tên"
+                t_title = entry.get("title") or "Unknown track"
                 t_url = entry.get("url") or entry.get("webpage_url") or entry.get("id")
                 if t_url and not str(t_url).startswith("http"):
                     t_url = f"https://www.youtube.com/watch?v={t_url}"
                 dur = entry.get("duration") or 0
                 tracks.append(TrackInfo(title=t_title, query_or_url=t_url, duration=dur, webpage_url=t_url))
-                if len(tracks) >= max_playlist_items:
+                if len(tracks) >= limit:
                     break
             if tracks:
                 return pl_title, tracks
