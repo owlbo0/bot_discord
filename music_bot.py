@@ -38,11 +38,13 @@ async def on_ready():
 async def on_command_error(ctx, error):
     print(f"[MusicBot] Command error in {getattr(ctx.command, 'qualified_name', 'unknown')}: {error!r}")
     try:
-        msg = f"❌ Lỗi: `{error}`"
+        from cogs.music_voice import jockie_error
+        err_msg = str(getattr(error, 'original', error))
+        embed = jockie_error(err_msg)
         if ctx.interaction and ctx.interaction.response.is_done():
-            await ctx.followup.send(msg, ephemeral=True)
+            await ctx.followup.send(embed=embed, ephemeral=True)
         else:
-            await ctx.reply(msg, ephemeral=True)
+            await ctx.reply(embed=embed, ephemeral=True)
     except Exception:
         pass
 
