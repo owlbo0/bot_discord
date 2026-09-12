@@ -110,6 +110,13 @@ CREATE TABLE IF NOT EXISTS late_completions (
     completed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (discord_id, calendar_date)
 );
+
+CREATE TABLE IF NOT EXISTS user_streak_cards (
+    discord_id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL,
+    channel_id TEXT NOT NULL,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 DEFAULT_CATEGORIES = [

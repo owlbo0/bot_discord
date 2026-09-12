@@ -14,6 +14,8 @@ from utils.calendar_sync import (
     parse_ics_events,
     CalendarEvent,
 )
+from utils.channel_resolver import resolve_channel
+from utils.calendar_image import render_month_calendar
 
 
 def _normalize_name(s: str) -> str:
@@ -146,6 +148,22 @@ class CalendarSync(commands.Cog):
                 msg += "\n*(Chưa có sự kiện nào gắn tag [tên] trong 30 ngày tới trên lịch)*"
 
             await ctx.send(msg, ephemeral=True)
+
+            # Also post update to #calender channel
+            if ctx.guild:
+                cal_ch = await resolve_channel(ctx.guild, "calendar", bot=self.bot)
+                if cal_ch and count > 0:
+                    today = local_now().date()
+                    buf = render_month_calendar(today.year, today.month, today=today)
+                    file = discord.File(buf, filename="calendar_month.png")
+                    c_embed = discord.Embed(
+                        title=f"📅 CẬP NHẬT LỊCH THÁNG {today.month}/{today.year}",
+                        description=f"Host vừa đồng bộ **{count} sự kiện bận** từ Google Calendar vào hệ thống.",
+                        color=discord.Colour.blurple(),
+                        timestamp=local_now(),
+                    )
+                    c_embed.set_image(url="attachment://calendar_month.png")
+                    await cal_ch.send(embed=c_embed, file=file)
         except Exception as e:
             await ctx.send(f"❌ Lỗi khi đồng bộ lịch: `{e}`", ephemeral=True)
 

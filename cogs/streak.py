@@ -1,6 +1,7 @@
-"""Streak cog – /done, /stats, /freeze, /leaderboard with Discord Embed & clean vector calendar grid."""
+"""Streak cog – /done, /stats, /freeze, /leaderboard with Discord Embed & authentic GitHub Contribution Heatmap."""
 from __future__ import annotations
 
+import asyncio
 import io
 import calendar as _cal
 from datetime import date, datetime, timedelta
@@ -10,8 +11,10 @@ from discord.ext import commands
 
 from config import local_now, settings
 from db.database import connection
-from utils.stats_card import build_streak_embed, render_calendar_grid, format_display_val
+from utils.stats_card import build_streak_embed, format_display_val
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
+from utils.github_heatmap_renderer import render_github_heatmap
+from utils.streak_board import update_member_streak_board
 
 CATEGORY_CONFIG = {
     "meal": {"label": "Meal", "emoji": "🍲"},
@@ -59,49 +62,16 @@ async def _build_duolingo_stats(db, member: discord.Member | discord.User) -> tu
     max_streak = user_row[0]["max_streak"] if user_row else curr_streak
     mascot_url = user_row[0]["mascot_url"] if user_row else None
 
-    # 4. Month statuses
-    _, last_day = _cal.monthrange(today.year, today.month)
-    start_m = date(today.year, today.month, 1).isoformat()
-    end_m = date(today.year, today.month, last_day).isoformat()
-
-    month_done_rows = await db.execute_fetchall(
+    # 4. Fetch 24-week counts for GitHub Heatmap
+    cutoff = (today - timedelta(weeks=24)).isoformat()
+    done_rows = await db.execute_fetchall(
         "SELECT calendar_date, COUNT(DISTINCT category_name) AS cnt "
         "FROM daily_target_completion "
-        "WHERE discord_id=? AND calendar_date >= ? AND calendar_date <= ? AND done=1 "
+        "WHERE discord_id=? AND calendar_date >= ? AND done=1 "
         "GROUP BY calendar_date",
-        (uid, start_m, end_m),
+        (uid, cutoff),
     )
-    done_by_date = {str(r["calendar_date"]): r["cnt"] for r in month_done_rows}
-
-    daily_all_done_rows = await db.execute_fetchall(
-        "SELECT calendar_date FROM daily_completion "
-        "WHERE discord_id=? AND calendar_date >= ? AND calendar_date <= ? AND all_tasks_done=1",
-        (uid, start_m, end_m),
-    )
-    all_done_dates = {str(r["calendar_date"]) for r in daily_all_done_rows}
-
-    total_targets_cnt = len(user_targets)
-    day_statuses: dict[int, str] = {}
-
-    for d in range(1, last_day + 1):
-        cur_d = date(today.year, today.month, d)
-        cur_d_str = cur_d.isoformat()
-        if cur_d > today:
-            day_statuses[d] = "future"
-        elif cur_d == today:
-            if total_targets_cnt > 0 and len(today_done_cats) >= total_targets_cnt:
-                day_statuses[d] = "full"
-            elif len(today_done_cats) > 0:
-                day_statuses[d] = "partial"
-            else:
-                day_statuses[d] = "none"
-        else:  # Past days
-            if cur_d_str in all_done_dates or (total_targets_cnt > 0 and done_by_date.get(cur_d_str, 0) >= total_targets_cnt):
-                day_statuses[d] = "full"
-            elif done_by_date.get(cur_d_str, 0) > 0:
-                day_statuses[d] = "partial"
-            else:
-                day_statuses[d] = "none"
+    daily_counts = {str(r["calendar_date"]): int(r["cnt"]) for r in done_rows}
 
     embed = build_streak_embed(
         member=member,
@@ -112,13 +82,16 @@ async def _build_duolingo_stats(db, member: discord.Member | discord.User) -> tu
         mascot_url=mascot_url,
     )
 
-    cal_buf = render_calendar_grid(
-        year=today.year,
-        month=today.month,
-        day_statuses=day_statuses,
-        today_day=today.day,
+    buf = render_github_heatmap(
+        username=member.display_name,
+        daily_done_counts=daily_counts,
+        current_streak=curr_streak,
+        max_streak=max_streak,
+        num_weeks=24,
+        today=today,
     )
-    file = discord.File(cal_buf, filename="calendar.png")
+    file = discord.File(buf, filename="github_heatmap.png")
+    embed.set_image(url="attachment://github_heatmap.png")
     return embed, file
 
 
@@ -172,6 +145,9 @@ class DoneView(discord.ui.View):
                 )
             await evaluate_daily_completion(db, uid, today_str)
             await db.commit()
+
+        if interaction.guild:
+            asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, self.user_id))
 
         await interaction.response.edit_message(content="✅ Đã ghi nhận hoàn thành mục tiêu hôm nay!", view=None)
 
@@ -298,7 +274,37 @@ class Streak(commands.Cog):
             )
             await refresh_user_streak(db, uid, today)
             await db.commit()
+
+        if ctx.guild:
+            asyncio.create_task(update_member_streak_board(self.bot, ctx.guild, ctx.author.id))
+
         await ctx.reply("❄️ Đã dùng một lượt freeze thành công!", ephemeral=True)
+
+    @commands.hybrid_command(name="streak_board_sync", description="Host/Admin: Đồng bộ và làm mới bảng vàng GitHub Heatmap trong #streak")
+    async def streak_board_sync(self, ctx):
+        await ctx.defer(ephemeral=True)
+        is_host = ctx.author.id == settings.host_id
+        is_admin = ctx.author.guild_permissions.administrator or ctx.author.guild_permissions.manage_guild
+        if not (is_host or is_admin):
+            return await ctx.send("⛔ Lệnh này chỉ dành cho Host hoặc Quản trị viên.", ephemeral=True)
+
+        async with connection() as db:
+            rows = await db.execute_fetchall("SELECT discord_id FROM allowed_users")
+
+        user_ids = {str(settings.host_id)}
+        for r in rows:
+            user_ids.add(str(r["discord_id"]))
+
+        count = 0
+        for uid in user_ids:
+            try:
+                ok = await update_member_streak_board(self.bot, ctx.guild, uid)
+                if ok:
+                    count += 1
+            except Exception as e:
+                print(f"[StreakSync] Error updating {uid}: {e}")
+
+        await ctx.send(f"✅ Đã đồng bộ thành công {count} thẻ GitHub Contribution Graph trong kênh `#streak`!", ephemeral=True)
 
     @commands.hybrid_command(name="leaderboard", description="Xem bảng xếp hạng streak")
     async def leaderboard(self, ctx):

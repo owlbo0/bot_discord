@@ -1,6 +1,7 @@
-"""Automated Scheduler in #set-mission: 06:00 Kickoff, 23:00 Night Recap & Hourly Free-Time Reminders."""
+"""Automated Scheduler in #deadline: 06:00 Kickoff, 23:00 Night Recap & Hourly Free-Time Reminders."""
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 import discord
@@ -11,6 +12,8 @@ from config import local_now, settings
 from db.database import connection, get_setting
 from utils.stats_card import format_display_val
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
+from utils.channel_resolver import resolve_channel
+from utils.streak_board import update_member_streak_board
 from cogs.voice_creator import active_sessions
 from cogs import music_voice
 
@@ -43,8 +46,18 @@ class ReminderScheduler(commands.Cog):
         self.scheduler.shutdown(wait=False)
         self.hourly_free_time_check.cancel()
 
-    async def _get_target_channel(self) -> discord.TextChannel | None:
-        """Find the mission channel from config or database server_settings."""
+    async def _get_target_channel(self, guild: discord.Guild | None = None) -> discord.TextChannel | None:
+        """Find the designated #deadline channel (fallback to config or db)."""
+        if guild:
+            ch = await resolve_channel(guild, "deadline", bot=self.bot)
+            if ch:
+                return ch
+
+        for g in self.bot.guilds:
+            ch = await resolve_channel(g, "deadline", bot=self.bot)
+            if ch:
+                return ch
+
         ch_id = settings.channel_id
         if ch_id:
             ch = self.bot.get_channel(ch_id)
@@ -187,6 +200,10 @@ class ReminderScheduler(commands.Cog):
             )
             embed.set_footer(text="Ai hoàn thành đủ tất cả mục tiêu đã chọn sẽ được cộng Streak! 🔥")
             await channel.send(embed=embed)
+
+            if channel and channel.guild:
+                for u in active_users:
+                    asyncio.create_task(update_member_streak_board(self.bot, channel.guild, u["discord_id"]))
 
     @tasks.loop(minutes=15)
     async def hourly_free_time_check(self):

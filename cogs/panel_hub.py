@@ -1,6 +1,7 @@
 """Permanent #set-mission Panel with Dank Memer 2-Column Layout, Unicode Progress Bars & Whitelist."""
 from __future__ import annotations
 
+import asyncio
 import io
 import aiohttp
 import calendar as _cal
@@ -20,6 +21,11 @@ from utils.stats_card import (
     generate_progress_bar,
 )
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
+from utils.channel_resolver import resolve_channel
+from utils.interface_renderer import render_tempvoice_interface_image
+from utils.github_heatmap_renderer import render_github_heatmap
+from utils.streak_board import update_member_streak_board
+from utils.calendar_image import render_month_calendar
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
 
 CATEGORY_INFO = {
@@ -295,6 +301,9 @@ class TargetActionSubView(discord.ui.View):
             await evaluate_daily_completion(db, uid, today_str)
             await db.commit()
 
+        if interaction.guild:
+            asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, interaction.user.id))
+
         await interaction.response.send_message(
             f"✅ Đã ghi nhận hoàn thành **{self.cfg['label']}** ({t_row[0]['target_value']}) hôm nay!",
             ephemeral=True,
@@ -319,6 +328,9 @@ async def handle_start(interaction: discord.Interaction):
         await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (uid,))
         await db.commit()
 
+    if interaction.guild:
+        asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, interaction.user.id))
+
     await interaction.response.send_message(
         "🚀 **Bạn đã kích hoạt tham gia thử thách thành công!**\n\n"
         "• Nhận thông báo mục tiêu vào **06:00 sáng** hàng ngày.\n"
@@ -334,81 +346,95 @@ async def handle_streak(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     uid = str(interaction.user.id)
     today = local_now().date()
-
     async with connection() as db:
         await _ensure_user(db, interaction.user)
-        target_rows = await db.execute_fetchall("SELECT category_name, target_value FROM user_targets WHERE discord_id=?", (uid,))
-        if not target_rows:
+        user_targets = await db.execute_fetchall(
+            "SELECT category_name, target_value FROM user_targets WHERE discord_id=?",
+            (uid,),
+        )
+        if not user_targets:
             return await interaction.followup.send(
                 "tui không biết có dữ liệu này ;-;\n👉 Hãy nhấn **Meal, Drink, Study, Gym, Sleep** để cài đặt mục tiêu trước nhé!",
                 ephemeral=True,
             )
+        user_targets_dict = {r["category_name"]: r["target_value"] for r in user_targets}
 
-        user_targets = {r["category_name"]: r["target_value"] for r in target_rows}
-
-        comp_rows = await db.execute_fetchall(
-            "SELECT category_name FROM daily_target_completion WHERE discord_id=? AND calendar_date=? AND done=1",
+        today_completions_rows = await db.execute_fetchall(
+            "SELECT category_name, done FROM daily_target_completion WHERE discord_id=? AND calendar_date=?",
             (uid, today.isoformat()),
         )
-        today_done_cats = {r["category_name"] for r in comp_rows}
-        today_completions = {k: (k in today_done_cats) for k in user_targets}
+        today_done_map = {r["category_name"]: bool(r["done"]) for r in today_completions_rows}
+        today_completions = {k: today_done_map.get(k, False) for k in user_targets_dict}
 
-        curr_streak = await refresh_user_streak(db, uid, today)
-        user_row = await db.execute_fetchall("SELECT max_streak, mascot_url FROM users WHERE discord_id=?", (uid,))
-        max_streak = user_row[0]["max_streak"] if user_row else curr_streak
-        mascot_url = user_row[0]["mascot_url"] if user_row else None
-
-        _, last_day = _cal.monthrange(today.year, today.month)
-        start_m = date(today.year, today.month, 1).isoformat()
-        end_m = date(today.year, today.month, last_day).isoformat()
-
-        month_done_rows = await db.execute_fetchall(
-            "SELECT calendar_date, COUNT(DISTINCT category_name) AS cnt FROM daily_target_completion "
-            "WHERE discord_id=? AND calendar_date >= ? AND calendar_date <= ? AND done=1 GROUP BY calendar_date",
-            (uid, start_m, end_m),
+        history_rows = await db.execute_fetchall(
+            "SELECT calendar_date, COUNT(*) as done_count "
+            "FROM daily_target_completion "
+            "WHERE discord_id=? AND done=1 "
+            "GROUP BY calendar_date",
+            (uid,),
         )
-        done_by_date = {str(r["calendar_date"]): r["cnt"] for r in month_done_rows}
-        total_t = len(user_targets)
+        curr_streak = await refresh_user_streak(db, uid, today)
+        user_row = await db.execute_fetchall("SELECT max_streak FROM users WHERE discord_id=?", (uid,))
+        max_streak = user_row[0]["max_streak"] if user_row else curr_streak
 
-        day_statuses: dict[int, str] = {}
-        for d in range(1, last_day + 1):
-            cur_d = date(today.year, today.month, d)
-            cur_d_str = cur_d.isoformat()
-            if cur_d > today:
-                day_statuses[d] = "future"
-            elif cur_d == today:
-                if total_t > 0 and len(today_done_cats) >= total_t:
-                    day_statuses[d] = "full"
-                elif len(today_done_cats) > 0:
-                    day_statuses[d] = "partial"
-                else:
-                    day_statuses[d] = "none"
-            else:
-                cnt = done_by_date.get(cur_d_str, 0)
-                if cnt >= total_t and total_t > 0:
-                    day_statuses[d] = "full"
-                elif cnt > 0:
-                    day_statuses[d] = "partial"
-                else:
-                    day_statuses[d] = "none"
+    daily_scores = {r["calendar_date"]: r["done_count"] for r in history_rows}
+    mascot_url = await get_setting("mascot_avatar_url") or (
+        str(interaction.client.user.display_avatar.url) if interaction.client.user else None
+    )
+
+    buf = render_github_heatmap(
+        username=interaction.user.display_name,
+        daily_done_counts=daily_scores,
+        current_streak=curr_streak,
+        max_streak=max_streak,
+        num_weeks=24,
+        today=today,
+    )
+    file = discord.File(buf, filename="github_heatmap.png")
 
     embed = build_streak_embed(
         member=interaction.user,
-        user_targets=user_targets,
+        user_targets=user_targets_dict,
         today_completions=today_completions,
         current_streak=curr_streak,
         max_streak=max_streak,
         mascot_url=mascot_url,
     )
+    embed.set_image(url="attachment://github_heatmap.png")
 
-    cal_buf = render_calendar_grid(
-        year=today.year,
-        month=today.month,
-        day_statuses=day_statuses,
-        today_day=today.day,
+    await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+
+
+async def handle_calendar(interaction: discord.Interaction):
+    if not await _require_allowed(interaction):
+        return
+    await interaction.response.defer(ephemeral=True)
+    today = local_now().date()
+    uid = str(interaction.user.id)
+    async with connection() as db:
+        overrides = await db.execute_fetchall(
+            "SELECT busy_date, start_time, end_time FROM busy_date_overrides WHERE discord_id=?",
+            (uid,)
+        )
+    busy_dates = {}
+    for r in overrides:
+        try:
+            b_date = date.fromisoformat(r["busy_date"])
+            if b_date.year == today.year and b_date.month == today.month:
+                sh = int(r["start_time"].split(":")[0]) if r["start_time"] else 0
+                eh = int(r["end_time"].split(":")[0]) if r["end_time"] else 23
+                busy_dates.setdefault(b_date.day, []).append((sh, eh))
+        except Exception:
+            pass
+
+    buf = render_month_calendar(today.year, today.month, busy_dates=busy_dates, today=today)
+    file = discord.File(buf, filename="calendar_month.png")
+    embed = discord.Embed(
+        title=f"📅 LỊCH TRÌNH THÁNG {today.month}/{today.year}",
+        description=f"Lịch tháng của **{interaction.user.display_name}**.\nCác chấm đỏ thể hiện khung giờ bận bạn đã đăng ký.",
+        color=discord.Colour.blurple(),
     )
-    file = discord.File(cal_buf, filename="calendar.png")
-
+    embed.set_image(url="attachment://calendar_month.png")
     await interaction.followup.send(embed=embed, file=file, ephemeral=True)
 
 
@@ -423,6 +449,9 @@ async def handle_reset(interaction: discord.Interaction):
         await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=? AND calendar_date=?", (uid, today_str))
         await db.execute("DELETE FROM daily_target_completion WHERE discord_id=? AND calendar_date=?", (uid, today_str))
         await db.commit()
+
+    if interaction.guild:
+        asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, interaction.user.id))
 
     await interaction.response.send_message(
         "🔄 **Đã đặt lại toàn bộ mục tiêu & tiến độ hôm nay của bạn.**\n"
@@ -686,91 +715,88 @@ async def build_dashboard_embed(
 # ── The Primary 3-Row Logical Dashboard Panel View ─────────────────────
 
 
+def build_tempvoice_interface_embed() -> tuple[discord.Embed, discord.File]:
+    """Build the TempVoice-style embed with red left accent bar and rendered pill button image."""
+    embed = discord.Embed(
+        title="Habit & Mission Interface",
+        description=(
+            "This **interface** can be used to track daily habits and maintain your streak. "
+            "More options are available with slash commands.\n\n"
+            "Press the buttons below to use the interface"
+        ),
+        color=discord.Colour(0xED4245),
+    )
+    buf = render_tempvoice_interface_image()
+    file = discord.File(buf, filename="interface_render.png")
+    embed.set_image(url="attachment://interface_render.png")
+    return embed, file
+
+
+# ── The TempVoice Style Icon-Only Dashboard Panel View ─────────────────
+
+
 class DashboardPanelView(discord.ui.View):
     """
-    Logical 3-Row Button Panel:
-    - Row 0 (Hành động chính): Start (Success), Study (Primary), Gym (Primary)
-    - Row 1 (Log sinh hoạt): Meal (Primary), Drink (Primary), Sleep (Primary), Streak (Primary)
-    - Row 2 (Quản trị): Reset (Secondary), Add (Secondary), Rule (Secondary), Delete (Danger), End (Danger)
-    Non-admin users do not see Row 2 buttons.
+    TempVoice-style Basic Icon-Only Button Panel (2 Rows x 5 Columns):
+    - Row 0: [ 🚀 ] [ 📚 ] [ 💪 ] [ 🍲 ] [ 💧 ]
+    - Row 1: [ 😴 ] [ 🔥 ] [ 📅 ] [ 📖 ] [ 🔄 ]
     """
 
     def __init__(self, is_admin: bool = False):
         super().__init__(timeout=None)
         self.is_admin = is_admin
-        if not is_admin:
-            for item in list(self.children):
-                if getattr(item, "row", None) == 2:
-                    self.remove_item(item)
 
-    # ── Hàng 1 (row=0) — Hành động chính ──
-    @discord.ui.button(label="Start", emoji="🚀", style=discord.ButtonStyle.success, custom_id="panel_start", row=0)
+    # ── Row 0 (5 basic icon buttons) ──
+    @discord.ui.button(emoji="🚀", style=discord.ButtonStyle.success, custom_id="panel_start", row=0)
     async def btn_start(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_start(interaction)
 
-    @discord.ui.button(label="Study", emoji="📚", style=discord.ButtonStyle.primary, custom_id="panel_study", row=0)
+    @discord.ui.button(emoji="📚", style=discord.ButtonStyle.secondary, custom_id="panel_study", row=0)
     async def btn_study(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await _require_allowed(interaction):
             return
         await interaction.response.send_modal(StudyGymModal("study"))
 
-    @discord.ui.button(label="Gym", emoji="💪", style=discord.ButtonStyle.primary, custom_id="panel_gym", row=0)
+    @discord.ui.button(emoji="💪", style=discord.ButtonStyle.secondary, custom_id="panel_gym", row=0)
     async def btn_gym(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await _require_allowed(interaction):
             return
         await interaction.response.send_modal(StudyGymModal("gym"))
 
-    # ── Hàng 2 (row=1) — Log sinh hoạt & Tiến độ ──
-    @discord.ui.button(label="Meal", emoji="🍲", style=discord.ButtonStyle.primary, custom_id="panel_meal", row=1)
+    @discord.ui.button(emoji="🍲", style=discord.ButtonStyle.secondary, custom_id="panel_meal", row=0)
     async def btn_meal(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await _require_allowed(interaction):
             return
         await interaction.response.send_message("🍲 **Cài đặt hoặc Đánh dấu Meal:**", view=TargetActionSubView("meal"), ephemeral=True)
 
-    @discord.ui.button(label="Drink", emoji="💧", style=discord.ButtonStyle.primary, custom_id="panel_drink", row=1)
+    @discord.ui.button(emoji="💧", style=discord.ButtonStyle.secondary, custom_id="panel_drink", row=0)
     async def btn_drink(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await _require_allowed(interaction):
             return
         await interaction.response.send_message("💧 **Cài đặt hoặc Đánh dấu Drink:**", view=TargetActionSubView("drink"), ephemeral=True)
 
-    @discord.ui.button(label="Sleep", emoji="😴", style=discord.ButtonStyle.primary, custom_id="panel_sleep", row=1)
+    # ── Row 1 (5 basic icon buttons) ──
+    @discord.ui.button(emoji="😴", style=discord.ButtonStyle.secondary, custom_id="panel_sleep", row=1)
     async def btn_sleep(self, interaction: discord.Interaction, button: discord.ui.Button):
         if not await _require_allowed(interaction):
             return
         await interaction.response.send_message("😴 **Cài đặt hoặc Đánh dấu Sleep:**", view=TargetActionSubView("sleep"), ephemeral=True)
 
-    @discord.ui.button(label="Streak", emoji="🔥", style=discord.ButtonStyle.primary, custom_id="panel_streak", row=1)
+    @discord.ui.button(emoji="🔥", style=discord.ButtonStyle.secondary, custom_id="panel_streak", row=1)
     async def btn_streak(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_streak(interaction)
 
-    # ── Hàng 3 (row=2) — Quản trị (chỉ Host/Maintainer) ──
-    @discord.ui.button(label="Reset", emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="panel_reset", row=2)
-    async def btn_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
-            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền Reset.", ephemeral=True)
-        await handle_reset(interaction)
+    @discord.ui.button(emoji="📅", style=discord.ButtonStyle.secondary, custom_id="panel_calendar", row=1)
+    async def btn_calendar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await handle_calendar(interaction)
 
-    @discord.ui.button(label="Add", emoji="🖼️", style=discord.ButtonStyle.secondary, custom_id="panel_add_mascot", row=2)
-    async def btn_add_mascot(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
-            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền này.", ephemeral=True)
-        await interaction.response.send_modal(AddMascotModal())
-
-    @discord.ui.button(label="Rule", emoji="📜", style=discord.ButtonStyle.secondary, custom_id="panel_rule", row=2)
+    @discord.ui.button(emoji="📖", style=discord.ButtonStyle.secondary, custom_id="panel_rule", row=1)
     async def btn_rule(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_rule(interaction)
 
-    @discord.ui.button(label="Delete", emoji="🗑️", style=discord.ButtonStyle.danger, custom_id="panel_delete", row=2)
-    async def btn_delete(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
-            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền Delete.", ephemeral=True)
-        await handle_delete(interaction)
-
-    @discord.ui.button(label="End", emoji="🏁", style=discord.ButtonStyle.danger, custom_id="panel_end", row=2)
-    async def btn_end(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if interaction.user.id not in (settings.host_id, settings.maintainer_id):
-            return await interaction.response.send_message("⛔ Chỉ Host hoặc Maintainer mới có quyền kết thúc thử thách.", ephemeral=True)
-        await handle_end(interaction)
+    @discord.ui.button(emoji="🔄", style=discord.ButtonStyle.danger, custom_id="panel_reset", row=1)
+    async def btn_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await handle_reset(interaction)
 
 
 # ── Cog Definition & Slash Commands ────────────────────────────────────
@@ -780,55 +806,77 @@ class PanelHub(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển 3 hàng")
-    async def setup_panel(self, ctx, auto_create_category: bool = True):
+    @commands.hybrid_command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển tại #huongdan")
+    async def setup_panel(self, ctx, auto_create_all_channels: bool = True):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("❌ Chỉ Host hoặc Maintainer mới có quyền tạo bảng điều khiển.", ephemeral=True)
 
-        target_channel = ctx.channel
+        guild = ctx.guild
+        if not guild:
+            return await ctx.reply("❌ Lệnh này chỉ chạy trong Server.", ephemeral=True)
 
-        if auto_create_category and ctx.guild:
-            category_name = "✨ MISSION CATEGORY ✨"
-            try:
-                cat = discord.utils.get(ctx.guild.categories, name=category_name)
-                if not cat:
-                    cat = await ctx.guild.create_category(name=category_name)
+        await ctx.defer(ephemeral=True)
 
-                text_ch = discord.utils.get(cat.text_channels, name="✨・set-mission")
-                if not text_ch:
-                    text_ch = await ctx.guild.create_text_channel(name="✨・set-mission", category=cat)
+        if auto_create_all_channels:
+            cat_name = "✨ HABIT & MISSION ✨"
+            category = discord.utils.get(guild.categories, name=cat_name)
+            if not category:
+                try:
+                    category = await guild.create_category(name=cat_name)
+                except Exception as e:
+                    print(f"[SetupCategory] Error: {e}")
+                    category = None
 
-                voice_ch = discord.utils.get(cat.voice_channels, name="➕ Creator Channel")
-                if not voice_ch:
-                    voice_ch = await ctx.guild.create_voice_channel(name="➕ Creator Channel", category=cat)
+            # 5 dedicated channels: huongdan, streak, calender, deadline, music
+            required_channels = [
+                ("huongdan", "🧭・huong-dan"),
+                ("streak", "🔥・streak"),
+                ("calendar", "📅・calender"),
+                ("deadline", "🚨・deadline"),
+                ("music", "🎵・music"),
+            ]
+            for p_key, ch_name in required_channels:
+                existing = await resolve_channel(guild, p_key, bot=self.bot)
+                if not existing:
+                    try:
+                        new_ch = await guild.create_text_channel(name=ch_name, category=category)
+                        async with connection() as db:
+                            await set_setting(db, f"channel_{p_key}_id", str(new_ch.id))
+                    except Exception as e:
+                        print(f"[SetupChannels] Error creating {ch_name}: {e}")
 
-                target_channel = text_ch
-            except discord.Forbidden:
-                return await ctx.reply(
-                    "❌ **Bot thiếu quyền tạo Kênh/Danh mục!**\n"
-                    "👉 Hãy vào `Server Settings -> Roles` và cấp cho bot quyền **Manage Channels** nhé!",
-                    ephemeral=True,
-                )
+            # Creator Voice Channel
+            voice_ch = discord.utils.get(guild.voice_channels, name="➕ Creator Channel")
+            if not voice_ch and category:
+                try:
+                    voice_ch = await guild.create_voice_channel(name="➕ Creator Channel", category=category)
+                    async with connection() as db:
+                        await set_setting(db, "creator_channel_id", str(voice_ch.id))
+                except Exception:
+                    pass
+
+        # Target is #huongdan
+        target_channel = await resolve_channel(guild, "huongdan", bot=self.bot) or ctx.channel
 
         async with connection() as db:
             await set_setting(db, "mission_channel_id", str(target_channel.id))
-            if ctx.guild and auto_create_category:
-                await set_setting(db, "creator_channel_id", str(voice_ch.id))
+            await set_setting(db, "channel_huongdan_id", str(target_channel.id))
             await db.execute(
                 "INSERT OR IGNORE INTO challenge(id, started_at, ended_at) VALUES(1,?,NULL)",
                 (local_now().isoformat(),),
             )
             await db.commit()
 
-            ch_row = await db.execute_fetchall("SELECT started_at, ended_at FROM challenge WHERE id=1")
-            is_running = bool(ch_row and ch_row[0]["started_at"] and not ch_row[0]["ended_at"])
-            embed = await build_dashboard_embed(db, is_running=is_running, user=ctx.author)
-
+        embed, file = build_tempvoice_interface_embed()
         view = DashboardPanelView(is_admin=True)
 
-        await target_channel.send(embed=embed, view=view)
-        if target_channel != ctx.channel:
-            await ctx.reply(f"✅ Đã tạo bảng điều khiển tại {target_channel.mention}.", ephemeral=True)
+        await target_channel.send(embed=embed, file=file, view=view)
+        await ctx.followup.send(
+            f"✅ **Đã thiết lập hệ thống 5 kênh thành công!**\n"
+            f"• Bảng điều khiển TempVoice Interface: {target_channel.mention}\n"
+            f"• Các kênh chuyên biệt: `#huongdan`, `#streak`, `#calender`, `#deadline`, `#music`.",
+            ephemeral=True,
+        )
 
     @commands.hybrid_command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
     async def panel(self, ctx):

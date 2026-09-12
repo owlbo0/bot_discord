@@ -191,6 +191,9 @@ class VoicePlayerManager:
                 await ctx.send(embed=embed)
             else:
                 ch = self.text_channels.get(guild.id)
+                if not ch:
+                    from utils.channel_resolver import resolve_channel
+                    ch = await resolve_channel(guild, "music", bot=self.bot)
                 if ch:
                     try:
                         await ch.send(embed=embed)
