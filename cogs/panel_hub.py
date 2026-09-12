@@ -720,12 +720,15 @@ async def build_dashboard_embed(
 
 
 def build_tempvoice_interface_embed() -> tuple[discord.Embed, discord.File]:
-    """Build the TempVoice-style embed with red left accent bar and rendered pill button image."""
+    """Build the TempVoice-style embed with red left accent bar, spacious typography and rendered pill button image."""
     embed = discord.Embed(
-        title="Habit & Mission Interface",
+        title="✨ HABIT & MISSION INTERFACE",
         description=(
-            "This **interface** can be used to track daily habits and maintain your streak. "
-            "More options are available with slash commands."
+            "### 🧭 Bảng Quản Trị Mục Tiêu & Rèn Luyện Thói Quen\n\n"
+            "Giao diện điều khiển hỗ trợ bạn thiết lập mục tiêu hàng ngày, theo dõi tiến độ và duy trì chuỗi ngày liên tục (**Streak**).\n\n"
+            "• **Hàng 1:** `Start` • `Study` • `Gym` • `Meal` • `Drink`\n"
+            "• **Hàng 2:** `Sleep` • `Streak` • `Calendar` • `Rules` • `Reset`\n\n"
+            "*(Bấm các nút biểu tượng tương ứng bên dưới để thực hiện thao tác)*"
         ),
         color=discord.Colour(0xED4245),
     )

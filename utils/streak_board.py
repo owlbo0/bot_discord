@@ -114,19 +114,30 @@ async def update_member_streak_board(
         status_text = "⚪ **Chưa hoàn thành mục tiêu nào hôm nay.** Hãy vào room để cày nhé!"
 
     embed = discord.Embed(
-        title=f"🟩 {display_name.upper()} — HABIT CONTRIBUTION GRAPH",
-        description=(
-            f"🔥 **Chuỗi ngày:** `{current_streak} ngày liên tiếp` (Kỷ lục: `{max_streak}`)\n"
-            f"🎯 **Hôm nay:** `{done_today_count}/{total_targets}` mục tiêu\n"
-            f"{status_text}"
-        ),
+        title=f"🟩 {display_name.upper()} — CONTRIBUTION GRAPH",
         color=color,
         timestamp=local_now(),
     )
     if avatar_url:
         embed.set_author(name=f"{display_name} (@{username})", icon_url=avatar_url)
+
+    embed.add_field(
+        name="🔥 Chuỗi Ngày Hiện Tại",
+        value=f"## `{current_streak} ngày liên tục`\n*(Kỷ lục cá nhân: `{max_streak}` ngày)*",
+        inline=True,
+    )
+    embed.add_field(
+        name="🎯 Mục Tiêu Hôm Nay",
+        value=f"## `{done_today_count} / {total_targets}` hoàn thành\n*(Hạn chót: 23:00 đêm)*",
+        inline=True,
+    )
+    embed.add_field(
+        name="📊 Tình Trạng Rèn Luyện",
+        value=f"\n{status_text}\n\u200b",
+        inline=False,
+    )
     embed.set_image(url="attachment://github_heatmap.png")
-    embed.set_footer(text="5 cấp độ màu GitHub: 0 ➔ 5 mục tiêu • Tự động cập nhật tức thì!")
+    embed.set_footer(text="5 cấp độ màu GitHub: 0 ➔ 5 mục tiêu • Tự động cập nhật thời gian thực")
 
     # Edit or send message
     msg = None

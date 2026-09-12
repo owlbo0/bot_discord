@@ -47,29 +47,29 @@ BUTTONS = [
 
 def render_tempvoice_interface_image() -> io.BytesIO:
     """
-    Render a clean, high-resolution Pill Button Grid image matching TempVoice Interface.
-    Base size: 760 x 180 (rendered at 2x scale 1520 x 360 for crystal-sharp display).
+    Render a clean, spacious, high-resolution Pill Button Grid image matching TempVoice Interface.
+    Base size: 880 x 230 (rendered at 2x scale 1760 x 460 for crystal-sharp, large display).
     """
     scale = 2
-    base_w, base_h = 760, 185
+    base_w, base_h = 880, 230
     w, h = base_w * scale, base_h * scale
     img = Image.new("RGBA", (w, h), BG_COLOR)
     draw = ImageDraw.Draw(img)
 
-    font_emoji = _get_font("seguiemj.ttf", int(17 * scale))
-    font_text = _get_font("segoeuib.ttf", int(14 * scale))
-    font_subtext = _get_font("segoeui.ttf", int(13.5 * scale))
+    font_emoji = _get_font("seguiemj.ttf", int(21 * scale))
+    font_text = _get_font("segoeuib.ttf", int(17 * scale))
+    font_subtext = _get_font("segoeui.ttf", int(15.5 * scale))
 
     rows = len(BUTTONS)
     cols = 5
-    margin_x = int(22 * scale)
-    margin_top = int(16 * scale)
-    gap_x = int(10 * scale)
-    gap_y = int(12 * scale)
+    margin_x = int(28 * scale)
+    margin_top = int(22 * scale)
+    gap_x = int(14 * scale)
+    gap_y = int(16 * scale)
 
     pill_w = (w - 2 * margin_x - (cols - 1) * gap_x) / cols
-    pill_h = int(50 * scale)
-    corner_radius = int(8 * scale)
+    pill_h = int(62 * scale)
+    corner_radius = int(10 * scale)
 
     # 1. Draw 10 Pill Buttons
     for r_idx, row in enumerate(BUTTONS):
@@ -85,10 +85,10 @@ def render_tempvoice_interface_image() -> io.BytesIO:
                 radius=corner_radius,
                 fill=PILL_BG,
                 outline=PILL_BORDER,
-                width=max(1, int(1.5 * scale)),
+                width=max(1, int(1.8 * scale)),
             )
 
-            # Measure icon & text independently to avoid missing glyphs
+            # Measure icon & text independently
             bbox_i = draw.textbbox((0, 0), icon, font=font_emoji)
             iw = bbox_i[2] - bbox_i[0]
             ih = bbox_i[3] - bbox_i[1]
@@ -97,7 +97,7 @@ def render_tempvoice_interface_image() -> io.BytesIO:
             tw = bbox_t[2] - bbox_t[0]
             th = bbox_t[3] - bbox_t[1]
 
-            spacing = int(7 * scale)
+            spacing = int(10 * scale)
             total_content_w = iw + spacing + tw
             start_x = x0 + (pill_w - total_content_w) / 2
 
@@ -109,7 +109,7 @@ def render_tempvoice_interface_image() -> io.BytesIO:
 
     # 2. Draw 'Press the buttons below to use the interface'
     subtext = "Press the buttons below to use the interface"
-    sub_y = margin_top + rows * pill_h + (rows - 1) * gap_y + int(18 * scale)
+    sub_y = margin_top + rows * pill_h + (rows - 1) * gap_y + int(24 * scale)
     draw.text((margin_x, sub_y), subtext, font=font_subtext, fill=SUBTEXT_COLOR)
 
     # Downscale with Lanczos for smooth antialiasing
