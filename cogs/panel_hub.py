@@ -885,10 +885,10 @@ class PanelHub(commands.Cog):
         view = DashboardPanelView(is_admin=True)
 
         await target_channel.send(embed=embed, file=file, view=view)
-        await ctx.followup.send(
+        await ctx.send(
             f"✅ **Đã thiết lập hệ thống 5 kênh thành công!**\n"
             f"• Bảng điều khiển TempVoice Interface: {target_channel.mention}\n"
-            f"• Các kênh chuyên biệt: `#huongdan`, `#streak`, `#calender`, `#deadline`, `#music`.",
+            f"• Các kênh chuyên biệt: `#🧭・huong-dan`, `#🔥・streak`, `#📅・calender`, `#🚨・deadline`, `#🎵・music`.",
             ephemeral=True,
         )
 

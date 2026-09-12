@@ -65,7 +65,7 @@ async def on_command_error(ctx, error):
         return
     try:
         if ctx.interaction and ctx.interaction.response.is_done():
-            await ctx.followup.send(
+            await ctx.interaction.followup.send(
                 "Lệnh gặp lỗi. Hãy xem cửa sổ PowerShell để biết chi tiết.",
                 ephemeral=True,
             )

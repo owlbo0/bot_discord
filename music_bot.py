@@ -44,7 +44,7 @@ async def on_command_error(ctx, error):
         err_msg = str(getattr(error, 'original', error))
         embed = jockie_error(err_msg)
         if ctx.interaction and ctx.interaction.response.is_done():
-            await ctx.followup.send(embed=embed, ephemeral=True)
+            await ctx.interaction.followup.send(embed=embed, ephemeral=True)
         else:
             await ctx.reply(embed=embed, ephemeral=True)
     except Exception:
