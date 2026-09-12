@@ -16,7 +16,6 @@ from config import local_now, settings
 from db.database import connection, get_setting, set_setting
 from utils.stats_card import (
     build_streak_embed,
-    render_calendar_grid,
     format_display_val,
     generate_progress_bar,
 )
@@ -29,7 +28,6 @@ from utils.streak_board import (
     sync_all_streak_cards,
     remove_member_streak_card,
 )
-from utils.calendar_image import render_month_calendar
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
 
 CATEGORY_INFO = {
