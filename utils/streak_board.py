@@ -105,16 +105,13 @@ async def update_member_streak_board(
     # Embed color based on completion
     if total_targets > 0 and done_today_count >= total_targets:
         color = 0x39D353  # Neon green (Level 4: 100%)
-        status_text = "🟢 **100% hoàn thành hôm nay!** Chuỗi Streak được bảo toàn! ✨"
     elif done_today_count > 0:
         color = 0x26A641  # Level 3
-        status_text = f"🟡 **Đã xong {done_today_count}/{total_targets} mục tiêu.** Cố lên trước 23:00!"
     else:
         color = 0x161B22 if current_streak == 0 else 0x0E4429
-        status_text = "⚪ **Chưa hoàn thành mục tiêu nào hôm nay.** Hãy vào room để cày nhé!"
 
     embed = discord.Embed(
-        title=f"🟩 {display_name.upper()} — CONTRIBUTION GRAPH",
+        title=f"{display_name.upper()} — CONTRIBUTION GRAPH",
         color=color,
         timestamp=local_now(),
     )
@@ -122,22 +119,17 @@ async def update_member_streak_board(
         embed.set_author(name=f"{display_name} (@{username})", icon_url=avatar_url)
 
     embed.add_field(
-        name="🔥 Chuỗi Ngày Hiện Tại",
-        value=f"## `{current_streak} ngày liên tục`\n*(Kỷ lục cá nhân: `{max_streak}` ngày)*",
+        name="Chuỗi ngày hiện tại",
+        value=f"## `{current_streak} ngày`",
         inline=True,
     )
     embed.add_field(
-        name="🎯 Mục Tiêu Hôm Nay",
-        value=f"## `{done_today_count} / {total_targets}` hoàn thành\n*(Hạn chót: 23:00 đêm)*",
+        name="Mục tiêu hôm nay",
+        value=f"## `{done_today_count} / {total_targets}`",
         inline=True,
-    )
-    embed.add_field(
-        name="📊 Tình Trạng Rèn Luyện",
-        value=f"\n{status_text}\n\u200b",
-        inline=False,
     )
     embed.set_image(url="attachment://github_heatmap.png")
-    embed.set_footer(text="5 cấp độ màu GitHub: 0 ➔ 5 mục tiêu • Tự động cập nhật thời gian thực")
+    embed.set_footer(text="Cập nhật thời gian thực")
 
     # Edit or send message
     msg = None

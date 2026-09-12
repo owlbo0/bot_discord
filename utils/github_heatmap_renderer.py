@@ -59,19 +59,19 @@ def render_github_heatmap(
     scale = 2
 
     # Heatmap grid layout - enlarged cells and spacious gaps
-    cell_size = 17 * scale
-    cell_gap = int(4.5 * scale)
-    corner_radius = int(3.5 * scale)
+    cell_size = 20 * scale
+    cell_gap = int(5.5 * scale)
+    corner_radius = int(4 * scale)
 
     # 7 rows for days of week (Mon=0 to Sun=6)
     grid_rows = 7
     grid_cols = num_weeks
 
     # Margins and paddings
-    pad_left = int(75 * scale)
-    pad_top = int(80 * scale)
-    pad_right = int(36 * scale)
-    pad_bottom = int(55 * scale)
+    pad_left = int(85 * scale)
+    pad_top = int(90 * scale)
+    pad_right = int(42 * scale)
+    pad_bottom = int(62 * scale)
 
     grid_w = grid_cols * cell_size + (grid_cols - 1) * cell_gap
     grid_h = grid_rows * cell_size + (grid_rows - 1) * cell_gap
@@ -90,21 +90,21 @@ def render_github_heatmap(
         width=max(1, int(1.2 * scale)),
     )
 
-    font_title = _get_font(int(15.5 * scale), bold=True)
-    font_streak = _get_font(int(14 * scale), bold=False)
-    font_labels = _get_font(int(11.5 * scale), bold=False)
-    font_legend = _get_font(int(11 * scale), bold=False)
+    font_title = _get_font(int(17.5 * scale), bold=True)
+    font_streak = _get_font(int(15.5 * scale), bold=False)
+    font_labels = _get_font(int(12.5 * scale), bold=False)
+    font_legend = _get_font(int(12 * scale), bold=False)
 
     # ── Header Text ───────────────────────────────────────────────────
     total_period_contributions = sum(daily_done_counts.values())
     title_text = f"{total_period_contributions} contributions in {num_weeks} weeks"
-    draw.text((pad_left, int(22 * scale)), title_text, font=font_title, fill=TEXT_PRIMARY)
+    draw.text((pad_left, int(26 * scale)), title_text, font=font_title, fill=TEXT_PRIMARY)
 
-    streak_text = f"🔥 Current: {current_streak}d  •  Best: {max_streak}d"
+    streak_text = f"Current: {current_streak}d  •  Best: {max_streak}d"
     bbox_s = draw.textbbox((0, 0), streak_text, font=font_streak)
     sw = bbox_s[2] - bbox_s[0]
-    streak_x = max(pad_left + 350 * scale, w - pad_right - sw)
-    draw.text((streak_x, int(23 * scale)), streak_text, font=font_streak, fill=TEXT_MUTED)
+    streak_x = max(pad_left + 400 * scale, w - pad_right - sw)
+    draw.text((streak_x, int(27 * scale)), streak_text, font=font_streak, fill=TEXT_MUTED)
 
     # ── Calculate Date Matrix ─────────────────────────────────────────
     # The last column represents the current week containing `today`
@@ -181,21 +181,21 @@ def render_github_heatmap(
                     )
 
     # ── Legend at Bottom ──────────────────────────────────────────────
-    legend_y = pad_top + grid_h + int(20 * scale)
+    legend_y = pad_top + grid_h + int(24 * scale)
     draw.text((pad_left, legend_y), "Daily habits: Meal • Drink • Sleep • Study • Gym", font=font_legend, fill=TEXT_MUTED)
 
     # Less ■ ■ ■ ■ ■ More
-    leg_x = w - pad_right - int(180 * scale)
+    leg_x = w - pad_right - int(200 * scale)
     draw.text((leg_x, legend_y), "Less", font=font_legend, fill=TEXT_MUTED)
-    leg_x += int(36 * scale)
+    leg_x += int(40 * scale)
 
     for col in COLOR_LEVELS:
         draw.rounded_rectangle(
-            [leg_x, legend_y + 1 * scale, leg_x + 13 * scale, legend_y + 14 * scale],
-            radius=int(2.5 * scale),
+            [leg_x, legend_y + 1 * scale, leg_x + 15 * scale, legend_y + 16 * scale],
+            radius=int(3 * scale),
             fill=col,
         )
-        leg_x += int(18 * scale)
+        leg_x += int(20 * scale)
 
     draw.text((leg_x + int(4 * scale), legend_y), "More", font=font_legend, fill=TEXT_MUTED)
 

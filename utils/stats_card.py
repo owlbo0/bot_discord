@@ -240,7 +240,7 @@ def build_streak_embed(
         embed_color = 0x5865F2  # Blurple
 
     embed = discord.Embed(
-        title="🔥 BẢNG THEO DÕI TIẾN ĐỘ & STREAK",
+        title="BẢNG THEO DÕI TIẾN ĐỘ & STREAK",
         color=embed_color,
         timestamp=datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")),
     )
@@ -253,50 +253,43 @@ def build_streak_embed(
     )
 
     # 2. Streak Summary Field
-    streak_status = (
-        "🎉 **Đã hoàn thành tất cả mục tiêu hôm nay!**"
-        if is_today_all_done
-        else "⏳ **Đang tiếp tục hoàn thành các mục tiêu trong ngày...**"
-    )
     embed.add_field(
-        name="🔥 Chuỗi ngày (Streak)",
+        name="Chuỗi ngày (Streak)",
         value=(
-            f"• Hiện tại: **`{current_streak} ngày`** liên tiếp\n"
-            f"• Kỷ lục: **`{max_streak} ngày`**\n"
-            f"{streak_status}"
+            f"• Hiện tại: **`{current_streak} ngày`**\n"
+            f"• Kỷ lục: **`{max_streak} ngày`**"
         ),
         inline=False,
     )
 
     # 3. Today's Targets Progress with Unicode Bars
     cat_config = {
-        "meal": {"emoji": "🍲", "label": "Meal"},
-        "drink": {"emoji": "💧", "label": "Drink"},
-        "sleep": {"emoji": "😴", "label": "Sleep"},
-        "study": {"emoji": "📚", "label": "Study"},
-        "gym": {"emoji": "💪", "label": "Gym"},
+        "meal": {"label": "Meal"},
+        "drink": {"label": "Drink"},
+        "sleep": {"label": "Sleep"},
+        "study": {"label": "Study"},
+        "gym": {"label": "Gym"},
     }
 
     progress_lines = []
     if not user_targets:
-        progress_lines.append("*Chưa có mục tiêu nào được cài đặt.*")
+        progress_lines.append("Chưa có mục tiêu nào được cài đặt.")
     else:
         for cat, raw_tgt in user_targets.items():
-            cfg = cat_config.get(cat, {"emoji": "📌", "label": cat.capitalize()})
+            cfg = cat_config.get(cat, {"label": cat.capitalize()})
             disp = format_display_val(cat, raw_tgt)
             is_done = today_completions.get(cat, False)
+            status_str = "Xong" if is_done else "Chưa"
 
             if cat in ("study", "gym"):
                 pct = 1.0 if is_done else 0.0
                 bar_str = generate_progress_bar(pct, 1.0, length=10)
-                status_icon = "✅" if is_done else "⏳"
-                progress_lines.append(f"{cfg['emoji']} **{cfg['label']}**: {bar_str} ({disp}) {status_icon}")
+                progress_lines.append(f"• **{cfg['label']}**: {bar_str} ({disp}) [{status_str}]")
             else:
-                status_icon = "✅" if is_done else "⭕"
-                progress_lines.append(f"{status_icon} {cfg['emoji']} **{cfg['label']}**: `{disp}`")
+                progress_lines.append(f"• **{cfg['label']}**: `{disp}` [{status_str}]")
 
     embed.add_field(
-        name="📊 Tiến Độ Hôm Nay",
+        name="Tiến độ hôm nay",
         value="\n".join(progress_lines),
         inline=False,
     )
@@ -309,6 +302,6 @@ def build_streak_embed(
 
     # 5. Attach the clean Calendar Grid image at the bottom
     embed.set_image(url="attachment://calendar.png")
-    embed.set_footer(text=f"ID: {member.id} • Chốt ngày lúc 23:00 (giờ VN)")
+    embed.set_footer(text=f"ID: {member.id} • Chốt ngày lúc 23:00")
 
     return embed
