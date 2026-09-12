@@ -34,6 +34,8 @@ class ReminderScheduler(commands.Cog):
         self.scheduler.add_job(self.morning_kickoff, "cron", hour=6, minute=0, id="morning_6h", replace_existing=True, misfire_grace_time=3600)
         # 23:00 Night Recap
         self.scheduler.add_job(self.night_recap, "cron", hour=23, minute=0, id="night_23h", replace_existing=True, misfire_grace_time=3600)
+        # 00:00 Midnight Reset (clean up and refresh #huong-dan, #streak, #calender)
+        self.scheduler.add_job(self.daily_midnight_reset, "cron", hour=0, minute=0, id="midnight_0h", replace_existing=True, misfire_grace_time=3600)
         self.scheduler.start()
 
         # In-memory timestamp tracker: {user_id: datetime of last free-time reminder}
@@ -363,6 +365,55 @@ class ReminderScheduler(commands.Cog):
     @hourly_free_time_check.before_loop
     async def before_hourly_check(self):
         await self.bot.wait_until_ready()
+
+    async def daily_midnight_reset(self):
+        """00:00 AM: Reset messages and refresh status across #huong-dan, #streak, and #calender."""
+        for guild in self.bot.guilds:
+            # 1. Reset #huong-dan: Clean non-bot chatter, keep only the single dashboard panel
+            try:
+                huongdan_ch = await resolve_channel(guild, "huongdan", bot=self.bot)
+                if huongdan_ch:
+                    async with connection() as db:
+                        panel_msg_id = await get_setting(db, "panel_message_id")
+                    if panel_msg_id:
+                        await huongdan_ch.purge(limit=50, check=lambda m: str(m.id) != str(panel_msg_id))
+            except Exception as e:
+                print(f"[DailyReset] huongdan cleanup error: {e}")
+
+            # 2. Reset #streak: Update GitHub Heatmap cards for all active members into new day
+            try:
+                from utils.streak_board import sync_all_streak_cards
+                await sync_all_streak_cards(self.bot, guild)
+            except Exception as e:
+                print(f"[DailyReset] streak cards refresh error: {e}")
+
+            # 3. Reset #calender: Purge old month posts and publish refreshed month calendar
+            try:
+                cal_ch = await resolve_channel(guild, "calendar", bot=self.bot)
+                if cal_ch:
+                    await cal_ch.purge(limit=20, check=lambda m: m.author.id == self.bot.user.id)
+                    from utils.calendar_image import render_month_calendar
+                    today = local_now().date()
+                    buf = render_month_calendar(today.year, today.month, today=today)
+                    file = discord.File(buf, filename="calendar_month.png")
+                    c_embed = discord.Embed(
+                        title=f"📅 LỊCH THÁNG {today.month}/{today.year} — BẮT ĐẦU NGÀY MỚI",
+                        description=f"Hôm nay là ngày **{today.strftime('%d/%m/%Y')}**.\nLịch trình và các khung giờ bận được đồng bộ tự động từ Google Calendar.",
+                        color=discord.Colour.blurple(),
+                        timestamp=local_now(),
+                    )
+                    c_embed.set_image(url="attachment://calendar_month.png")
+                    await cal_ch.send(embed=c_embed, file=file)
+            except Exception as e:
+                print(f"[DailyReset] calender refresh error: {e}")
+
+    @commands.hybrid_command(name="daily_reset_now", description="Host: Kích hoạt dọn dẹp và reset tin nhắn các kênh (huong-dan, streak, calender)")
+    async def daily_reset_now(self, ctx):
+        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
+            return await ctx.send("❌ Chỉ Host hoặc Maintainer mới có quyền reset.", ephemeral=True)
+        await ctx.defer(ephemeral=True)
+        await self.daily_midnight_reset()
+        await ctx.send("✅ Đã dọn dẹp và reset tin nhắn mới cho các kênh `#🧭・huong-dan`, `#🔥・streak`, `#📅・calender` thành công!", ephemeral=True)
 
 
 async def setup(bot):

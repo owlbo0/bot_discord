@@ -27,18 +27,31 @@ async def update_member_streak_board(
     today = local_now().date()
     today_str = today.isoformat()
 
+    member = guild.get_member(int(uid))
+    display_name = member.display_name if member else f"User-{uid}"
+    username = member.name if member else f"user_{uid}"
+
     async with connection() as db:
-        # Fetch user info
+        # Fetch user info or ensure user exists
         u_row = await db.execute_fetchall(
             "SELECT username, current_streak, max_streak, mascot_url FROM users WHERE discord_id=?",
             (uid,),
         )
         if not u_row:
-            return False
+            await db.execute(
+                "INSERT OR IGNORE INTO users(discord_id, username, joined_at, is_active) "
+                "VALUES(?,?,CURRENT_TIMESTAMP,1)",
+                (uid, username),
+            )
+            await db.commit()
+            u_row = await db.execute_fetchall(
+                "SELECT username, current_streak, max_streak, mascot_url FROM users WHERE discord_id=?",
+                (uid,),
+            )
 
-        username = u_row[0]["username"] or f"User-{uid}"
-        current_streak = u_row[0]["current_streak"] or 0
-        max_streak = u_row[0]["max_streak"] or current_streak
+        current_streak = (u_row[0]["current_streak"] if u_row else 0) or 0
+        max_streak = (u_row[0]["max_streak"] if u_row else 0) or current_streak
+        mascot_url = u_row[0]["mascot_url"] if u_row else None
 
         # Fetch configured targets
         t_rows = await db.execute_fetchall(
@@ -143,3 +156,48 @@ async def update_member_streak_board(
             return False
 
     return True
+
+
+async def sync_all_streak_cards(bot: commands.Bot, guild: discord.Guild) -> int:
+    """
+    Ensure all challenge members (Host + allowed_users) have an up-to-date card in #streak.
+    """
+    from config import settings
+    async with connection() as db:
+        rows = await db.execute_fetchall("SELECT discord_id FROM allowed_users")
+
+    user_ids = {str(settings.host_id)}
+    for r in rows:
+        user_ids.add(str(r["discord_id"]))
+
+    success_count = 0
+    for uid in user_ids:
+        try:
+            ok = await update_member_streak_board(bot, guild, uid)
+            if ok:
+                success_count += 1
+        except Exception as e:
+            print(f"[StreakSync] Error updating streak card for {uid}: {e}")
+
+    return success_count
+
+
+async def remove_member_streak_card(bot: commands.Bot, guild: discord.Guild, discord_id: str | int):
+    """Delete a user's streak card message from #streak and clear DB record."""
+    uid = str(discord_id)
+    async with connection() as db:
+        row = await db.execute_fetchall(
+            "SELECT message_id, channel_id FROM user_streak_cards WHERE discord_id=?",
+            (uid,),
+        )
+        await db.execute("DELETE FROM user_streak_cards WHERE discord_id=?", (uid,))
+        await db.commit()
+
+    if row:
+        try:
+            streak_ch = guild.get_channel(int(row[0]["channel_id"]))
+            if streak_ch:
+                msg = await streak_ch.fetch_message(int(row[0]["message_id"]))
+                await msg.delete()
+        except Exception:
+            pass

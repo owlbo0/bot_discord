@@ -24,7 +24,11 @@ from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_d
 from utils.channel_resolver import resolve_channel
 from utils.interface_renderer import render_tempvoice_interface_image
 from utils.github_heatmap_renderer import render_github_heatmap
-from utils.streak_board import update_member_streak_board
+from utils.streak_board import (
+    update_member_streak_board,
+    sync_all_streak_cards,
+    remove_member_streak_card,
+)
 from utils.calendar_image import render_month_calendar
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
 
@@ -884,10 +888,23 @@ class PanelHub(commands.Cog):
         embed, file = build_tempvoice_interface_embed()
         view = DashboardPanelView(is_admin=True)
 
-        await target_channel.send(embed=embed, file=file, view=view)
+        # 1. Purge any older bot panel messages in target_channel to eliminate duplicates
+        try:
+            await target_channel.purge(limit=15, check=lambda m: m.author.id == self.bot.user.id)
+        except Exception as e:
+            print(f"[SetupPanel] Purge huongdan error: {e}")
+
+        new_msg = await target_channel.send(embed=embed, file=file, view=view)
+        async with connection() as db:
+            await set_setting(db, "panel_message_id", str(new_msg.id))
+
+        # 2. Auto-sync GitHub Contribution Heatmap cards for ALL members into #streak
+        synced_cards = await sync_all_streak_cards(self.bot, guild)
+
         await ctx.send(
             f"✅ **Đã thiết lập hệ thống 5 kênh thành công!**\n"
-            f"• Bảng điều khiển TempVoice Interface: {target_channel.mention}\n"
+            f"• Bảng điều khiển TempVoice Interface: {target_channel.mention} *(đã dọn sạch trùng lặp)*\n"
+            f"• Bảng Vàng `#🔥・streak`: Đã tự động tạo/làm mới **{synced_cards} thẻ GitHub Contribution Graph** cho các thành viên!\n"
             f"• Các kênh chuyên biệt: `#🧭・huong-dan`, `#🔥・streak`, `#📅・calender`, `#🚨・deadline`, `#🎵・music`.",
             ephemeral=True,
         )
@@ -951,7 +968,12 @@ class PanelHub(commands.Cog):
                 (str(member.id), str(ctx.author.id)),
             )
             await db.commit()
-        await ctx.reply(f"✅ Đã thêm {member.mention} vào nhóm thử nghiệm thành công.", ephemeral=True)
+
+        # Immediately create or update streak card for the new member in #streak
+        if ctx.guild:
+            await update_member_streak_board(self.bot, ctx.guild, member.id)
+
+        await ctx.reply(f"✅ Đã thêm {member.mention} vào nhóm thử thách và tạo thẻ GitHub Heatmap trong `#🔥・streak`!", ephemeral=True)
 
     @commands.hybrid_command(name="member_remove", description="Host xóa người khỏi nhóm thử nghiệm")
     async def member_remove(self, ctx, member: discord.Member):
@@ -960,7 +982,12 @@ class PanelHub(commands.Cog):
         async with connection() as db:
             await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(member.id),))
             await db.commit()
-        await ctx.reply(f"✅ Đã xóa {member.mention} khỏi nhóm thử nghiệm.", ephemeral=True)
+
+        # Delete streak card from #streak
+        if ctx.guild:
+            await remove_member_streak_card(self.bot, ctx.guild, member.id)
+
+        await ctx.reply(f"✅ Đã xóa {member.mention} khỏi nhóm thử thách và gỡ thẻ trong `#🔥・streak`.", ephemeral=True)
 
     @commands.hybrid_command(name="member_list", description="Xem danh sách thành viên trong nhóm thử nghiệm")
     async def member_list(self, ctx):
