@@ -23,7 +23,9 @@ if LOCAL_FFMPEG.exists():
 else:
     FFMPEG_PATH = shutil.which("ffmpeg") or "ffmpeg"
 
-YTDL_BASE_OPTIONS = {
+COOKIE_FILE = PROJECT_ROOT / "cookies.txt"
+
+YTDL_BASE_OPTIONS: dict = {
     "format": "bestaudio/best",
     "outtmpl": "%(extractor)s-%(id)s-%(title)s.%(ext)s",
     "restrictfilenames": True,
@@ -34,7 +36,17 @@ YTDL_BASE_OPTIONS = {
     "no_warnings": True,
     "default_search": "auto",
     "source_address": "0.0.0.0",
+    "extractor_args": {
+        "youtube": {
+            "player_client": ["android", "ios", "tv_embedded"],
+        }
+    },
 }
+
+if COOKIE_FILE.exists():
+    YTDL_BASE_OPTIONS["cookiefile"] = str(COOKIE_FILE)
+elif os.getenv("YOUTUBE_COOKIES_BROWSER"):
+    YTDL_BASE_OPTIONS["cookiesfrombrowser"] = (os.getenv("YOUTUBE_COOKIES_BROWSER"),)
 
 FFMPEG_OPTIONS = {
     "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",
