@@ -721,8 +721,7 @@ def build_tempvoice_interface_embed() -> tuple[discord.Embed, discord.File]:
         title="Habit & Mission Interface",
         description=(
             "This **interface** can be used to track daily habits and maintain your streak. "
-            "More options are available with slash commands.\n\n"
-            "Press the buttons below to use the interface"
+            "More options are available with slash commands."
         ),
         color=discord.Colour(0xED4245),
     )
@@ -740,6 +739,7 @@ class DashboardPanelView(discord.ui.View):
     TempVoice-style Basic Icon-Only Button Panel (2 Rows x 5 Columns):
     - Row 0: [ 🚀 ] [ 📚 ] [ 💪 ] [ 🍲 ] [ 💧 ]
     - Row 1: [ 😴 ] [ 🔥 ] [ 📅 ] [ 📖 ] [ 🔄 ]
+    All buttons use matching secondary (grey) style for authentic TempVoice minimalist aesthetic.
     """
 
     def __init__(self, is_admin: bool = False):
@@ -747,7 +747,7 @@ class DashboardPanelView(discord.ui.View):
         self.is_admin = is_admin
 
     # ── Row 0 (5 basic icon buttons) ──
-    @discord.ui.button(emoji="🚀", style=discord.ButtonStyle.success, custom_id="panel_start", row=0)
+    @discord.ui.button(emoji="🚀", style=discord.ButtonStyle.secondary, custom_id="panel_start", row=0)
     async def btn_start(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_start(interaction)
 
@@ -794,7 +794,7 @@ class DashboardPanelView(discord.ui.View):
     async def btn_rule(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_rule(interaction)
 
-    @discord.ui.button(emoji="🔄", style=discord.ButtonStyle.danger, custom_id="panel_reset", row=1)
+    @discord.ui.button(emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="panel_reset", row=1)
     async def btn_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_reset(interaction)
 
@@ -835,18 +835,28 @@ class PanelHub(commands.Cog):
                 ("deadline", "🚨・deadline"),
                 ("music", "🎵・music"),
             ]
+            created_channels: dict[str, discord.TextChannel] = {}
+
             for p_key, ch_name in required_channels:
-                existing = await resolve_channel(guild, p_key, bot=self.bot)
-                if not existing:
+                target_ch = None
+                if category:
+                    target_ch = discord.utils.get(category.text_channels, name=ch_name)
+
+                if not target_ch:
                     try:
-                        new_ch = await guild.create_text_channel(name=ch_name, category=category)
-                        async with connection() as db:
-                            await set_setting(db, f"channel_{p_key}_id", str(new_ch.id))
+                        target_ch = await guild.create_text_channel(name=ch_name, category=category)
                     except Exception as e:
                         print(f"[SetupChannels] Error creating {ch_name}: {e}")
 
-            # Creator Voice Channel
-            voice_ch = discord.utils.get(guild.voice_channels, name="➕ Creator Channel")
+                if target_ch:
+                    created_channels[p_key] = target_ch
+                    async with connection() as db:
+                        await set_setting(db, f"channel_{p_key}_id", str(target_ch.id))
+
+            # Creator Voice Channel inside category
+            voice_ch = None
+            if category:
+                voice_ch = discord.utils.get(category.voice_channels, name="➕ Creator Channel")
             if not voice_ch and category:
                 try:
                     voice_ch = await guild.create_voice_channel(name="➕ Creator Channel", category=category)
@@ -855,8 +865,12 @@ class PanelHub(commands.Cog):
                 except Exception:
                     pass
 
-        # Target is #huongdan
-        target_channel = await resolve_channel(guild, "huongdan", bot=self.bot) or ctx.channel
+        # Target is specifically #huong-dan
+        target_channel = (
+            created_channels.get("huongdan")
+            or await resolve_channel(guild, "huongdan", bot=self.bot)
+            or ctx.channel
+        )
 
         async with connection() as db:
             await set_setting(db, "mission_channel_id", str(target_channel.id))

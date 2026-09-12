@@ -18,7 +18,7 @@ def normalize_channel_name(name: str) -> str:
 
 
 PURPOSE_ALIASES: dict[str, list[str]] = {
-    "huongdan": ["huongdan", "setup", "setmission", "bangdieukhien", "huongdancaidat"],
+    "huongdan": ["huongdan", "huong-dan", "huong_dan", "setmission", "bangdieukhien"],
     "streak": ["streak", "bangstreak", "heatmap", "donggop", "challenge"],
     "calendar": ["calender", "calendar", "lich", "lichtrinh", "lichbancanhan"],
     "deadline": ["deadline", "nhacnho", "thongbao", "tiendo", "nhacviec"],
@@ -35,9 +35,10 @@ async def resolve_channel(
     Resolve the designated channel for a given purpose.
     Priority:
     1. Saved database setting (e.g. 'channel_huongdan_id')
-    2. Exact or fuzzy match on channel name against PURPOSE_ALIASES
-    3. Global config settings.channel_id (for huongdan/mission)
-    4. Guild system channel or first writable text channel as fallback
+    2. Channels inside '✨ HABIT & MISSION ✨' category
+    3. Exact or fuzzy match on channel name against PURPOSE_ALIASES
+    4. Global config settings.channel_id (for huongdan/mission)
+    5. Guild system channel or first writable text channel as fallback
     """
     if not guild:
         if bot and bot.guilds:
@@ -58,8 +59,17 @@ async def resolve_channel(
     except Exception:
         pass
 
-    # 2. Match channel names in guild
     aliases = PURPOSE_ALIASES.get(purpose_key, [purpose_key])
+
+    # 2. Prioritize channels inside the habit/mission category
+    cat = discord.utils.get(guild.categories, name="✨ HABIT & MISSION ✨")
+    if cat:
+        for ch in cat.text_channels:
+            norm = normalize_channel_name(ch.name)
+            if any(alias in norm or norm in alias for alias in aliases):
+                return ch
+
+    # 3. Match channel names across the entire guild
     for ch in guild.text_channels:
         norm = normalize_channel_name(ch.name)
         if any(alias in norm or norm in alias for alias in aliases):

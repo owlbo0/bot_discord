@@ -1,31 +1,28 @@
 """Renders the TempVoice-style button guide image using Pillow.
-Displays 10 pill buttons in 2 rows x 5 columns with icons and English uppercase labels.
+Displays 10 pill buttons in 2 rows x 5 columns with icons and English uppercase labels,
+plus the 'Press the buttons below to use the interface' text directly below the pills.
 """
 from __future__ import annotations
 
 import io
 from PIL import Image, ImageDraw, ImageFont
 
-# ── Colors matching Discord Dark Theme & TempVoice ────────────────────
-BG_COLOR = (30, 31, 34)         # #1e1f22 Discord dark card
-PILL_BG = (43, 45, 49)          # #2b2d31 Pill button surface
-PILL_BORDER = (63, 65, 71)      # #3f4147 Pill border stroke
-TEXT_COLOR = (242, 243, 245)    # #f2f3f5 White bold text
-ACCENT_RED = (237, 66, 69)      # #ed4245 Left border bar
+# ── Colors matching Discord Embed Dark Theme & TempVoice ─────────────
+BG_COLOR = (43, 45, 49, 255)         # #2b2d31 Authentic Discord embed background
+PILL_BG = (30, 31, 34, 255)          # #1e1f22 Dark pill button surface
+PILL_BORDER = (56, 58, 64, 255)      # #383a40 Crisp subtle border stroke
+TEXT_COLOR = (242, 243, 245, 255)    # #f2f3f5 White bold text
+SUBTEXT_COLOR = (181, 186, 193, 255) # #b5bac1 Discord secondary text
 
 
-def _get_font(size: int, bold: bool = True):
-    font_paths = [
-        "C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf",
-        "C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ]
-    for p in font_paths:
+def _get_font(path_name: str, size: int):
+    try:
+        return ImageFont.truetype(f"C:/Windows/Fonts/{path_name}", size)
+    except Exception:
         try:
-            return ImageFont.truetype(p, size)
-        except IOError:
-            continue
-    return ImageFont.load_default()
+            return ImageFont.truetype(path_name, size)
+        except Exception:
+            return ImageFont.load_default()
 
 
 BUTTONS = [
@@ -51,31 +48,34 @@ BUTTONS = [
 def render_tempvoice_interface_image() -> io.BytesIO:
     """
     Render a clean, high-resolution Pill Button Grid image matching TempVoice Interface.
-    Size: 720 x 140 (rendered at 2x scale 1440 x 280 for crystal crisp sharpness).
+    Base size: 760 x 180 (rendered at 2x scale 1520 x 360 for crystal-sharp display).
     """
     scale = 2
-    w, h = 720 * scale, 130 * scale
+    base_w, base_h = 760, 185
+    w, h = base_w * scale, base_h * scale
     img = Image.new("RGBA", (w, h), BG_COLOR)
     draw = ImageDraw.Draw(img)
 
-    font_text = _get_font(13 * scale, bold=True)
-    font_emoji = _get_font(14 * scale, bold=False)
+    font_emoji = _get_font("seguiemj.ttf", int(17 * scale))
+    font_text = _get_font("segoeuib.ttf", int(14 * scale))
+    font_subtext = _get_font("segoeui.ttf", int(13.5 * scale))
 
     rows = len(BUTTONS)
     cols = 5
-    margin_x = 18 * scale
-    margin_y = 16 * scale
-    gap_x = 10 * scale
-    gap_y = 12 * scale
+    margin_x = int(22 * scale)
+    margin_top = int(16 * scale)
+    gap_x = int(10 * scale)
+    gap_y = int(12 * scale)
 
     pill_w = (w - 2 * margin_x - (cols - 1) * gap_x) / cols
-    pill_h = (h - 2 * margin_y - (rows - 1) * gap_y) / rows
-    corner_radius = int(7 * scale)
+    pill_h = int(50 * scale)
+    corner_radius = int(8 * scale)
 
+    # 1. Draw 10 Pill Buttons
     for r_idx, row in enumerate(BUTTONS):
         for c_idx, (icon, label) in enumerate(row):
             x0 = margin_x + c_idx * (pill_w + gap_x)
-            y0 = margin_y + r_idx * (pill_h + gap_y)
+            y0 = margin_top + r_idx * (pill_h + gap_y)
             x1 = x0 + pill_w
             y1 = y0 + pill_h
 
@@ -85,26 +85,35 @@ def render_tempvoice_interface_image() -> io.BytesIO:
                 radius=corner_radius,
                 fill=PILL_BG,
                 outline=PILL_BORDER,
-                width=int(1.5 * scale),
+                width=max(1, int(1.5 * scale)),
             )
 
-            # Measure text and icon
-            full_text = f"{icon}  {label}"
-            try:
-                bbox = draw.textbbox((0, 0), full_text, font=font_text)
-                text_w = bbox[2] - bbox[0]
-                text_h = bbox[3] - bbox[1]
-            except Exception:
-                text_w = len(full_text) * 8 * scale
-                text_h = 14 * scale
+            # Measure icon & text independently to avoid missing glyphs
+            bbox_i = draw.textbbox((0, 0), icon, font=font_emoji)
+            iw = bbox_i[2] - bbox_i[0]
+            ih = bbox_i[3] - bbox_i[1]
 
-            tx = x0 + (pill_w - text_w) / 2
-            ty = y0 + (pill_h - text_h) / 2 - (2 * scale)
+            bbox_t = draw.textbbox((0, 0), label, font=font_text)
+            tw = bbox_t[2] - bbox_t[0]
+            th = bbox_t[3] - bbox_t[1]
 
-            draw.text((tx, ty), full_text, font=font_text, fill=TEXT_COLOR)
+            spacing = int(7 * scale)
+            total_content_w = iw + spacing + tw
+            start_x = x0 + (pill_w - total_content_w) / 2
+
+            icon_y = y0 + (pill_h - ih) / 2 - int(2 * scale)
+            text_y = y0 + (pill_h - th) / 2 - int(1.5 * scale)
+
+            draw.text((start_x, icon_y), icon, font=font_emoji, fill=TEXT_COLOR)
+            draw.text((start_x + iw + spacing, text_y), label, font=font_text, fill=TEXT_COLOR)
+
+    # 2. Draw 'Press the buttons below to use the interface'
+    subtext = "Press the buttons below to use the interface"
+    sub_y = margin_top + rows * pill_h + (rows - 1) * gap_y + int(18 * scale)
+    draw.text((margin_x, sub_y), subtext, font=font_subtext, fill=SUBTEXT_COLOR)
 
     # Downscale with Lanczos for smooth antialiasing
-    final_img = img.resize((720, 130), Image.Resampling.LANCZOS)
+    final_img = img.resize((base_w, base_h), Image.Resampling.LANCZOS)
     out = io.BytesIO()
     final_img.save(out, format="PNG", optimize=True)
     out.seek(0)
