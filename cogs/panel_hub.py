@@ -506,6 +506,17 @@ async def handle_rule(interaction: discord.Interaction):
         inline=False,
     )
     embed.add_field(
+        name="Phòng Thoại Rèn Luyện (Voice & Pomodoro)",
+        value=(
+            "• **Tạo phòng tự động**: Vào kênh Creator Channel, bot sẽ tự tạo phòng riêng và bắt đầu tính giờ rèn luyện.\n"
+            "• **Tính giờ độc lập**: Mỗi thành viên trong phòng đều được tích lũy thời gian riêng theo mục tiêu Study hoặc Gym.\n"
+            "• **Điều khiển linh hoạt**: Sử dụng 3 nút bấm trong phòng voice (Xem thời gian, Tính giờ Study, Tính giờ Gym) để kiểm tra tiến độ hoặc chuyển đổi mục tiêu bất cứ lúc nào.\n"
+            "• **Lời nhắc nghỉ ngơi**: Cứ sau mỗi 1 tiếng học/tập liên tục, bot sẽ nhắc bạn tạm nghỉ 5 phút để giữ gìn sức khỏe.\n"
+            "• **Đồng bộ tự động**: Thời gian tự động lưu mỗi 30 giây. Khi đạt đủ chỉ tiêu, hệ thống sẽ tự động ghi nhận hoàn thành mục tiêu trong ngày."
+        ),
+        inline=False,
+    )
+    embed.add_field(
         name="Quy Tắc Chốt Ngày & Chuỗi Streak",
         value=(
             "• **Thời hạn chốt ngày**: Đúng 23:00 mỗi đêm. Hoàn thành đủ 5 mục tiêu để đạt mức xanh đậm nhất (Level 4).\n"

@@ -78,11 +78,7 @@ class ReminderScheduler(commands.Cog):
         return None
 
     async def morning_kickoff(self):
-        """06:00 AM: Announce daily targets to all active users in #set-mission."""
-        channel = await self._get_target_channel()
-        if not channel:
-            return
-
+        """06:00 AM: Direct individual reminder to each member (only they see their own tasks, no icons)."""
         async with connection() as db:
             active_users = await db.execute_fetchall(
                 "SELECT discord_id, username FROM users WHERE is_active=1"
@@ -90,7 +86,6 @@ class ReminderScheduler(commands.Cog):
             if not active_users:
                 return
 
-            lines = []
             for u in active_users:
                 uid = u["discord_id"]
                 if not await is_user_allowed(db, uid):
@@ -106,25 +101,40 @@ class ReminderScheduler(commands.Cog):
                 target_parts = []
                 for t in targets:
                     cat = t["category_name"]
-                    emoji = CATEGORY_EMOJIS.get(cat, "📌")
                     disp = format_display_val(cat, t["target_value"])
-                    target_parts.append(f"{emoji} {cat.capitalize()} ({disp})")
+                    target_parts.append(f"{cat.capitalize()} ({disp})")
 
-                if target_parts:
-                    lines.append(f"<@{uid}> — " + ", ".join(target_parts))
+                if not target_parts:
+                    continue
 
-        if lines:
-            embed = discord.Embed(
-                title="🌅 Chào Buổi Sáng — Mục Tiêu Ngày Mới (06:00)",
-                description="Chúc các bạn một ngày mới nhiều năng lượng! Dưới đây là mục tiêu hôm nay của bạn:\n\n" + "\n".join(lines),
-                color=discord.Colour.orange(),
-                timestamp=local_now(),
-            )
-            embed.set_footer(text="Hãy dùng các nút bên dưới kênh #set-mission để cập nhật tiến độ nhé!")
-            await channel.send(embed=embed)
+                msg_text = f"Lời nhắc <@{uid}> - {', '.join(target_parts)}"
+
+                # Send directly to the member so only they see their own message
+                user = self.bot.get_user(int(uid))
+                if not user:
+                    try:
+                        user = await self.bot.fetch_user(int(uid))
+                    except Exception:
+                        user = None
+
+                sent_dm = False
+                if user:
+                    try:
+                        await user.send(msg_text)
+                        sent_dm = True
+                    except Exception:
+                        sent_dm = False
+
+                if not sent_dm:
+                    ch = await self._get_target_channel()
+                    if ch:
+                        try:
+                            await ch.send(msg_text)
+                        except Exception:
+                            pass
 
     async def night_recap(self):
-        """23:00 PM: Announce daily completion recap & evaluate streak rules in #set-mission."""
+        """23:00 PM: Announce daily completion recap & evaluate streak rules in #deadline."""
         channel = await self._get_target_channel()
         if not channel:
             return
@@ -162,11 +172,10 @@ class ReminderScheduler(commands.Cog):
                 recap_parts = []
                 for t in targets:
                     cat = t["category_name"]
-                    emoji = CATEGORY_EMOJIS.get(cat, "📌")
                     is_done = cat in done_cats
                     disp = format_display_val(cat, t["target_value"])
-                    icon = "✅" if is_done else "❌"
-                    recap_parts.append(f"{icon} {emoji} {cat.capitalize()} ({disp})")
+                    status_lbl = "Xong" if is_done else "Chưa"
+                    recap_parts.append(f"{cat.capitalize()} ({disp}) [{status_lbl}]")
 
                 # Check if user is currently inside an active voice room started before 23:00 (late completion in progress)
                 is_currently_in_late_voice = False
@@ -180,27 +189,27 @@ class ReminderScheduler(commands.Cog):
                 all_done = await evaluate_daily_completion(db, uid, today_str)
 
                 if all_done:
-                    lines.append(f"<@{uid}> — 🔥 **Hoàn thành 100%!** (" + ", ".join(recap_parts) + ")")
+                    lines.append(f"<@{uid}> — **Hoàn thành 100%** (" + ", ".join(recap_parts) + ")")
                 elif is_currently_in_late_voice:
-                    lines.append(f"<@{uid}> — ⏳ **Đang học nước rút qua 23:00!** (" + ", ".join(recap_parts) + ")")
+                    lines.append(f"<@{uid}> — **Đang trong phòng qua 23:00** (" + ", ".join(recap_parts) + ")")
                 else:
                     # Failed today's challenge: streak resets to 0
                     await db.execute(
                         "UPDATE users SET current_streak=0 WHERE discord_id=?",
                         (uid,),
                     )
-                    lines.append(f"<@{uid}> — 💔 **Chưa hoàn thành đủ mục tiêu** (" + ", ".join(recap_parts) + ")")
+                    lines.append(f"<@{uid}> — **Chưa hoàn thành đủ mục tiêu** (" + ", ".join(recap_parts) + ")")
 
             await db.commit()
 
         if lines:
             embed = discord.Embed(
-                title="🌙 Tổng Kết Mục Tiêu Trong Ngày (23:00)",
-                description="Đã tới 23:00! Dưới đây là kết quả hoàn thành hôm nay của các thành viên:\n\n" + "\n".join(lines),
+                title="TỔNG KẾT MỤC TIÊU TRONG NGÀY (23:00)",
+                description="Dưới đây là kết quả hoàn thành hôm nay của các thành viên:\n\n" + "\n".join(lines),
                 color=discord.Colour.purple(),
                 timestamp=local_now(),
             )
-            embed.set_footer(text="Ai hoàn thành đủ tất cả mục tiêu đã chọn sẽ được cộng Streak! 🔥")
+            embed.set_footer(text="Kết quả được cập nhật trực tiếp vào bảng Streak.")
             await channel.send(embed=embed)
 
             if channel and channel.guild:
@@ -295,20 +304,10 @@ class ReminderScheduler(commands.Cog):
                 self.last_free_reminded[uid] = now
 
                 # Send reminder to the channel
-                remind_parts = [f"**{c.capitalize()}** (`{v}`)" for c, v in pending_voice_cats]
-                embed = discord.Embed(
-                    title="⏰ Lời Nhắc Khung Giờ Rảnh",
-                    description=(
-                        f"Chào <@{uid}>! Hiện tại bạn đang có thời gian rảnh rỗi.\n"
-                        f"Mục tiêu hôm nay còn: {', '.join(remind_parts)}.\n\n"
-                        f"👉 Hãy bấm vào kênh voice **`➕ Creator Channel`** để vào phòng và bắt đầu tích lũy giờ nhé!"
-                    ),
-                    color=discord.Colour.teal(),
-                    timestamp=now,
-                )
-                embed.set_footer(text="Bot tự động nhắc 1 tiếng/lần khi bạn đang rảnh và chưa vào phòng voice.")
+                remind_parts = [f"{c.capitalize()} ({v})" for c, v in pending_voice_cats]
+                remind_msg = f"<@{uid}> - chưa hoàn thành nhiệm vụ: {', '.join(remind_parts)}"
                 try:
-                    await channel.send(content=f"<@{uid}>", embed=embed)
+                    await channel.send(remind_msg)
                 except Exception:
                     pass
 
