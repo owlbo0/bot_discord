@@ -190,7 +190,7 @@ class Streak(commands.Cog):
 
         async with connection() as db:
             if not await is_user_allowed(db, ctx.author.id):
-                return await ctx.send("⛔ Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
+                return await ctx.send("Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
 
             await _ensure_user(db, ctx.author)
             await db.commit()
@@ -212,10 +212,10 @@ class Streak(commands.Cog):
                 )
             if not all_targets:
                 return await ctx.send(
-                    "⚠️ Bạn chưa cài đặt mục tiêu nào. Hãy nhấn nút **Mục tiêu** trên bảng điều khiển để cài đặt nhé!",
+                    "Bạn chưa cài đặt mục tiêu nào. Hãy nhấn nút Mục tiêu trên bảng điều khiển để cài đặt nhé!",
                     ephemeral=True,
                 )
-            return await ctx.send("✅ Bạn đã hoàn thành hết mục tiêu hôm nay!", ephemeral=True)
+            return await ctx.send("Bạn đã hoàn thành hết mục tiêu hôm nay!", ephemeral=True)
 
         await ctx.send("Chọn các mục tiêu đã hoàn thành:", view=DoneView(targets, ctx.author.id), ephemeral=True)
 
@@ -226,7 +226,7 @@ class Streak(commands.Cog):
 
         async with connection() as db:
             if not await is_user_allowed(db, ctx.author.id):
-                return await ctx.send("⛔ Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
+                return await ctx.send("Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
 
             await _ensure_user(db, target)
             await db.commit()
@@ -245,7 +245,7 @@ class Streak(commands.Cog):
         uid = str(ctx.author.id)
         async with connection() as db:
             if not await is_user_allowed(db, ctx.author.id):
-                return await ctx.reply("⛔ Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
+                return await ctx.reply("Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
 
             await _ensure_user(db, ctx.author)
             row = await db.execute_fetchall(
@@ -253,7 +253,7 @@ class Streak(commands.Cog):
                 (uid,),
             )
             if not row or row[0]["streak_freeze_available"] < 1:
-                return await ctx.reply("❄️ Bạn chưa có lượt freeze.", ephemeral=True)
+                return await ctx.reply("Bạn chưa có lượt freeze.", ephemeral=True)
 
             already_protected = await db.execute_fetchall(
                 "SELECT 1 FROM daily_completion WHERE discord_id=? AND calendar_date=?",
@@ -278,7 +278,7 @@ class Streak(commands.Cog):
         if ctx.guild:
             asyncio.create_task(update_member_streak_board(self.bot, ctx.guild, ctx.author.id))
 
-        await ctx.reply("❄️ Đã dùng một lượt freeze thành công!", ephemeral=True)
+        await ctx.reply("Đã thực hiện đóng băng streak thành công.", ephemeral=True)
 
     @commands.hybrid_command(name="streak_board_sync", description="Host/Admin: Đồng bộ và làm mới bảng vàng GitHub Heatmap trong #streak")
     async def streak_board_sync(self, ctx):
@@ -286,7 +286,7 @@ class Streak(commands.Cog):
         is_host = ctx.author.id == settings.host_id
         is_admin = ctx.author.guild_permissions.administrator or ctx.author.guild_permissions.manage_guild
         if not (is_host or is_admin):
-            return await ctx.send("⛔ Lệnh này chỉ dành cho Host hoặc Quản trị viên.", ephemeral=True)
+            return await ctx.send("Lệnh này chỉ dành cho Host hoặc Quản trị viên.", ephemeral=True)
 
         async with connection() as db:
             rows = await db.execute_fetchall("SELECT discord_id FROM allowed_users")
@@ -295,16 +295,13 @@ class Streak(commands.Cog):
         for r in rows:
             user_ids.add(str(r["discord_id"]))
 
-        count = 0
         for uid in user_ids:
             try:
-                ok = await update_member_streak_board(self.bot, ctx.guild, uid)
-                if ok:
-                    count += 1
+                await update_member_streak_board(self.bot, ctx.guild, uid)
             except Exception as e:
                 print(f"[StreakSync] Error updating {uid}: {e}")
 
-        await ctx.send(f"✅ Đã đồng bộ thành công {count} thẻ GitHub Contribution Graph trong kênh `#streak`!", ephemeral=True)
+        await ctx.send("Đã thực hiện đồng bộ bảng streak thành công.", ephemeral=True)
 
     @commands.hybrid_command(name="leaderboard", description="Xem bảng xếp hạng streak")
     async def leaderboard(self, ctx):

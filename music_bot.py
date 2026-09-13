@@ -25,7 +25,7 @@ bot = MusicBot(command_prefix=["!", "m!", "!m"], intents=intents)
 
 @bot.event
 async def on_ready():
-    print(f"🎵 Music Bot logged in as {bot.user} (ID: {bot.user.id})")
+    print(f"Music Bot logged in as {bot.user} (ID: {bot.user.id})")
     await bot.change_presence(
         activity=discord.Activity(
             type=discord.ActivityType.listening,
@@ -56,4 +56,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(bot.start(token))
     except KeyboardInterrupt:
-        print("🎵 Music Bot đã được dừng an toàn.")
+        print("Music Bot đã được dừng an toàn.")

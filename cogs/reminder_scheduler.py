@@ -419,10 +419,10 @@ class ReminderScheduler(commands.Cog):
     @commands.hybrid_command(name="daily_reset_now", description="Host: Kích hoạt dọn dẹp và reset tin nhắn các kênh (huong-dan, streak, calender)")
     async def daily_reset_now(self, ctx):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.send("❌ Chỉ Host hoặc Maintainer mới có quyền reset.", ephemeral=True)
+            return await ctx.send("Chỉ Host hoặc Maintainer mới có quyền thực hiện thao tác này.", ephemeral=True)
         await ctx.defer(ephemeral=True)
         await self.daily_midnight_reset()
-        await ctx.send("✅ Đã dọn dẹp và reset tin nhắn mới cho các kênh `#🧭・huong-dan`, `#🔥・streak`, `#📅・calender` thành công!", ephemeral=True)
+        await ctx.send("Đã thực hiện dọn dẹp và làm mới các kênh thành công.", ephemeral=True)
 
 
 async def setup(bot):

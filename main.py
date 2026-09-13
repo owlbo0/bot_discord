@@ -84,9 +84,9 @@ async def run_bots():
     if settings.music_token:
         from music_bot import bot as music_bot
         tasks.append(music_bot.start(settings.music_token))
-        print("🤖 [Dual Bot Mode] Đang khởi động đồng thời cả 2 Bot (Xyallia & Kiki)...")
+        print("khởi động 2 Bot (Xyallia & Kiki)")
     else:
-        print("🤖 [Single Bot Mode] Đang khởi động Bot...")
+        print("Đang khởi động Bot")
 
     await asyncio.gather(*tasks)
 

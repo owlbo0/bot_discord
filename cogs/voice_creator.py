@@ -468,7 +468,7 @@ class VoiceCreator(commands.Cog):
 
         sess["members"][member.id]["activity"] = activity
         await ctx.reply(
-            f"Đã chuyển chế độ tính giờ của {member.mention} sang: {activity.capitalize()}.",
+            f"Đã thực hiện chọn tính giờ {activity.capitalize()} thành công.",
             ephemeral=True,
         )
 

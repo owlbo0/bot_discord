@@ -517,6 +517,17 @@ async def handle_rule(interaction: discord.Interaction):
         inline=False,
     )
     embed.add_field(
+        name="Hệ Thống Các Kênh Rèn Luyện",
+        value=(
+            "• **#huong-dan**: Bảng điều khiển TempVoice Interface, hướng dẫn và quy tắc.\n"
+            "• **#streak**: Bảng vàng thẻ đóng góp GitHub Heatmap của các thành viên.\n"
+            "• **#calender**: Lịch tháng tổng hợp và lịch bận của các thành viên.\n"
+            "• **#deadline**: Nơi thông báo tổng kết ngày 23:00 và nhắc nhở nhiệm vụ.\n"
+            "• **#music**: Kênh dành riêng cho Bot Kiki phát nhạc thư giãn và tập trung."
+        ),
+        inline=False,
+    )
+    embed.add_field(
         name="Quy Tắc Chốt Ngày & Chuỗi Streak",
         value=(
             "• **Thời hạn chốt ngày**: Đúng 23:00 mỗi đêm. Hoàn thành đủ 5 mục tiêu để đạt mức xanh đậm nhất (Level 4).\n"
@@ -901,13 +912,7 @@ class PanelHub(commands.Cog):
         # 2. Auto-sync GitHub Contribution Heatmap cards for ALL members into #streak
         synced_cards = await sync_all_streak_cards(self.bot, guild)
 
-        await ctx.send(
-            f"✅ **Đã thiết lập hệ thống 5 kênh thành công!**\n"
-            f"• Bảng điều khiển TempVoice Interface: {target_channel.mention} *(đã dọn sạch trùng lặp)*\n"
-            f"• Bảng Vàng `#🔥・streak`: Đã tự động tạo/làm mới **{synced_cards} thẻ GitHub Contribution Graph** cho các thành viên!\n"
-            f"• Các kênh chuyên biệt: `#🧭・huong-dan`, `#🔥・streak`, `#📅・calender`, `#🚨・deadline`, `#🎵・music`.",
-            ephemeral=True,
-        )
+        await ctx.send("Đã thực hiện thiết lập hệ thống kênh thành công.", ephemeral=True)
 
     @commands.hybrid_command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
     async def panel(self, ctx):
@@ -922,46 +927,20 @@ class PanelHub(commands.Cog):
 
     @commands.hybrid_command(name="rule", description="Xem toàn bộ quy tắc & hướng dẫn chức năng các nút")
     async def rule(self, ctx):
-        embed = discord.Embed(
-            title="📜 QUY TẮC & HƯỚNG DẪN THỬ THÁCH",
-            description="Chi tiết chức năng của các nút bấm và quy tắc rèn luyện thói quen:",
-            color=discord.Colour.gold(),
-            timestamp=local_now(),
-        )
-        embed.add_field(
-            name="🚀 Hàng 1 — Hành Động Chính",
-            value=(
-                "• **Start**: Kích hoạt theo dõi thử thách cá nhân.\n"
-                "• **Study / Gym**: Nhập thời gian dự kiến (VD: `4h`, `30m`) rồi vào kênh voice **`➕ Creator Channel`**. Bot tự động tạo phòng riêng và tích lũy thời gian."
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="📋 Hàng 2 — Log Sinh Hoạt & Tiến Độ",
-            value=(
-                "• **Meal / Drink / Sleep**: Bấm để nhập mục tiêu và bấm `Đánh dấu Done` sau khi hoàn thành.\n"
-                "• **Streak**: Mở thẻ tiến độ cá nhân & lịch tháng dạng khối Duolingo."
-            ),
-            inline=False,
-        )
-        embed.add_field(
-            name="⚙️ Hàng 3 — Quản Trị (Chỉ Host / Maintainer)",
-            value=(
-                "• **Reset**: Đặt lại mục tiêu cá nhân (không mất chuỗi).\n"
-                "• **Add**: Cài đặt URL ảnh linh vật (Mascot) cá nhân.\n"
-                "• **Rule**: Xem lại thông điệp hướng dẫn này.\n"
-                "• **Delete**: Bỏ cuộc và xóa trắng dữ liệu cá nhân.\n"
-                "• **End**: Host chốt và công bố bảng vàng thử thách toàn server."
-            ),
-            inline=False,
-        )
-        embed.set_footer(text="Mọi thao tác cá nhân đều là phản hồi riêng tư chỉ bạn nhìn thấy.")
-        await ctx.reply(embed=embed, ephemeral=True)
+        if ctx.interaction:
+            await handle_rule(ctx.interaction)
+        else:
+            embed = discord.Embed(
+                title="QUY TẮC & HƯỚNG DẪN BẢNG ĐIỀU KHIỂN",
+                description="Tất cả hướng dẫn và quy tắc đều được cập nhật tại nút Rules trong phòng huong-dan.",
+                color=discord.Colour(0xED4245),
+            )
+            await ctx.reply(embed=embed, ephemeral=True)
 
     @commands.hybrid_command(name="member_add", description="Host thêm người vào nhóm thử nghiệm (Whitelist)")
     async def member_add(self, ctx, member: discord.Member):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("❌ Chỉ Host mới có quyền quản lý thành viên.", ephemeral=True)
+            return await ctx.reply("Chỉ Host mới có quyền thực hiện thao tác này.", ephemeral=True)
         async with connection() as db:
             await db.execute(
                 "INSERT OR IGNORE INTO allowed_users(discord_id, added_by) VALUES(?,?)",
@@ -973,12 +952,12 @@ class PanelHub(commands.Cog):
         if ctx.guild:
             await update_member_streak_board(self.bot, ctx.guild, member.id)
 
-        await ctx.reply(f"✅ Đã thêm {member.mention} vào nhóm thử thách và tạo thẻ GitHub Heatmap trong `#🔥・streak`!", ephemeral=True)
+        await ctx.reply(f"Đã thực hiện thêm {member.display_name} vào danh sách thành công.", ephemeral=True)
 
     @commands.hybrid_command(name="member_remove", description="Host xóa người khỏi nhóm thử nghiệm")
     async def member_remove(self, ctx, member: discord.Member):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("❌ Chỉ Host mới có quyền quản lý thành viên.", ephemeral=True)
+            return await ctx.reply("Chỉ Host mới có quyền thực hiện thao tác này.", ephemeral=True)
         async with connection() as db:
             await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(member.id),))
             await db.commit()
@@ -987,24 +966,24 @@ class PanelHub(commands.Cog):
         if ctx.guild:
             await remove_member_streak_card(self.bot, ctx.guild, member.id)
 
-        await ctx.reply(f"✅ Đã xóa {member.mention} khỏi nhóm thử thách và gỡ thẻ trong `#🔥・streak`.", ephemeral=True)
+        await ctx.reply(f"Đã thực hiện xóa {member.display_name} khỏi danh sách thành công.", ephemeral=True)
 
     @commands.hybrid_command(name="member_list", description="Xem danh sách thành viên trong nhóm thử nghiệm")
     async def member_list(self, ctx):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("❌ Chỉ Host mới có quyền xem danh sách này.", ephemeral=True)
+            return await ctx.reply("Chỉ Host mới có quyền xem danh sách này.", ephemeral=True)
         async with connection() as db:
             rows = await db.execute_fetchall("SELECT discord_id, added_at FROM allowed_users")
         if not rows:
             return await ctx.reply("Chưa có thành viên nào trong danh sách thử nghiệm (ngoài Host).", ephemeral=True)
 
-        lines = [f"• <@{r['discord_id']}> (Thêm lúc: {r['added_at'][:10]})" for r in rows]
-        await ctx.reply("**👥 Thành viên nhóm thử nghiệm:**\n" + "\n".join(lines), ephemeral=True)
+        lines = [f"- <@{r['discord_id']}> ({r['added_at'][:10]})" for r in rows]
+        await ctx.reply("Danh sách thành viên thử nghiệm:\n" + "\n".join(lines), ephemeral=True)
 
     @commands.hybrid_command(name="challenge_start", description="Host bắt đầu một challenge mới")
     async def challenge_start(self, ctx):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("❌ Chỉ Host mới có quyền bắt đầu challenge mới.", ephemeral=True)
+            return await ctx.reply("Chỉ Host mới có quyền bắt đầu challenge mới.", ephemeral=True)
         async with connection() as db:
             await db.execute(
                 "INSERT INTO challenge(id, started_at, ended_at) VALUES(1,?,NULL) "
@@ -1013,7 +992,7 @@ class PanelHub(commands.Cog):
             )
             await db.execute("UPDATE users SET current_streak=0, is_active=0")
             await db.commit()
-        await ctx.reply("🚀 Đã bắt đầu Challenge mới! Các thành viên hãy bấm **Start** trên bảng điều khiển.", ephemeral=True)
+        await ctx.reply("Đã thực hiện bắt đầu thử thách mới thành công.", ephemeral=True)
 
     @commands.hybrid_command(name="reset_data", description="Host/Maintainer xóa dữ liệu tích luỹ hôm nay hoặc toàn bộ để kiểm thử sạch sẽ")
     async def reset_data(
@@ -1023,7 +1002,7 @@ class PanelHub(commands.Cog):
         target_user: discord.Member | None = None,
     ):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("❌ Chỉ Host hoặc Maintainer mới có quyền dùng lệnh này.", ephemeral=True)
+            return await ctx.reply("Chỉ Host hoặc Maintainer mới có quyền dùng lệnh này.", ephemeral=True)
 
         today_str = local_now().date().isoformat()
         target_uid = str(target_user.id) if target_user else None
@@ -1034,12 +1013,10 @@ class PanelHub(commands.Cog):
                     await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=? AND calendar_date=?", (target_uid, today_str))
                     await db.execute("DELETE FROM daily_target_completion WHERE discord_id=? AND calendar_date=?", (target_uid, today_str))
                     await db.execute("DELETE FROM user_targets WHERE discord_id=?", (target_uid,))
-                    msg = f"🧹 Đã xóa sạch dữ liệu và giờ tích luỹ **hôm nay** của {target_user.mention}."
                 else:
                     await db.execute("DELETE FROM voice_time_tracking WHERE calendar_date=?", (today_str,))
                     await db.execute("DELETE FROM daily_target_completion WHERE calendar_date=?", (today_str,))
                     await db.execute("DELETE FROM user_targets")
-                    msg = "🧹 Đã xóa sạch dữ liệu và giờ tích luỹ **hôm nay** của **toàn bộ server**."
             else:  # all
                 if target_uid:
                     await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=?", (target_uid,))
@@ -1047,18 +1024,16 @@ class PanelHub(commands.Cog):
                     await db.execute("DELETE FROM daily_completion WHERE discord_id=?", (target_uid,))
                     await db.execute("DELETE FROM user_targets WHERE discord_id=?", (target_uid,))
                     await db.execute("UPDATE users SET current_streak=0, max_streak=0, is_active=0 WHERE discord_id=?", (target_uid,))
-                    msg = f"💥 Đã xóa sạch **toàn bộ lịch sử rèn luyện & streak** của {target_user.mention}."
                 else:
                     await db.execute("DELETE FROM voice_time_tracking")
                     await db.execute("DELETE FROM daily_target_completion")
                     await db.execute("DELETE FROM daily_completion")
                     await db.execute("DELETE FROM user_targets")
                     await db.execute("UPDATE users SET current_streak=0, max_streak=0, is_active=0")
-                    msg = "💥 Đã xóa sạch **toàn bộ lịch sử rèn luyện & streak** của **toàn bộ server**."
 
             await db.commit()
 
-        await ctx.reply(f"✅ {msg}\nBây giờ bạn có thể thiết lập lại mục tiêu và test hoàn toàn sạch sẽ!", ephemeral=True)
+        await ctx.reply("Đã thực hiện đặt lại dữ liệu thành công.", ephemeral=True)
 
 
 async def setup(bot):

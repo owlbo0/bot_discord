@@ -107,7 +107,7 @@ class VoiceTTS(commands.Cog):
                 auto_disconnect=True,
             )
             if success:
-                await ctx.send("Đã phát giọng nói.", ephemeral=True)
+                await ctx.send("Đã thực hiện phát giọng nói thành công.", ephemeral=True)
             else:
                 await ctx.send("Không thể phát giọng nói vào phòng thoại.", ephemeral=True)
         except Exception as e:

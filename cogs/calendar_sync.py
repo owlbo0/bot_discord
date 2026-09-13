@@ -125,7 +125,7 @@ class CalendarSync(commands.Cog):
     async def calendar_sync(self, ctx, url: str | None = None):
         """Manual trigger to sync calendar and optionally save new ics URL."""
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("❌ Chỉ Host hoặc Maintainer mới có quyền đồng bộ lịch.", ephemeral=True)
+            return await ctx.reply("Chỉ Host hoặc Maintainer mới có quyền thực hiện thao tác này.", ephemeral=True)
 
         await ctx.defer(ephemeral=True)
 
@@ -139,15 +139,7 @@ class CalendarSync(commands.Cog):
 
         try:
             count, details = await self.sync_events(target_url)
-            msg = f"📅 **Đồng bộ Lịch Google Nhóm thành công!**\nĐã cập nhật **{count} sự kiện bận** trong 30 ngày tới."
-            if details:
-                msg += "\n\n" + "\n".join(details[:10])
-                if len(details) > 10:
-                    msg += f"\n*... và {len(details) - 10} sự kiện khác.*"
-            else:
-                msg += "\n*(Chưa có sự kiện nào gắn tag [tên] trong 30 ngày tới trên lịch)*"
-
-            await ctx.send(msg, ephemeral=True)
+            await ctx.send("Đã thực hiện đồng bộ lịch thành công.", ephemeral=True)
 
             # Also post update to #calender channel
             if ctx.guild:
@@ -157,15 +149,15 @@ class CalendarSync(commands.Cog):
                     buf = render_month_calendar(today.year, today.month, today=today)
                     file = discord.File(buf, filename="calendar_month.png")
                     c_embed = discord.Embed(
-                        title=f"📅 CẬP NHẬT LỊCH THÁNG {today.month}/{today.year}",
-                        description=f"Host vừa đồng bộ **{count} sự kiện bận** từ Google Calendar vào hệ thống.",
+                        title=f"LỊCH THÁNG {today.month}/{today.year}",
+                        description=f"Đã cập nhật lịch bận từ Google Calendar vào hệ thống.",
                         color=discord.Colour.blurple(),
                         timestamp=local_now(),
                     )
                     c_embed.set_image(url="attachment://calendar_month.png")
                     await cal_ch.send(embed=c_embed, file=file)
         except Exception as e:
-            await ctx.send(f"❌ Lỗi khi đồng bộ lịch: `{e}`", ephemeral=True)
+            await ctx.send(f"Lỗi khi đồng bộ lịch: `{e}`", ephemeral=True)
 
     @commands.hybrid_command(name="calendar_status", description="Xem trạng thái đồng bộ và lịch bận sắp tới từ Google Calendar")
     async def calendar_status(self, ctx):
