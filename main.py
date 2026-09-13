@@ -19,6 +19,7 @@ class GrowthBot(commands.Bot):
             "cogs.reminder_scheduler",
             "cogs.streak",
             "cogs.calendar_sync",
+            "cogs.voice_tts",
         ]
         # Only load music cog on Bot 1 if there is no separate Bot 2 token
         if not settings.music_token:

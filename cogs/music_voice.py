@@ -69,7 +69,38 @@ class VoicePlayerManager:
         self.idle_tasks: dict[int, asyncio.Task] = {}
         self.is_playing_tts: dict[int, bool] = {}
         self.is_paused_for_tts: dict[int, bool] = {}
+        self.is_ducked: dict[int, float] = {}
         self.text_channels: dict[int, discord.abc.Messageable] = {}
+
+    def duck_volume(self, guild_id: int, duck_ratio: float = 0.15) -> bool:
+        """Lower music volume to duck_ratio (e.g. 15%) while TTS is speaking without pausing."""
+        guild = self.bot.get_guild(guild_id)
+        if not guild:
+            return False
+        vc: discord.VoiceClient | None = guild.voice_client
+        if vc and vc.is_connected() and vc.is_playing():
+            if vc.source and isinstance(vc.source, discord.PCMVolumeTransformer):
+                if guild_id not in self.is_ducked:
+                    current_vol = self.volumes.get(guild_id, 0.5)
+                    self.is_ducked[guild_id] = current_vol
+                base_vol = self.is_ducked[guild_id]
+                vc.source.volume = base_vol * duck_ratio
+                print(f"[Music] Ducked volume for guild {guild_id}: {base_vol} -> {vc.source.volume}")
+                return True
+        return False
+
+    def restore_volume(self, guild_id: int):
+        """Restore music volume back to normal after TTS finishes."""
+        guild = self.bot.get_guild(guild_id)
+        if not guild:
+            self.is_ducked.pop(guild_id, None)
+            return
+        vc: discord.VoiceClient | None = guild.voice_client
+        if guild_id in self.is_ducked:
+            base_vol = self.is_ducked.pop(guild_id)
+            if vc and vc.is_connected() and vc.source and isinstance(vc.source, discord.PCMVolumeTransformer):
+                vc.source.volume = base_vol
+                print(f"[Music] Restored volume for guild {guild_id} back to {base_vol}")
 
     def get_queue(self, guild_id: int) -> list[SongItem]:
         if guild_id not in self.queues:
@@ -119,9 +150,11 @@ class VoicePlayerManager:
 
         mode = self.loop_mode.get(guild.id, "off")
         curr = self.current_song.get(guild.id)
+        is_loop_repeat = False
 
         if mode == "track" and curr:
-            # Repeat current song
+            # Repeat current song without spamming announcement
+            is_loop_repeat = True
             next_song = SongItem(
                 query=curr.query,
                 requester=curr.requester,
@@ -187,18 +220,20 @@ class VoicePlayerManager:
             else:
                 embed = jockie_embed(f"Started playing {title}")
 
-            if ctx:
-                await ctx.send(embed=embed)
-            else:
-                ch = self.text_channels.get(guild.id)
-                if not ch:
-                    from utils.channel_resolver import resolve_channel
-                    ch = await resolve_channel(guild, "music", bot=self.bot)
-                if ch:
-                    try:
-                        await ch.send(embed=embed)
-                    except Exception:
-                        pass
+            # If repeating current track via loop mode, do NOT spam "Started playing" announcement
+            if not is_loop_repeat:
+                if ctx:
+                    await ctx.send(embed=embed)
+                else:
+                    ch = self.text_channels.get(guild.id)
+                    if not ch:
+                        from utils.channel_resolver import resolve_channel
+                        ch = await resolve_channel(guild, "music", bot=self.bot)
+                    if ch:
+                        try:
+                            await ch.send(embed=embed)
+                        except Exception:
+                            pass
         except Exception as e:
             print(f"[Music] Error loading track: {e}")
             if ctx:
@@ -214,7 +249,7 @@ class VoicePlayerManager:
     ):
         """
         Synthesize TTS and speak in the target voice channel.
-        If music is currently playing, smoothly pause it, speak, and resume music.
+        If music is currently playing, duck volume (do not pause), speak, and restore volume.
         """
         guild = voice_channel.guild
         vc: discord.VoiceClient | None = guild.voice_client
@@ -234,8 +269,7 @@ class VoicePlayerManager:
 
         was_playing_music = vc.is_playing()
         if was_playing_music:
-            vc.pause()
-            self.is_paused_for_tts[guild.id] = True
+            self.duck_volume(guild.id, 0.15)
 
         self.is_playing_tts[guild.id] = True
 
@@ -263,9 +297,7 @@ class VoicePlayerManager:
             self.is_playing_tts[guild.id] = False
 
             if was_playing_music and vc and vc.is_connected() and not auto_disconnect:
-                if vc.is_paused() and self.is_paused_for_tts.get(guild.id, False):
-                    vc.resume()
-                self.is_paused_for_tts[guild.id] = False
+                self.restore_volume(guild.id)
 
             if auto_disconnect and vc and vc.is_connected():
                 await asyncio.sleep(2)
@@ -527,7 +559,7 @@ class MusicVoice(commands.Cog):
 
         self.manager.loop_mode[ctx.guild.id] = mode
         if mode == "track":
-            msg = "Loop mode set to track"
+            msg = "I will now repeat the current track"
         elif mode == "queue":
             msg = "Loop mode set to queue"
         else:
@@ -551,22 +583,6 @@ class MusicVoice(commands.Cog):
             vc.source.volume = volume / 100.0
 
         await ctx.send(embed=jockie_embed(f"Set the volume to {volume}%"))
-
-    @commands.hybrid_command(name="speak", description="Play a text-to-speech message in the voice channel")
-    async def speak(self, ctx, *, text: str):
-        """Speak any text into the voice channel using natural Vietnamese TTS."""
-        if not ctx.author.voice or not ctx.author.voice.channel:
-            return await ctx.send(
-                embed=jockie_error("You must be connected to a voice channel to use this command"),
-                ephemeral=True,
-            )
-
-        await ctx.defer(ephemeral=True)
-        try:
-            await self.manager.announce_tts(ctx.author.voice.channel, message=text)
-            await ctx.send(embed=jockie_embed("Voice message played successfully"), ephemeral=True)
-        except Exception as e:
-            await ctx.send(embed=jockie_error(f"TTS playback failed: `{e}`"), ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

@@ -12,7 +12,7 @@ from discord.ext import commands, tasks
 from config import local_now, settings
 from db.database import connection
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
-from cogs import music_voice
+from cogs import music_voice, voice_tts
 
 # active_sessions: {
 #     channel_id: {
@@ -238,9 +238,11 @@ class VoiceCreator(commands.Cog):
                     except Exception:
                         pass
 
-                    # Voice TTS Announcement for 1h break
-                    if music_voice.voice_player_mgr:
-                        tts_msg = f"{member.display_name} đã học được {time_label} hãy nghỉ 5 phút nào!"
+                    # Voice TTS Announcement for 1h break (Bot Xyallia speaks, Kiki ducks music)
+                    tts_msg = f"{member.display_name} đã học được {time_label} hãy nghỉ 5 phút nào!"
+                    if voice_tts.xyallia_voice_tts:
+                        asyncio.create_task(voice_tts.xyallia_voice_tts.speak_message(channel, tts_msg, auto_disconnect=True))
+                    elif music_voice.voice_player_mgr:
                         asyncio.create_task(music_voice.voice_player_mgr.announce_tts(channel, tts_msg))
 
                 # Target date calculation for Late Completion
@@ -342,9 +344,11 @@ class VoiceCreator(commands.Cog):
                                 except Exception:
                                     pass
 
-                                # Voice TTS Announcement for 100% goal completion
-                                if music_voice.voice_player_mgr:
-                                    tts_done_msg = f"Chúc mừng {member.display_name} đã hoàn thành mục tiêu {cat} của ngày hôm nay!"
+                                # Voice TTS Announcement for 100% goal completion (Bot Xyallia speaks, Kiki ducks music)
+                                tts_done_msg = f"Chúc mừng {member.display_name} đã hoàn thành mục tiêu {cat} của ngày hôm nay!"
+                                if voice_tts.xyallia_voice_tts:
+                                    asyncio.create_task(voice_tts.xyallia_voice_tts.speak_message(channel, tts_done_msg, auto_disconnect=True))
+                                elif music_voice.voice_player_mgr:
                                     asyncio.create_task(music_voice.voice_player_mgr.announce_tts(channel, tts_done_msg))
 
                     await db.commit()

@@ -15,7 +15,7 @@ from utils.streak_helper import is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
 from utils.streak_board import update_member_streak_board
 from cogs.voice_creator import active_sessions
-from cogs import music_voice
+from cogs import music_voice, voice_tts
 
 CATEGORY_EMOJIS = {
     "meal": "🍲",
@@ -312,7 +312,7 @@ class ReminderScheduler(commands.Cog):
                     pass
 
             # Voice Room TTS Reminder: Check members who ARE currently sitting in voice rooms after 21:00 with unfinished tasks
-            if now.hour >= 21 and music_voice.voice_player_mgr:
+            if now.hour >= 21 and (voice_tts.xyallia_voice_tts or music_voice.voice_player_mgr):
                 for vc in guild.voice_channels:
                     for m in vc.members:
                         if m.bot:
@@ -349,15 +349,25 @@ class ReminderScheduler(commands.Cog):
                                 f"A lô {m.display_name} ơi! Đã quá chín giờ tối rồi mà bạn vẫn chưa hoàn thành xong mục tiêu {unfin_str} hôm nay đấy nhé. "
                                 f"Hãy tranh thủ hoàn thành trước mười một giờ đêm để bảo vệ chuỗi ngày liên tục nha!"
                             )
-                            # Bot joins room, speaks reminder, and auto disconnects
-                            asyncio.create_task(
-                                music_voice.voice_player_mgr.announce_tts(
-                                    vc,
-                                    voice_msg,
-                                    voice="vi-VN-NamMinhNeural",
-                                    auto_disconnect=True,
+                            # Bot Xyallia joins room, speaks reminder (Kiki ducks music), and auto disconnects
+                            if voice_tts.xyallia_voice_tts:
+                                asyncio.create_task(
+                                    voice_tts.xyallia_voice_tts.speak_message(
+                                        vc,
+                                        voice_msg,
+                                        voice="vi-VN-NamMinhNeural",
+                                        auto_disconnect=True,
+                                    )
                                 )
-                            )
+                            elif music_voice.voice_player_mgr:
+                                asyncio.create_task(
+                                    music_voice.voice_player_mgr.announce_tts(
+                                        vc,
+                                        voice_msg,
+                                        voice="vi-VN-NamMinhNeural",
+                                        auto_disconnect=True,
+                                    )
+                                )
                             # Only visit one voice channel at a time per check cycle
                             break
 
