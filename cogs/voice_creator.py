@@ -161,6 +161,19 @@ class VoiceCreator(commands.Cog):
         now = local_now()
         current_today_str = now.date().isoformat()
 
+        # Periodic sweep for orphaned empty mission rooms across all guilds
+        for guild in self.bot.guilds:
+            for ch in guild.voice_channels:
+                ch_name_lower = ch.name.lower()
+                if ch_name_lower.startswith("mission -") or ch_name_lower.startswith("✨ mission -"):
+                    humans = [m for m in ch.members if not m.bot]
+                    if len(humans) == 0:
+                        try:
+                            await ch.delete(reason="Dọn dẹp phòng Mission trống.")
+                        except Exception:
+                            pass
+                        active_sessions.pop(ch.id, None)
+
         for ch_id, sess in list(active_sessions.items()):
             cat = sess["cat_name"]
             guild = self.bot.get_guild(sess["guild_id"])
@@ -441,15 +454,23 @@ class VoiceCreator(commands.Cog):
                 except Exception as e:
                     print(f"Lỗi gửi tin nhắn voice: {e}")
 
-        # Clean up empty temp rooms
-        if before.channel and before.channel.id in active_sessions:
-            sess = active_sessions[before.channel.id]
-            if len(before.channel.members) == 0 and sess.get("is_temp", False):
-                try:
-                    await before.channel.delete(reason="Phòng trống, tự động dọn dẹp.")
-                except Exception:
-                    pass
-                active_sessions.pop(before.channel.id, None)
+        # Clean up empty temp rooms when all human members leave
+        if before.channel:
+            ch = before.channel
+            ch_name_lower = ch.name.lower()
+            is_mission = (
+                ch.id in active_sessions
+                or ch_name_lower.startswith("mission -")
+                or ch_name_lower.startswith("✨ mission -")
+            )
+            if is_mission:
+                humans = [m for m in ch.members if not m.bot]
+                if len(humans) == 0:
+                    try:
+                        await ch.delete(reason="Phòng Mission không còn thành viên, tự động dọn dẹp.")
+                    except Exception as e:
+                        print(f"Lỗi xóa phòng voice: {e}")
+                    active_sessions.pop(ch.id, None)
 
     @commands.hybrid_command(name="select", description="Chọn mục tiêu tính giờ trong phòng voice (Gym hoặc Study)")
     async def select_activity(self, ctx, activity: Literal["gym", "study"]):

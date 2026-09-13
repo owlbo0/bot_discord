@@ -584,6 +584,28 @@ class MusicVoice(commands.Cog):
 
         await ctx.send(embed=jockie_embed(f"Set the volume to {volume}%"))
 
+    @commands.Cog.listener()
+    async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
+        """Automatically disconnect and clean queue when all human listeners leave the voice channel."""
+        if before.channel is None:
+            return
+
+        guild = before.channel.guild
+        vc: discord.VoiceClient | None = guild.voice_client
+
+        if vc and vc.is_connected() and vc.channel == before.channel:
+            humans = [m for m in vc.channel.members if not m.bot]
+            if len(humans) == 0:
+                self.manager.queues.pop(guild.id, None)
+                self.manager.current_song.pop(guild.id, None)
+                self.manager.loop_mode.pop(guild.id, None)
+                self.manager.cancel_idle_timer(guild.id)
+                try:
+                    vc.stop()
+                    await vc.disconnect(force=True)
+                except Exception as e:
+                    print(f"[Music] Error disconnecting from empty channel: {e}")
+
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(MusicVoice(bot))
