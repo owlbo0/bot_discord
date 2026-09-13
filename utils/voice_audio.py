@@ -38,15 +38,26 @@ YTDL_BASE_OPTIONS: dict = {
     "source_address": "0.0.0.0",
     "extractor_args": {
         "youtube": {
-            "player_client": ["android", "ios", "tv_embedded"],
+            "player_client": ["mweb", "ios", "android"],
         }
     },
 }
 
 if COOKIE_FILE.exists():
     YTDL_BASE_OPTIONS["cookiefile"] = str(COOKIE_FILE)
+    # When cookies are present, web client works best
+    YTDL_BASE_OPTIONS["extractor_args"] = {
+        "youtube": {
+            "player_client": ["web", "mweb"],
+        }
+    }
 elif os.getenv("YOUTUBE_COOKIES_BROWSER"):
     YTDL_BASE_OPTIONS["cookiesfrombrowser"] = (os.getenv("YOUTUBE_COOKIES_BROWSER"),)
+    YTDL_BASE_OPTIONS["extractor_args"] = {
+        "youtube": {
+            "player_client": ["web", "mweb"],
+        }
+    }
 
 FFMPEG_OPTIONS = {
     "before_options": "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5",

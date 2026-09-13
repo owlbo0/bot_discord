@@ -1,6 +1,9 @@
 # Environment & Secrets (CRITICAL)
 .env
 *.env
+cookies.txt
+*cookie*.txt
+*.cookies
 
 # SQLite Databases & Local Data
 *.sqlite
