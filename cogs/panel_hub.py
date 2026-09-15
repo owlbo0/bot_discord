@@ -146,10 +146,17 @@ class StudyGymModal(discord.ui.Modal):
             "target_seconds": sec,
         }
 
-        emoji = "📚" if self.cat_key == "study" else "💪"
+        creator_channel = None
+        if interaction.guild:
+            async with connection() as db:
+                creator_id = await get_setting(db, "creator_channel_id")
+            if creator_id:
+                creator_channel = interaction.guild.get_channel(int(creator_id))
+
+        creator_link = creator_channel.mention if creator_channel else "➕ Creator Channel"
         await interaction.response.send_message(
-            f"⏱️ **Đã thiết lập mục tiêu {self.cat_key.capitalize()}**: `{val}`\n\n"
-            f"👉 Hãy bấm vào kênh voice **`➕ Creator Channel`** bên trái. Bot sẽ tự động tạo phòng **✨ Mission - {interaction.user.display_name}** và theo dõi tích luỹ `{val}` cho bạn!\n"
+            f"**Đã thiết lập mục tiêu {self.cat_key.capitalize()}**: `{val}`\n\n"
+            f"Hãy bấm vào {creator_link} bên trái. Bot sẽ tự động tạo phòng và theo dõi tích luỹ `{val}` cho bạn!\n"
             f"*(Trong phòng voice, bạn có thể bấm nút để đổi qua lại giữa Study và Gym bất cứ lúc nào!)*",
             ephemeral=True,
         )
@@ -875,10 +882,12 @@ class PanelHub(commands.Cog):
             if not voice_ch and category:
                 try:
                     voice_ch = await guild.create_voice_channel(name="➕ Creator Channel", category=category)
-                    async with connection() as db:
-                        await set_setting(db, "creator_channel_id", str(voice_ch.id))
                 except Exception:
                     pass
+            if voice_ch:
+                async with connection() as db:
+                    await set_setting(db, "creator_channel_id", str(voice_ch.id))
+                    await db.commit()
 
         # Target is specifically #huong-dan
         target_channel = (
@@ -1038,4 +1047,3 @@ class PanelHub(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(PanelHub(bot))
-

@@ -186,6 +186,99 @@ async def extract_tracks_from_query(
     return title, [TrackInfo(title=title, query_or_url=webpage, duration=dur, webpage_url=webpage)]
 
 
+async def get_autoplay_recommendations(
+    current_title: str,
+    current_url: str = "",
+    played_history: set[str] | None = None,
+    *,
+    loop: asyncio.AbstractEventLoop | None = None,
+    max_results: int = 5,
+) -> list[TrackInfo]:
+    """
+    Find recommended/similar songs based on current song (YouTube Mix or related search).
+    Filters out songs present in played_history to prevent repeating recently played tracks.
+    """
+    loop = loop or asyncio.get_event_loop()
+    played_history = played_history or set()
+    recommendations: list[TrackInfo] = []
+
+    # 1. Try extracting YouTube video ID to use YouTube Mix (list=RD{video_id})
+    video_id = None
+    yt_match = re.search(r"(?:v=|\/|youtu\.be\/)([a-zA-Z0-9_-]{11})", current_url or "")
+    if yt_match:
+        video_id = yt_match.group(1)
+
+    if video_id:
+        mix_url = f"https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"
+        try:
+            data = await loop.run_in_executor(
+                None,
+                lambda: ytdl_playlist.extract_info(mix_url, download=False),
+            )
+            if data and "entries" in data and data["entries"]:
+                for entry in data["entries"]:
+                    if not entry:
+                        continue
+                    t_id = entry.get("id") or ""
+                    t_title = entry.get("title") or ""
+                    t_url = entry.get("url") or entry.get("webpage_url") or t_id
+                    if t_url and not str(t_url).startswith("http"):
+                        t_url = f"https://www.youtube.com/watch?v={t_url}"
+                    dur = entry.get("duration") or 0
+
+                    norm_title = t_title.lower().strip()
+                    if t_id and t_id in played_history:
+                        continue
+                    if t_url and t_url in played_history:
+                        continue
+                    if norm_title and norm_title in played_history:
+                        continue
+
+                    recommendations.append(TrackInfo(title=t_title, query_or_url=t_url, duration=dur, webpage_url=t_url))
+                    if len(recommendations) >= max_results:
+                        break
+        except Exception as e:
+            print(f"[Autoplay] YouTube mix extraction error: {e}")
+
+    # 2. Fallback: Search for related songs if mix was empty or failed
+    if not recommendations and current_title:
+        clean_name = re.sub(r"[\(\[\{].*?[\)\]\}]", "", current_title)
+        clean_name = re.sub(r"(official|music video|mv|lyric|lyrics|audio|4k|hd|remix)", "", clean_name, flags=re.IGNORECASE).strip()
+        search_query = f"ytsearch10:{clean_name} song"
+
+        try:
+            data = await loop.run_in_executor(
+                None,
+                lambda: ytdl_playlist.extract_info(search_query, download=False),
+            )
+            if data and "entries" in data and data["entries"]:
+                for entry in data["entries"]:
+                    if not entry:
+                        continue
+                    t_id = entry.get("id") or ""
+                    t_title = entry.get("title") or ""
+                    t_url = entry.get("url") or entry.get("webpage_url") or t_id
+                    if t_url and not str(t_url).startswith("http"):
+                        t_url = f"https://www.youtube.com/watch?v={t_url}"
+                    dur = entry.get("duration") or 0
+
+                    norm_title = t_title.lower().strip()
+                    if t_id and t_id in played_history:
+                        continue
+                    if t_url and t_url in played_history:
+                        continue
+                    if norm_title and norm_title in played_history:
+                        continue
+
+                    recommendations.append(TrackInfo(title=t_title, query_or_url=t_url, duration=dur, webpage_url=t_url))
+                    if len(recommendations) >= max_results:
+                        break
+        except Exception as e:
+            print(f"[Autoplay] Search recommendation error: {e}")
+
+    return recommendations
+
+
 async def _extract_spotify_data(
     url: str,
     *,

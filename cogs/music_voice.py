@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 from datetime import timedelta
 from typing import Literal
 import discord
@@ -15,6 +16,7 @@ from utils.voice_audio import (
     YTDLSource,
     TrackInfo,
     extract_tracks_from_query,
+    get_autoplay_recommendations,
     synthesize_vietnamese_tts,
     create_local_audio_source,
 )
@@ -49,11 +51,19 @@ def clean_markdown_title(title: str) -> str:
 
 
 class SongItem:
-    def __init__(self, query: str, requester: discord.Member, title: str = "", webpage_url: str = ""):
+    def __init__(
+        self,
+        query: str,
+        requester: discord.Member | discord.User | str,
+        title: str = "",
+        webpage_url: str = "",
+        is_autoplay: bool = False,
+    ):
         self.query = query
         self.requester = requester
         self.title = title
         self.webpage_url = webpage_url
+        self.is_autoplay = is_autoplay
         self.source: YTDLSource | None = None
 
 
@@ -65,6 +75,8 @@ class VoicePlayerManager:
         self.queues: dict[int, list[SongItem]] = {}
         self.current_song: dict[int, SongItem] = {}
         self.loop_mode: dict[int, str] = {}  # "off", "track", "queue"
+        self.autoplay: dict[int, bool] = {}   # True by default per guild
+        self.played_history: dict[int, set[str]] = {}
         self.volumes: dict[int, float] = {}   # volume multiplier 0.0 to 1.0 (default 0.5)
         self.idle_tasks: dict[int, asyncio.Task] = {}
         self.is_playing_tts: dict[int, bool] = {}
@@ -152,6 +164,16 @@ class VoicePlayerManager:
         curr = self.current_song.get(guild.id)
         is_loop_repeat = False
 
+        if curr:
+            hist = self.played_history.setdefault(guild.id, set())
+            if curr.webpage_url:
+                hist.add(curr.webpage_url)
+            if curr.title:
+                hist.add(curr.title.lower().strip())
+            yt_id = re.search(r"(?:v=|\/|youtu\.be\/)([a-zA-Z0-9_-]{11})", curr.webpage_url or curr.query or "")
+            if yt_id:
+                hist.add(yt_id.group(1))
+
         if mode == "track" and curr:
             # Repeat current song without spamming announcement
             is_loop_repeat = True
@@ -160,6 +182,7 @@ class VoicePlayerManager:
                 requester=curr.requester,
                 title=curr.title,
                 webpage_url=curr.webpage_url,
+                is_autoplay=curr.is_autoplay,
             )
         else:
             if mode == "queue" and curr:
@@ -170,24 +193,57 @@ class VoicePlayerManager:
                         requester=curr.requester,
                         title=curr.title,
                         webpage_url=curr.webpage_url,
+                        is_autoplay=curr.is_autoplay,
                     )
                 )
 
             q = self.get_queue(guild.id)
             if not q:
-                self.current_song.pop(guild.id, None)
-                # Send "There are no more tracks" red embed
-                ch = self.text_channels.get(guild.id)
-                if ch:
-                    try:
-                        await ch.send(embed=jockie_error("There are no more tracks"))
-                    except Exception:
-                        pass
-                # Start 5-minute idle countdown before disconnecting
-                self.start_idle_timer(guild)
-                return
+                is_autoplay_on = self.autoplay.get(guild.id, True)
+                next_song = None
 
-            next_song = q.pop(0)
+                if is_autoplay_on and curr:
+                    try:
+                        curr_title = curr.title or (curr.source.title if curr.source else "")
+                        curr_url = curr.webpage_url or curr.query
+                        recs = await get_autoplay_recommendations(
+                            current_title=curr_title,
+                            current_url=curr_url,
+                            played_history=self.played_history.get(guild.id, set()),
+                            loop=self.bot.loop,
+                            max_results=5,
+                        )
+                        if recs:
+                            first_rec = recs[0]
+                            hist = self.played_history.setdefault(guild.id, set())
+                            hist.add(first_rec.title.lower().strip())
+                            if first_rec.webpage_url:
+                                hist.add(first_rec.webpage_url)
+
+                            next_song = SongItem(
+                                query=first_rec.query_or_url,
+                                requester=self.bot.user,
+                                title=first_rec.title,
+                                webpage_url=first_rec.webpage_url,
+                                is_autoplay=True,
+                            )
+                    except Exception as e:
+                        print(f"[Autoplay] Error getting recommendations: {e}")
+
+                if not next_song:
+                    self.current_song.pop(guild.id, None)
+                    # Send "There are no more tracks" red embed
+                    ch = self.text_channels.get(guild.id)
+                    if ch:
+                        try:
+                            await ch.send(embed=jockie_error("There are no more tracks"))
+                        except Exception:
+                            pass
+                    # Start 5-minute idle countdown before disconnecting
+                    self.start_idle_timer(guild)
+                    return
+            else:
+                next_song = q.pop(0)
 
         # Cancel any idle countdown as a new song is starting
         self.cancel_idle_timer(guild.id)
@@ -219,6 +275,9 @@ class VoicePlayerManager:
                 embed = jockie_embed(f"{icon}Started playing [{title}]({url})")
             else:
                 embed = jockie_embed(f"Started playing {title}")
+
+            if next_song.is_autoplay:
+                embed.set_footer(text="Autoplay")
 
             # If repeating current track via loop mode, do NOT spam "Started playing" announcement
             if not is_loop_repeat:
@@ -474,6 +533,7 @@ class MusicVoice(commands.Cog):
             self.manager.queues.pop(ctx.guild.id, None)
             self.manager.current_song.pop(ctx.guild.id, None)
             self.manager.loop_mode.pop(ctx.guild.id, None)
+            self.manager.played_history.pop(ctx.guild.id, None)
             self.manager.cancel_idle_timer(ctx.guild.id)
             vc.stop()
             await vc.disconnect(force=True)
@@ -501,7 +561,8 @@ class MusicVoice(commands.Cog):
             title_md = f"[{title}]({url})" if url else f"**{title}**"
             dur = str(timedelta(seconds=curr.source.duration)) if curr.source and curr.source.duration else ""
             dur_str = f" `{dur}` |" if dur else "|"
-            lines.append(f"__Now Playing:__\n{icon}{title_md} {dur_str} Requested by {curr.requester.mention}\n")
+            req_str = "Autoplay" if getattr(curr, "is_autoplay", False) else (curr.requester.mention if hasattr(curr.requester, "mention") else str(curr.requester))
+            lines.append(f"__Now Playing:__\n{icon}{title_md} {dur_str} Requested by {req_str}\n")
 
         if q:
             lines.append("__Up Next:__")
@@ -511,7 +572,8 @@ class MusicVoice(commands.Cog):
                 name = clean_markdown_title(raw_name)
                 url = item.webpage_url or ""
                 name_md = f"[{name}]({url})" if url else f"**{name}**"
-                lines.append(f"`{idx}.` {icon}{name_md} | Requested by {item.requester.mention}")
+                req_disp = "Autoplay" if getattr(item, "is_autoplay", False) else (item.requester.mention if hasattr(item.requester, "mention") else str(item.requester))
+                lines.append(f"`{idx}.` {icon}{name_md} | Requested by {req_disp}")
             if len(q) > 10:
                 lines.append(f"\n*... and {len(q) - 10} more tracks.*")
 
@@ -519,12 +581,14 @@ class MusicVoice(commands.Cog):
         footer_parts = [f"{total_tracks} track{'s' if total_tracks != 1 else ''} in queue"]
         if mode != "off":
             footer_parts.append(f"Loop: {mode}")
+        ap_status = "On" if self.manager.autoplay.get(ctx.guild.id, True) else "Off"
+        footer_parts.append(f"Autoplay: {ap_status}")
 
         embed = jockie_embed("\n".join(lines))
         embed.set_footer(text=" • ".join(footer_parts))
         await ctx.send(embed=embed)
 
-    @commands.hybrid_command(name="nowplaying", aliases=["np"], description="Display the currently playing track")
+    @commands.hybrid_command(name="nowplaying", aliases=["np", "n"], description="Display the currently playing track")
     async def nowplaying(self, ctx):
         """Display information about the currently playing track."""
         self.manager.text_channels[ctx.guild.id] = ctx.channel
@@ -541,12 +605,26 @@ class MusicVoice(commands.Cog):
         dur = str(timedelta(seconds=curr.source.duration)) if curr.source and curr.source.duration else "Unknown"
 
         status = "⏸️ Paused" if vc.is_paused() else "▶️ Playing"
+        req_str = "Autoplay" if getattr(curr, "is_autoplay", False) else (curr.requester.mention if hasattr(curr.requester, "mention") else str(curr.requester))
         desc = (
             f"{icon}**Now Playing:** {title_md}\n\n"
             f"Status: `{status}` • Duration: `{dur}`\n"
-            f"Requested by: {curr.requester.mention}"
+            f"Requested by: {req_str}"
         )
-        await ctx.send(embed=jockie_embed(desc))
+        embed = jockie_embed(desc)
+        ap_status = "On" if self.manager.autoplay.get(ctx.guild.id, True) else "Off"
+        embed.set_footer(text=f"Autoplay: {ap_status}")
+        await ctx.send(embed=embed)
+
+    @commands.hybrid_command(name="autoplay", aliases=["ap"], description="Toggle automatic music selection when queue ends")
+    async def autoplay(self, ctx):
+        """Toggle automatic music selection when queue ends."""
+        self.manager.text_channels[ctx.guild.id] = ctx.channel
+        current = self.manager.autoplay.get(ctx.guild.id, True)
+        new_state = not current
+        self.manager.autoplay[ctx.guild.id] = new_state
+        state_str = "enabled" if new_state else "disabled"
+        await ctx.send(embed=jockie_embed(f"Autoplay is now {state_str}"))
 
     @commands.hybrid_command(name="loop", description="Toggle or set loop mode: off, track, queue")
     async def loop(self, ctx, mode: Literal["off", "track", "queue"] | None = None):
@@ -599,6 +677,7 @@ class MusicVoice(commands.Cog):
                 self.manager.queues.pop(guild.id, None)
                 self.manager.current_song.pop(guild.id, None)
                 self.manager.loop_mode.pop(guild.id, None)
+                self.manager.played_history.pop(guild.id, None)
                 self.manager.cancel_idle_timer(guild.id)
                 try:
                     vc.stop()
