@@ -95,12 +95,39 @@ def detect_nsfw(query: str) -> bool:
 def parse_tags(query: str) -> list[str]:
     raw = (query or '').strip()
     cleaned = re.sub(r'^(random|ngau\s*nhien)\s*', '', raw, flags=re.I).strip()
+    if not cleaned:
+        return []
+    # Nếu toàn bộ chuỗi khớp với thể loại đã biết
+    cl = cleaned.lower()
+    if cl in TMDB_GENRE_MAP or cl in ANILIST_GENRES or cl in ANILIST_TAG_MAP:
+        return [cleaned]
+
     if ',' in cleaned or ';' in cleaned:
         parts = re.split(r'[,;]+', cleaned)
     elif '-' in cleaned:
         parts = cleaned.split('-')
     else:
-        parts = cleaned.split()
+        # Kiểm tra xem có cụm từ thể loại ghép 2 chữ nào nằm trong chuỗi không
+        multi_word_candidates = [
+            'khoa hoc vien tuong', 'khoa học viễn tưởng', 'vien tuong', 'viễn tưởng',
+            'hanh dong', 'hành động', 'phieu luu', 'phiêu lưu', 'hoat hinh', 'hoạt hình',
+            'toi pham', 'tội phạm', 'tai lieu', 'tài liệu', 'chinh kich', 'chính kịch',
+            'tam ly', 'tâm lý', 'gia dinh', 'gia đình', 'ky ao', 'kỳ ảo', 'phap thuat', 'pháp thuật',
+            'lich su', 'lịch sử', 'kinh di', 'kinh dị', 'am nhac', 'âm nhạc', 'bi an', 'bí ẩn',
+            'lang man', 'lãng mạn', 'tinh cam', 'tình cảm', 'chien tranh', 'chiến tranh',
+            'vien tay', 'viễn tây', 'slice of life', 'mahou shoujo', 'martial arts',
+            'time travel', 'monster girls'
+        ]
+        matched_multi = None
+        for cand in multi_word_candidates:
+            if cand in cl:
+                matched_multi = cand
+                break
+        if matched_multi:
+            remaining = cl.replace(matched_multi, '').strip()
+            parts = [matched_multi] + remaining.split()
+        else:
+            parts = cleaned.split()
     ignored = {'random', 'ngau', 'nhien', 'ngaunhien', 'top', 'search', 'find', 'manga', 'movie', 'book', 'books', 'movies', '18+', 'r18', 'r-18', 'nsfw'}
     return [p.strip() for p in parts if p.strip() and p.lower().strip() not in ignored]
 
@@ -112,6 +139,118 @@ def text(value, limit=1000):
 def link(view, label, url):
     if url and len(url) < 2000 and urlsplit(url).scheme in ('https', 'http') and urlsplit(url).hostname:
         view.add_item(discord.ui.Button(label=label, url=url))
+
+
+def _slugify(text: str) -> str:
+    s = unicodedata.normalize("NFKD", text or "")
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = s.replace("đ", "d").replace("Đ", "d")
+    s = re.sub(r"[^\w\s-]", "", s)
+    return re.sub(r"[-\s]+", "-", s).strip("-")
+
+
+async def resolve_manga_read_links(
+    titles: list[str],
+    guild_id: str | int | None = None
+) -> list[tuple[str, str]]:
+    """
+    Quét kho server để tìm kiếm hoặc tạo link đọc truyện tương ứng
+    (NetTruyen, TruyenQQ, MangaDex, hoặc bất kỳ trang web nào server đã add).
+    """
+    read_links = []
+    seen_labels = set()
+    primary_title = next((t for t in titles if t), "")
+    primary_slug = _slugify(primary_title)
+
+    # 1. Quét kho curated_resources của Server
+    resources = await get_curated_resources(guild_id, kind='manga', limit=25)
+    for r in resources:
+        r_title = r.get("title", "")
+        r_url = r.get("url", "")
+        r_domain = (r.get("domain") or "").lower()
+
+        # TH1: Khớp chính xác tên truyện mà user đã lưu link cụ thể
+        if any(_slugify(t) in _slugify(r_title) or _slugify(r_title) in _slugify(t) for t in titles if t):
+            label = "Đọc truyện" if "web" in r_domain else (r_domain.split('.')[0].capitalize())
+            if label not in seen_labels:
+                read_links.append((label, r_url))
+                seen_labels.add(label)
+            continue
+
+        # TH2: Server đã thêm domain nền tảng đọc (như nettruyen14s.com, truyenqq, cuutruyen...)
+        if "nettruyen" in r_domain:
+            target_url = f"https://{r_domain}/manga/{primary_slug}" if primary_slug else r_url
+            if "NetTruyen" not in seen_labels:
+                read_links.append(("NetTruyen", target_url))
+                seen_labels.add("NetTruyen")
+        elif "truyenqq" in r_domain:
+            target_url = f"https://{r_domain}/truyen-tranh/{primary_slug}" if primary_slug else r_url
+            if "TruyenQQ" not in seen_labels:
+                read_links.append(("TruyenQQ", target_url))
+                seen_labels.add("TruyenQQ")
+        elif "cuutruyen" in r_domain:
+            target_url = f"https://{r_domain}/manga/{primary_slug}" if primary_slug else r_url
+            if "CuuTruyen" not in seen_labels:
+                read_links.append(("CuuTruyen", target_url))
+                seen_labels.add("CuuTruyen")
+        elif r_domain and "web" not in r_domain and "mangadex" not in r_domain and "anilist" not in r_domain:
+            site_label = r_domain.split('.')[0].capitalize()
+            if site_label not in seen_labels:
+                read_links.append((site_label, f"https://www.google.com/search?q=site:{r_domain}+{quote(primary_title)}"))
+                seen_labels.add(site_label)
+
+    # 2. Đảm bảo luôn có nguồn MangaDex
+    if "MangaDex" not in seen_labels:
+        read_links.append(("MangaDex", f"https://mangadex.org/search?q={quote(primary_title)}"))
+        seen_labels.add("MangaDex")
+
+    return read_links
+
+
+async def resolve_book_read_links(
+    title: str,
+    authors: str = "",
+    doc: dict | None = None,
+    guild_id: str | int | None = None
+) -> list[tuple[str, str]]:
+    """
+    Quét kho server và siêu dữ liệu Open Library để tạo link đọc sách
+    (Gutenberg, Internet Archive, Open Library, hoặc nguồn server đã add).
+    """
+    read_links = []
+    seen_labels = set()
+    doc = doc or {}
+
+    # 1. Ưu tiên kiểm tra Internet Archive fulltext từ Open Library
+    ia_list = doc.get("ia") or []
+    if ia_list:
+        read_links.append(("Đọc online", f"https://archive.org/details/{ia_list[0]}"))
+        seen_labels.add("Đọc online")
+
+    # 2. Quét kho curated_resources của Server
+    resources = await get_curated_resources(guild_id, kind='book', limit=25)
+    for r in resources:
+        r_title = r.get("title", "")
+        r_url = r.get("url", "")
+        r_domain = (r.get("domain") or "").lower()
+
+        # Khớp tựa sách
+        if _slugify(title) in _slugify(r_title) or _slugify(r_title) in _slugify(title):
+            label = "Gutenberg" if "gutenberg" in r_domain else ("Đọc sách" if "web" in r_domain else r_domain.split('.')[0].capitalize())
+            if label not in seen_labels:
+                read_links.append((label, r_url))
+                seen_labels.add(label)
+        elif "gutenberg" in r_domain and "Gutenberg" not in seen_labels:
+            read_links.append(("Gutenberg", f"https://www.gutenberg.org/ebooks/search/?query={quote(title)}"))
+            seen_labels.add("Gutenberg")
+
+    # 3. Open Library work link
+    work_key = doc.get("key")
+    if work_key and "Open Library" not in seen_labels:
+        read_links.append(("Open Library", f"https://openlibrary.org{work_key}"))
+        seen_labels.add("Open Library")
+
+    return read_links
 
 
 async def fetch(session, url, **kwargs):
@@ -153,45 +292,74 @@ def book_card(data):
     return card, view
 
 
-async def book(session, query, is_nsfw=False):
+async def book(session, query, guild_id=None, is_nsfw=False):
     if query.startswith(('http://', 'https://')):
         card = discord.Embed(title='Mở link liên kết sách', description=text(query), color=0xD88BAC)
         view = discord.ui.View(timeout=None)
         link(view, 'Link', query)
         return card, view
 
+    clean_query = query.strip()
+    author_part = ""
+    title_part = clean_query
+    by_match = re.split(r'\s+by\s+', clean_query, maxsplit=1, flags=re.I)
+    if len(by_match) == 2:
+        title_part, author_part = by_match[0].strip(), by_match[1].strip()
+
     url = 'https://openlibrary.org/search.json'
-    params = {'q': query, 'limit': 5}
     headers = {'User-Agent': 'XyalliaDiscordBot/1.0 (https://github.com/khoadepzaivl/bot_discord)'}
 
-    data = await fetch(session, url, params=params, headers=headers)
-    docs = data.get('docs', [])
+    docs = []
+    # 1. Thử tìm với title & author nếu có "by"
+    if author_part:
+        try:
+            data = await fetch(session, url, params={'title': title_part, 'author': author_part, 'limit': 5}, headers=headers)
+            docs = data.get('docs', [])
+        except Exception:
+            docs = []
+
+    # 2. Nếu chưa có kết quả, tìm theo q=clean_query
+    if not docs:
+        try:
+            data = await fetch(session, url, params={'q': clean_query, 'limit': 5}, headers=headers)
+            docs = data.get('docs', [])
+        except Exception:
+            docs = []
+
+    # 3. Nếu vẫn chưa có và title_part khác clean_query, thử tìm theo title_part
+    if not docs and title_part != clean_query:
+        try:
+            data = await fetch(session, url, params={'q': title_part, 'limit': 5}, headers=headers)
+            docs = data.get('docs', [])
+        except Exception:
+            docs = []
+
     if not docs:
         card_color = 0xED4245 if is_nsfw else 0x5865F2
         card = discord.Embed(
-            title=text(f"Tìm kiếm sách: {query}", 250),
-            description="Open Library chưa có sẵn cuốn sách này trong cơ sở dữ liệu. Bạn có thể tìm kiếm nhanh trên Google.",
+            title=text(f"Tìm kiếm sách: {clean_query}", 250),
+            description="Open Library chưa có sẵn cuốn sách này trong cơ sở dữ liệu. Bạn có thể tìm đọc trực tiếp trên Internet Archive, Google Books hoặc Google.",
             color=card_color
         )
         if is_nsfw:
             card.add_field(name="🔞 Riêng tư", value="`18+ Book` `Chỉ bạn thấy`", inline=True)
-        footer_text = "Nguồn: Google Search (Open Library không có dữ liệu)"
+        footer_text = "Nguồn: Google & Internet Archive (Open Library không có dữ liệu)"
         if is_nsfw:
             footer_text += " · 🔒 Chế độ riêng tư 18+"
         card.set_footer(text=footer_text)
         view = discord.ui.View(timeout=None)
-        link(view, "Google", f"https://www.google.com/search?q={quote(query + ' sach ebook pdf')}")
-        link(view, "Search", f"https://www.google.com/search?q={quote(query)}")
+        link(view, "Internet Archive", f"https://archive.org/search?query={quote(clean_query)}")
+        link(view, "Google Books", f"https://www.google.com/search?tbm=bks&q={quote(clean_query)}")
+        link(view, "Search", f"https://www.google.com/search?q={quote(clean_query + ' ebook pdf')}")
         return card, view
 
     # Ưu tiên bản ghi có ảnh bìa
     b = next((doc for doc in docs if doc.get('cover_i') or doc.get('cover_edition_key') or doc.get('isbn')), docs[0])
-    title = b.get('title',  query)
+    title = b.get('title', query)
     authors = ', '.join(b.get('author_name', ["chưa rõ"]))
     year = b.get('first_publish_year', 'N/A')
     pages = b.get('number_of_pages_median')
     cover_id = b.get('cover_i')
-    work_key = b.get('key', '')
     cover_edition = b.get('cover_edition_key')
     isbn_list = b.get('isbn') or []
 
@@ -203,22 +371,23 @@ async def book(session, query, is_nsfw=False):
         card.add_field(name="Số trang", value=f"{pages} trang", inline=True)
     if is_nsfw:
         card.add_field(name="🔞 Riêng tư", value="`18+ Book` `Chỉ bạn thấy`", inline=True)
-        
+
     if cover_id:
         card.set_image(url=f"https://covers.openlibrary.org/b/id/{cover_id}-L.jpg")
     elif cover_edition:
         card.set_image(url=f"https://covers.openlibrary.org/b/olid/{cover_edition}-L.jpg")
     elif isbn_list:
         card.set_image(url=f"https://covers.openlibrary.org/b/isbn/{isbn_list[0]}-L.jpg")
-        
+
     footer_text = "Nguồn: Open Library · Thư viện sách mở cộng đồng"
     if is_nsfw:
         footer_text += " · 🔒 Chế độ riêng tư 18+"
     card.set_footer(text=footer_text)
-    
+
     view = discord.ui.View(timeout=None)
-    if work_key:
-        link(view, "Open Library", f"https://openlibrary.org{work_key}")
+    read_buttons = await resolve_book_read_links(title, authors, b, guild_id)
+    for lbl, u in read_buttons:
+        link(view, lbl, u)
     link(view, "Search", f"https://www.google.com/search?q={quote(title + ' ' + authors + ' ebook')}")
     return card, view
 
@@ -257,6 +426,31 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
     }
     domain = urlsplit(url).netloc or "web"
     is_nhentai = 'nhentai.net' in domain
+
+    # Tối ưu đặc biệt cho Project Gutenberg: lấy tên sách và ảnh bìa từ trang thông tin chính
+    gutenberg_match = re.search(r'gutenberg\.org/(?:cache/epub/|ebooks/)(\d+)', url)
+    if gutenberg_match:
+        ebook_id = gutenberg_match.group(1)
+        ebook_page = f"https://www.gutenberg.org/ebooks/{ebook_id}"
+        try:
+            async with session.get(ebook_page, headers=headers, timeout=aiohttp.ClientTimeout(total=6)) as g_resp:
+                if g_resp.status == 200:
+                    g_text = await g_resp.text()
+                    title_match = re.search(r'<title>(.*?)</title>', g_text, re.I)
+                    clean_t = ""
+                    if title_match:
+                        clean_t = re.sub(r'\s*\|\s*Project Gutenberg.*$', '', title_match.group(1), flags=re.I).strip()
+                    if clean_t:
+                        return {
+                            "title": clean_t[:200],
+                            "image": f"https://www.gutenberg.org/cache/epub/{ebook_id}/pg{ebook_id}.cover.medium.jpg",
+                            "description": f"Sách kinh điển từ Project Gutenberg (Ebook #{ebook_id}). Nhấn nút để mở trang đọc hoặc tải trực tiếp.",
+                            "domain": "gutenberg.org",
+                            "url": url,
+                        }
+        except Exception:
+            pass
+
     try:
         async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=8)) as resp:
             chunk = await resp.content.read(65536)
@@ -270,6 +464,7 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
                 image = urllib.parse.urljoin(url, image)
 
             desc = p.values.get("og:description") or p.values.get("description")
+            raw_title = p.values.get("og:title") or p.title_text or ""
 
             if not raw_title or any(cf in raw_title for cf in ("Cloudflare", "Attention Required", "Just a moment")):
                 slug = [s for s in urlsplit(url).path.split("/") if s]
@@ -338,7 +533,7 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
         }
 
 
-def anilist_manga_card(data, is_random=False, rank=None, is_nsfw=False):
+def anilist_manga_card(data, is_random=False, rank=None, is_nsfw=False, custom_links: list[tuple[str, str]] | None = None):
     title_obj = data.get("title", {})
     title = title_obj.get("english") or title_obj.get("romaji") or "Manga"
     native_title = title_obj.get("native")
@@ -443,16 +638,20 @@ def anilist_manga_card(data, is_random=False, rank=None, is_nsfw=False):
         elif cover_url:
             card.set_image(url=cover_url)
         card.set_footer(text="Nguồn: AniList · Đề xuất ngẫu nhiên" if is_random else "Nguồn: AniList · Dữ liệu Manga toàn cầu")
-    
+
     view = discord.ui.View(timeout=None)
-    link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
+    if custom_links:
+        for lbl, u in custom_links:
+            link(view, lbl, u)
+    else:
+        link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
     if site_url:
         link(view, "AniList", site_url)
     link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
     return card, view
 
 
-async def manga(session, query, is_nsfw=False, prefetched_data=None):
+async def manga(session, query, guild_id=None, is_nsfw=False, prefetched_data=None):
     if query.startswith(('http://', 'https://')):
         card = discord.Embed(title="Mở liên kết truyện", description=text(query), color=0xE74591)
         view = discord.ui.View(timeout=None)
@@ -502,9 +701,12 @@ async def manga(session, query, is_nsfw=False, prefetched_data=None):
         except Exception as e:
             print(f"[AniList] Lỗi mạng: {e}")
 
-    # Nếu AniList tìm thấy -> Dựng thẻ AniList
+    # Nếu AniList tìm thấy -> Dựng thẻ AniList với các link đọc tùy chỉnh
     if data:
-        return anilist_manga_card(data, is_nsfw=is_nsfw)
+        t_obj = data.get("title", {})
+        candidates = [t_obj.get("english"), t_obj.get("romaji"), t_obj.get("native"), search_term]
+        custom_links = await resolve_manga_read_links(candidates, guild_id=guild_id)
+        return anilist_manga_card(data, is_nsfw=is_nsfw, custom_links=custom_links)
 
     # --- NGUỒN 2: DỰ PHÒNG QUA KITSU NẾU ANILIST KHÔNG THẤY ---
     try:
@@ -562,7 +764,12 @@ async def manga(session, query, is_nsfw=False, prefetched_data=None):
                 card.set_footer(text=footer_text)
 
                 view = discord.ui.View(timeout=None)
-                link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
+                custom_links = await resolve_manga_read_links([title, search_term], guild_id=guild_id)
+                if custom_links:
+                    for lbl, u in custom_links:
+                        link(view, lbl, u)
+                else:
+                    link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
                 if slug:
                     link(view, "Kitsu", f"https://kitsu.io/manga/{slug}")
                 link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
@@ -584,7 +791,12 @@ async def manga(session, query, is_nsfw=False, prefetched_data=None):
         footer_text += " · 🔒 Chế độ riêng tư 18+"
     card.set_footer(text=footer_text)
     view = discord.ui.View(timeout=None)
-    link(view, "MangaDex", f"https://mangadex.org/search?q={quote(query)}")
+    custom_links = await resolve_manga_read_links([query, search_term], guild_id=guild_id)
+    if custom_links:
+        for lbl, u in custom_links:
+            link(view, lbl, u)
+    else:
+        link(view, "MangaDex", f"https://mangadex.org/search?q={quote(query)}")
     link(view, "Google", f"https://www.google.com/search?q={quote(query + ' manga doc online')}")
     link(view, "Search", f"https://www.google.com/search?q={quote(query)}")
     return card, view
@@ -610,14 +822,6 @@ class MovieView(discord.ui.View):
             await interaction.followup.send('Chưa lấy được gợi ý. Hãy thử lại sau.', ephemeral=True)
 
 
-def _slugify(text: str) -> str:
-    s = unicodedata.normalize("NFKD", text or "")
-    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
-    s = s.replace("đ", "d").replace("Đ", "d")
-    s = re.sub(r"[^\w\s-]", "", s)
-    return re.sub(r"[-\s]+", "-", s).strip("-")
-
-
 async def resolve_movie_watch_link(data: dict, guild_id: str | int | None, search_query: str = "") -> tuple[str, str]:
     """Tìm link xem phim từ Kho Server trước, nếu không có sẽ tự tạo link trực tiếp tới Trạm Phim."""
     vn_title = data.get("title") or ""
@@ -637,7 +841,19 @@ async def resolve_movie_watch_link(data: dict, guild_id: str | int | None, searc
             label = "Trạm Phim" if "tramphim.top" in url else (domain if domain and "web" not in domain else "Xem phim")
             return url, label
 
-    # 2. Nếu không có trong kho, tự động tạo link trực tiếp tới Trạm Phim
+    # 2. Kiểm tra xem server có lưu domain xem phim nào khác không
+    resources = await get_curated_resources(guild_id, kind='movie', limit=10)
+    for r in resources:
+        r_domain = (r.get("domain") or "").lower()
+        if "tramphim" in r_domain:
+            target_slug = vn_slug or orig_slug or search_slug
+            if target_slug:
+                return f"https://{r_domain}/phim/{target_slug}", "Trạm Phim"
+        elif r_domain and "web" not in r_domain:
+            target_title = vn_title or orig_title or search_query
+            return f"https://www.google.com/search?q=site:{r_domain}+{quote(target_title)}", r_domain.split('.')[0].capitalize()
+
+    # 3. Mặc định tự động tạo link trực tiếp tới Trạm Phim
     target_slug = vn_slug or orig_slug or search_slug
     if target_slug:
         return f"https://tramphim.top/phim/{target_slug}", "Trạm Phim"
@@ -681,7 +897,7 @@ def movie_card(d, owner, watch_url: str | None = None, watch_label: str | None =
     return card, view
 
 
-async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
+async def random_manga(session, user_id=None, guild_id=None, tags=None, is_nsfw=False):
     """Lấy ngẫu nhiên Manga có chọn lọc theo tag, chống trùng lặp và bảo vệ 18+."""
     url = "https://graphql.anilist.co"
     headers = {"Content-Type": "application/json", "User-Agent": "XyalliaDiscordBot/1.0"}
@@ -696,7 +912,7 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
             elif tl in ANILIST_TAG_MAP:
                 tag_in.append(ANILIST_TAG_MAP[tl])
             else:
-                tag_in.append(t.title())
+                genre_in.append(t.title())
 
     ADULT_TAGS = {
         'Netorare', 'Netori', 'Hentai', 'Futanari', 'Gore', 'BDSM',
@@ -736,15 +952,6 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
           }
         }
         """
-        payload = {
-            "query": graphql_query,
-            "variables": {
-                "genres": genre_in or None,
-                "tags": tag_in or None,
-                "isAdult": True if is_nsfw else False,
-                "page": random.randint(1, 3)
-            }
-        }
     else:
         graphql_query = """
         query ($isAdult: Boolean, $page: Int) {
@@ -802,7 +1009,10 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
                         chosen = random.choice(unseen if unseen else items)
                         if user_id:
                             await record_user_seen_media(user_id, 'manga', str(chosen['id']))
-                        return anilist_manga_card(chosen, is_random=True, is_nsfw=is_nsfw)
+                        t_obj = chosen.get("title", {})
+                        candidates = [t_obj.get("english"), t_obj.get("romaji"), t_obj.get("native")]
+                        custom_links = await resolve_manga_read_links(candidates, guild_id=guild_id)
+                        return anilist_manga_card(chosen, is_random=True, is_nsfw=is_nsfw, custom_links=custom_links)
         except Exception as e:
             print(f"[AniList Random] Lỗi: {e}")
 
@@ -810,22 +1020,18 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
     if has_tag_filters and len(tag_in) > 1:
         for single_tag in tag_in:
             try:
-                sub_card, sub_view = await random_manga(session, user_id=user_id, tags=[single_tag], is_nsfw=is_nsfw)
+                sub_card, sub_view = await random_manga(session, user_id=user_id, guild_id=guild_id, tags=[single_tag], is_nsfw=is_nsfw)
                 if sub_card:
                     return sub_card, sub_view
             except Exception:
                 pass
 
     # Nếu vẫn không ra hoặc chỉ có 1 tag:
-    # Đối với yêu cầu 18+ (is_nsfw = True):
-    # TUYỆT ĐỐI KHÔNG FALLBACK RA SFW (như Kitsu / Ao Haru Ride)!
-    # Đề xuất ngẫu nhiên Manga 18+ Hentai khác từ AniList:
     if has_tag_filters and is_nsfw:
-        return await random_manga(session, user_id=user_id, tags=None, is_nsfw=True)
+        return await random_manga(session, user_id=user_id, guild_id=guild_id, tags=None, is_nsfw=True)
 
-    # Nếu là SFW Manga thông thường: Thử lại không tag
     if has_tag_filters:
-        return await random_manga(session, user_id=user_id, tags=None, is_nsfw=False)
+        return await random_manga(session, user_id=user_id, guild_id=guild_id, tags=None, is_nsfw=False)
 
     # NGUỒN DỰ PHÒNG 2: KITSU (CHỈ DÀNH CHO SFW MANGA THÔNG THƯỜNG nếu AniList bị nghẽn mạng)
     if not is_nsfw:
@@ -864,7 +1070,12 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
                 card.set_footer(text="Nguồn: Kitsu (Dự phòng) · Đề xuất Manga ngẫu nhiên")
 
                 view = discord.ui.View(timeout=None)
-                link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
+                custom_links = await resolve_manga_read_links([title], guild_id=guild_id)
+                if custom_links:
+                    for lbl, u in custom_links:
+                        link(view, lbl, u)
+                else:
+                    link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
                 if slug:
                     link(view, "Kitsu", f"https://kitsu.io/manga/{slug}")
                 link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
@@ -877,36 +1088,62 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
     raise MediaError("Không tìm thấy bộ manga nào phù hợp với bộ tag này. Hãy thử tag khác!")
 
 
-async def random_movie(session, owner, tags=None, is_nsfw=False):
-    """Lấy ngẫu nhiên phim TMDB theo tag thể loại, chống trùng lặp và bảo vệ 18+."""
+async def random_movie(session, owner, guild_id=None, tags=None, is_nsfw=False):
+    """Lấy ngẫu nhiên phim TMDB qua thác nước đa nguồn (Discover -> Popular -> Trending -> Top Rated)."""
     genre_ids = []
     if tags:
         for t in tags:
-            tl = t.lower()
+            tl = t.lower().strip()
             if tl in TMDB_GENRE_MAP:
                 genre_ids.append(str(TMDB_GENRE_MAP[tl]))
     
     seen_ids = await get_user_seen_media(owner, 'movie') if owner else set()
-    
+    results = []
+
+    # 1. Thử theo genre nếu có yêu cầu tag
     if genre_ids:
-        page = random.randint(1, 3)
-        top_data = await tmdb(
-            session,
-            "discover/movie",
-            with_genres=",".join(genre_ids),
-            sort_by="vote_average.desc",
-            **{"vote_count.gte": 80},
-            page=page,
-            include_adult="true" if is_nsfw else "false"
-        )
-    else:
-        page = random.randint(1, 10)
-        top_data = await tmdb(session, "movie/top_rated", page=page)
-        
-    results = top_data.get("results", [])
+        for page in [random.randint(1, 5), 1]:
+            try:
+                top_data = await tmdb(
+                    session,
+                    "discover/movie",
+                    with_genres=",".join(genre_ids),
+                    sort_by="vote_average.desc",
+                    **{"vote_count.gte": 15},
+                    page=page,
+                    include_adult="true" if is_nsfw else "false"
+                )
+                res = top_data.get("results", [])
+                if res:
+                    results = res
+                    break
+            except Exception:
+                pass
+
+    # 2. Nếu không có genre hoặc genre không ra kết quả -> Thác nước Popular / Trending / Top Rated / Now Playing
     if not results:
-        raise MediaError("Không tìm thấy phim nào phù hợp với yêu cầu này.")
-        
+        fallback_endpoints = [
+            ("movie/popular", {"page": random.randint(1, 10)}),
+            ("trending/movie/week", {}),
+            ("movie/top_rated", {"page": random.randint(1, 10)}),
+            ("movie/now_playing", {"page": random.randint(1, 5)}),
+        ]
+        random.shuffle(fallback_endpoints)
+        for ep, ep_params in fallback_endpoints:
+            try:
+                data = await tmdb(session, ep, **ep_params)
+                res = [m for m in data.get("results", []) if (is_nsfw or not m.get("adult"))]
+                if res:
+                    results = res
+                    break
+            except Exception:
+                continue
+
+    # 3. Chỉ khi toàn bộ các endpoint TMDB đều không phản hồi thì mới báo lỗi
+    if not results:
+        raise MediaError("Máy chủ phim tạm thời không phản hồi. Hãy thử lại sau giây lát!")
+
+    # 4. Lọc phim chưa xem: nếu đã xem hết danh sách thì chọn ngẫu nhiên trong results thay vì quăng lỗi!
     unseen = [m for m in results if str(m["id"]) not in seen_ids]
     chosen = random.choice(unseen if unseen else results)
     movie_id = int(chosen["id"])
@@ -915,7 +1152,7 @@ async def random_movie(session, owner, tags=None, is_nsfw=False):
         await record_user_seen_media(owner, 'movie', str(movie_id))
         
     data = await tmdb(session, f"movie/{movie_id}", append_to_response="credits,videos,release_dates", include_video_language="vi,en,null")
-    watch_url, watch_label = await resolve_movie_watch_link(data, None, data.get("title", ""))
+    watch_url, watch_label = await resolve_movie_watch_link(data, guild_id, data.get("title", ""))
     card, view = movie_card(data, owner, watch_url=watch_url, watch_label=watch_label)
     card.title = f"[Đề xuất] {card.title}"
     if is_nsfw:
@@ -924,8 +1161,8 @@ async def random_movie(session, owner, tags=None, is_nsfw=False):
     return card, view
 
 
-async def random_book(session, user_id=None, tags=None, is_nsfw=False):
-    """Lấy ngẫu nhiên sách Open Library theo tag/chủ đề, chống trùng lặp."""
+async def random_book(session, user_id=None, guild_id=None, tags=None, is_nsfw=False):
+    """Lấy ngẫu nhiên sách Open Library theo tag/chủ đề kinh điển, chống trùng lặp."""
     seen_ids = await get_user_seen_media(user_id, 'book') if user_id else set()
     headers = {"User-Agent": "XyalliaDiscordBot/1.0 (https://github.com/khoadepzaivl/bot_discord)"}
     
@@ -942,14 +1179,26 @@ async def random_book(session, user_id=None, tags=None, is_nsfw=False):
         subject_name = ", ".join(tags).title()
             
     if not works:
-        subjects = ["classic_literature", "science_fiction", "philosophy", "history", "psychology", "fantasy"]
-        chosen_sub = random.choice(subjects)
-        url = f"https://openlibrary.org/subjects/{chosen_sub}.json"
-        data = await fetch(session, url, params={"limit": 50}, headers=headers)
-        works = data.get("works", [])
-        if not works:
-            raise MediaError("Không lấy được danh sách sách đề xuất.")
-        subject_name = chosen_sub.replace("_", " ").title()
+        subjects = [
+            "classic_literature", "science_fiction", "philosophy", "history",
+            "psychology", "fantasy", "mystery", "thriller", "romance", "biography",
+            "art", "poetry", "adventure", "science", "drama"
+        ]
+        random.shuffle(subjects)
+        for chosen_sub in subjects:
+            url = f"https://openlibrary.org/subjects/{chosen_sub}.json"
+            try:
+                data = await fetch(session, url, params={"limit": 50}, headers=headers)
+                w = data.get("works", [])
+                if w:
+                    works = w
+                    subject_name = chosen_sub.replace("_", " ").title()
+                    break
+            except Exception:
+                continue
+
+    if not works:
+        raise MediaError("Máy chủ sách tạm thời không phản hồi. Hãy thử lại sau giây lát!")
             
     unseen = [b for b in works if b.get("key") not in seen_ids]
     chosen = random.choice(unseen if unseen else works)
@@ -981,8 +1230,9 @@ async def random_book(session, user_id=None, tags=None, is_nsfw=False):
     card.set_footer(text="Nguồn: Open Library · Đề xuất sách tinh hoa")
     
     view = discord.ui.View(timeout=None)
-    if work_key:
-        link(view, "Open Library", f"https://openlibrary.org{work_key}")
+    read_buttons = await resolve_book_read_links(title, authors, chosen, guild_id)
+    for lbl, u in read_buttons:
+        link(view, lbl, u)
     link(view, "Search", f"https://www.google.com/search?q={quote(title + ' ' + authors + ' ebook')}")
     return card, view
 
@@ -1331,7 +1581,7 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
             if kind == 'movies':
                 if is_random:
-                    card, view = await random_movie(session, ctx.author.id, tags=tags, is_nsfw=is_nsfw)
+                    card, view = await random_movie(session, ctx.author.id, guild_id=guild_id, tags=tags, is_nsfw=is_nsfw)
                 else:
                     result = await tmdb(session, 'search/movie', query=clean_search, include_adult='true' if is_nsfw else 'false')
                     if not result.get('results'):
@@ -1348,7 +1598,11 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
                             footer_text += " · 🔒 Chế độ riêng tư 18+"
                         card.set_footer(text=footer_text)
                         view = discord.ui.View(timeout=None)
-                        link(view, "Trạm Phim", f"https://tramphim.top/tim-kiem?q={quote(clean_search)}")
+                        watch_url, watch_label = await resolve_movie_watch_link({'title': clean_search}, guild_id, clean_search)
+                        if watch_url:
+                            link(view, watch_label or "Trạm Phim", watch_url)
+                        else:
+                            link(view, "Trạm Phim", f"https://tramphim.top/tim-kiem?q={quote(clean_search)}")
                         link(view, "Google", f"https://www.google.com/search?q={quote(clean_search + ' xem phim vietsub')}")
                         link(view, "Search", f"https://www.google.com/search?q={quote(clean_search)}")
                     else:
@@ -1360,14 +1614,14 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
                             card.add_field(name="🔞 Riêng tư", value="`18+ Film` `Chỉ bạn thấy`", inline=True)
             elif kind in ('stories', 'manga'):
                 if is_random:
-                    card, view = await random_manga(session, user_id=ctx.author.id, tags=tags, is_nsfw=is_nsfw)
+                    card, view = await random_manga(session, user_id=ctx.author.id, guild_id=guild_id, tags=tags, is_nsfw=is_nsfw)
                 else:
-                    card, view = await manga(session, clean_search, is_nsfw=is_nsfw, prefetched_data=prefetched_manga_data)
+                    card, view = await manga(session, clean_search, guild_id=guild_id, is_nsfw=is_nsfw, prefetched_data=prefetched_manga_data)
             else:
                 if is_random:
-                    card, view = await random_book(session, user_id=ctx.author.id, tags=tags, is_nsfw=is_nsfw)
+                    card, view = await random_book(session, user_id=ctx.author.id, guild_id=guild_id, tags=tags, is_nsfw=is_nsfw)
                 else:
-                    card, view = await book(session, clean_search, is_nsfw=is_nsfw)
+                    card, view = await book(session, clean_search, guild_id=guild_id, is_nsfw=is_nsfw)
         await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_nsfw)
     except (discord.NotFound, discord.InteractionResponded):
         pass
