@@ -173,7 +173,7 @@ class Learn(commands.Cog):
             slug = _slugify(clean_topic) or "knowledge"
             title = topic.strip().title()
             category = "Khám phá Tri thức Tự do"
-            desc = f"Lộ trình và mạng lưới tài nguyên tuyển chọn cho chủ đề **{title}**."
+            desc = f"Lộ trình và mạng lưới tài nguyên cho chủ đề {title}."
             steps = [
                 f"1. Nhập môn & Khái niệm cốt lõi của {title}",
                 f"2. Thực hành kiến thức nền tảng và bài tập nhỏ",
@@ -183,38 +183,38 @@ class Learn(commands.Cog):
             roadmap_url = f"https://roadmap.sh/{slug}"
             learn_url = f"https://learn-anything.xyz/{slug}"
             docs_url = f"https://www.google.com/search?q={quote(title + ' official documentation free')}"
-            free_guides = f"• [Google Books / Tài liệu mở](https://www.google.com/search?q={quote(title + ' free tutorial guide')})"
+            free_guides = f"• [Hướng dẫn tự học]({docs_url})"
 
         # 2. Check if server library has matching books
         server_books = await search_curated_resources(guild_id, kind="book", query=clean_topic, limit=2)
 
-        # 3. Build Embed
+        # 3. Build Embed (Harmonized with /book and /manga style)
         embed = discord.Embed(
-            title=f"🧠 LỘ TRÌNH HỌC TẬP: {title.upper()}",
-            description=f"*{desc}*\n**Chuyên mục:** `{category}` · Tuyển chọn bởi Roadmap.sh & Learn Anything",
-            color=discord.Colour(0x57F287),
+            title=f"Lộ trình: {title}",
+            description=f"*{desc}*\n**Chuyên mục:** {category}",
+            color=0x5865F2,
         )
 
         steps_text = "\n".join(f"• **{s}**" if s.startswith("1.") else f"• {s}" for s in steps)
-        embed.add_field(name="📌 Các chặng rèn luyện cốt lõi", value=steps_text, inline=False)
+        embed.add_field(name="Lộ trình cốt lõi", value=steps_text, inline=False)
 
-        res_text = f"{free_guides}\n• [Tài liệu chính thức Docs]({docs_url})"
+        res_text = f"{free_guides}\n• [Tài liệu chính thức (Docs)]({docs_url})"
         if server_books:
             b_lines = [f"• Sách Server: [{b['title']}]({b['url']})" for b in server_books]
             res_text += "\n" + "\n".join(b_lines)
-        embed.add_field(name="📚 Nguồn học miễn phí 100% (Không bẫy phí)", value=res_text, inline=False)
+        embed.add_field(name="Tài nguyên tham khảo", value=res_text, inline=False)
 
         embed.set_footer(
-            text="💡 Kỷ luật mỗi ngày: Dùng /done study để ghi nhận tiến độ vào Streak và Dashboard!"
+            text="Nguồn: Roadmap.sh & Learn Anything · Lộ trình tri thức mở"
         )
 
-        # 4. Interactive Links View
+        # 4. Interactive Links View (Clean & concise labels like /book and /manga)
         view = discord.ui.View(timeout=None)
         if roadmap_url:
-            view.add_item(discord.ui.Button(label="Chi tiết (Roadmap.sh)", url=roadmap_url, style=discord.ButtonStyle.link, emoji="🗺️"))
-        view.add_item(discord.ui.Button(label="Bản đồ mở (Learn Anything)", url=learn_url, style=discord.ButtonStyle.link, emoji="🌐"))
-        view.add_item(discord.ui.Button(label="Tài liệu gốc (Docs)", url=docs_url, style=discord.ButtonStyle.link, emoji="📖"))
-        view.add_item(discord.ui.Button(label="Kho sách Server (/book)", url=f"https://www.google.com/search?q={quote(title + ' sách ebook hay')}", style=discord.ButtonStyle.link, emoji="📚"))
+            view.add_item(discord.ui.Button(label="Roadmap", url=roadmap_url, style=discord.ButtonStyle.link))
+        view.add_item(discord.ui.Button(label="Learn Anything", url=learn_url, style=discord.ButtonStyle.link))
+        view.add_item(discord.ui.Button(label="Docs", url=docs_url, style=discord.ButtonStyle.link))
+        view.add_item(discord.ui.Button(label="Search", url=f"https://www.google.com/search?q={quote(title + ' tutorial')}", style=discord.ButtonStyle.link))
 
         await ctx.send(embed=embed, view=view)
 
