@@ -415,7 +415,8 @@ class ReminderScheduler(commands.Cog):
                         timestamp=local_now(),
                     )
                     c_embed.set_image(url="attachment://calendar_month.png")
-                    await cal_ch.send(embed=c_embed, file=file)
+                    from cogs.calendar_sync import CalendarBoardView
+                    await cal_ch.send(embed=c_embed, file=file, view=CalendarBoardView(self.bot))
             except Exception as e:
                 print(f"[DailyReset] calender refresh error: {e}")
 

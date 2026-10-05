@@ -155,7 +155,7 @@ class CalendarSync(commands.Cog):
                         timestamp=local_now(),
                     )
                     c_embed.set_image(url="attachment://calendar_month.png")
-                    await cal_ch.send(embed=c_embed, file=file)
+                    await cal_ch.send(embed=c_embed, file=file, view=CalendarBoardView(self.bot))
         except Exception as e:
             await ctx.send(f"Lỗi khi đồng bộ lịch: `{e}`", ephemeral=True)
 
@@ -192,5 +192,85 @@ class CalendarSync(commands.Cog):
         await ctx.reply(embed=embed, ephemeral=True)
 
 
+class CalendarBoardView(discord.ui.View):
+    """Persistent interactive view for the public #calendar channel."""
+
+    def __init__(self, bot=None):
+        super().__init__(timeout=None)
+        self.bot = bot
+
+    @discord.ui.button(
+        label="Mở Calendar",
+        emoji="📅",
+        style=discord.ButtonStyle.primary,
+        custom_id="cal_board_open_calendar",
+    )
+    async def btn_open_calendar(self, interaction: discord.Interaction, button: discord.ui.Button):
+        from cogs.panel_hub import handle_calendar
+        await handle_calendar(interaction)
+
+    @discord.ui.button(
+        label="Dashboard",
+        emoji="📊",
+        style=discord.ButtonStyle.secondary,
+        custom_id="cal_board_open_dashboard",
+    )
+    async def btn_open_dashboard(self, interaction: discord.Interaction, button: discord.ui.Button):
+        from web.dashboard import create_page_view
+        await interaction.response.send_message(
+            "📊 **Nhấn nút bên dưới để mở Dashboard cá nhân:**",
+            view=create_page_view(interaction.user.id, only="dashboard"),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
+        label="Đặt Giờ Bận",
+        emoji="⏰",
+        style=discord.ButtonStyle.secondary,
+        custom_id="cal_board_set_busy",
+    )
+    async def btn_set_busy(self, interaction: discord.Interaction, button: discord.ui.Button):
+        from cogs.panel_hub import TimeSettingsView, _require_allowed
+        if not await _require_allowed(interaction):
+            return
+        await interaction.response.send_message(
+            "⏰ **Chọn cách thiết lập khung giờ bận:**",
+            view=TimeSettingsView(),
+            ephemeral=True,
+        )
+
+    @discord.ui.button(
+        label="Đồng bộ Lịch",
+        emoji="🔄",
+        style=discord.ButtonStyle.secondary,
+        custom_id="cal_board_sync",
+    )
+    async def btn_sync(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True)
+        today_str = local_now().date().isoformat()
+        async with connection() as db:
+            saved_url = await get_setting(db, "calendar_ics_url")
+            rows = await db.execute_fetchall(
+                "SELECT discord_id, busy_date, start_time, end_time FROM busy_date_overrides "
+                "WHERE busy_date >= ? ORDER BY busy_date, start_time LIMIT 10",
+                (today_str,),
+            )
+        status_lines = []
+        for r in rows:
+            time_disp = "Cả ngày" if not r["start_time"] else f"{r['start_time']}–{r['end_time']}"
+            status_lines.append(f"• Ngày **{r['busy_date']}**: <@{r['discord_id']}> ({time_disp})")
+
+        status_text = "\n".join(status_lines) if status_lines else "*Hiện không có lịch bận nào sắp tới.*"
+        await interaction.followup.send(
+            f"🔄 **Trạng thái đồng bộ Google Calendar:**\n"
+            f"• Trạng thái: `{'Đã kết nối' if (saved_url or DEFAULT_CALENDAR_URL) else 'Chưa cấu hình'}`\n"
+            f"• Lịch bận sắp tới:\n{status_text}",
+            ephemeral=True,
+        )
+
+
 async def setup(bot):
-    await bot.add_cog(CalendarSync(bot))
+    cog = CalendarSync(bot)
+    await bot.add_cog(cog)
+    bot.add_view(CalendarBoardView(bot))
+

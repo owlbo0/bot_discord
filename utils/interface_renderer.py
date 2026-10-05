@@ -118,3 +118,16 @@ def render_tempvoice_interface_image() -> io.BytesIO:
     final_img.save(out, format="PNG", optimize=True)
     out.seek(0)
     return out
+
+
+def get_guide_panel_image() -> io.BytesIO:
+    """Return the 4-panel infographic guide card image as BytesIO."""
+    from pathlib import Path
+    guide_path = Path(__file__).resolve().parent.parent / "assets" / "guide_panel.png"
+    if guide_path.exists():
+        with open(guide_path, "rb") as f:
+            buf = io.BytesIO(f.read())
+            buf.seek(0)
+            return buf
+    return render_tempvoice_interface_image()
+

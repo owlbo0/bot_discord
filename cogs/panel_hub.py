@@ -21,7 +21,7 @@ from utils.stats_card import (
 )
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
-from utils.interface_renderer import render_tempvoice_interface_image
+from utils.interface_renderer import render_tempvoice_interface_image, get_guide_panel_image
 from utils.github_heatmap_renderer import render_github_heatmap
 from utils.streak_board import (
     update_member_streak_board,
@@ -785,7 +785,7 @@ def build_tempvoice_interface_embed() -> tuple[discord.Embed, discord.File]:
         description="Bảng Quản Trị Mục Tiêu & Rèn Luyện Thói Quen",
         color=discord.Colour(0xED4245),
     )
-    buf = render_tempvoice_interface_image()
+    buf = get_guide_panel_image()
     file = discord.File(buf, filename="interface_render.png")
     embed.set_image(url="attachment://interface_render.png")
     return embed, file
