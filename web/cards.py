@@ -8,6 +8,7 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit, parse_qs, quote
 import aiohttp
 import discord
+import unicodedata
 from db.database import (
     get_user_seen_media,
     record_user_seen_media,
@@ -609,7 +610,41 @@ class MovieView(discord.ui.View):
             await interaction.followup.send('Chưa lấy được gợi ý. Hãy thử lại sau.', ephemeral=True)
 
 
-def movie_card(d, owner):
+def _slugify(text: str) -> str:
+    s = unicodedata.normalize("NFKD", text or "")
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower()
+    s = s.replace("đ", "d").replace("Đ", "d")
+    s = re.sub(r"[^\w\s-]", "", s)
+    return re.sub(r"[-\s]+", "-", s).strip("-")
+
+
+async def resolve_movie_watch_link(data: dict, guild_id: str | int | None, search_query: str = "") -> tuple[str, str]:
+    """Tìm link xem phim từ Kho Server trước, nếu không có sẽ tự tạo link trực tiếp tới Trạm Phim."""
+    vn_title = data.get("title") or ""
+    orig_title = data.get("original_title") or ""
+    vn_slug = _slugify(vn_title)
+    orig_slug = _slugify(orig_title)
+    search_slug = _slugify(search_query)
+
+    # 1. Ưu tiên tìm trong kho curated_resources của server
+    candidates = [c for c in [search_query, vn_title, orig_title, vn_slug, orig_slug, search_slug] if c]
+    for cand in candidates:
+        matches = await search_curated_resources(guild_id, kind='movie', query=cand, limit=1)
+        if matches:
+            matched = matches[0]
+            url = matched.get("url", "")
+            domain = matched.get("domain", "")
+            label = "Trạm Phim" if "tramphim.top" in url else (domain if domain and "web" not in domain else "Xem phim")
+            return url, label
+
+    # 2. Nếu không có trong kho, tự động tạo link trực tiếp tới Trạm Phim
+    target_slug = vn_slug or orig_slug or search_slug
+    if target_slug:
+        return f"https://tramphim.top/phim/{target_slug}", "Trạm Phim"
+    return f"https://tramphim.top/tim-kiem?q={quote(vn_title or orig_title or search_query)}", "Trạm Phim"
+
+
+def movie_card(d, owner, watch_url: str | None = None, watch_label: str | None = None):
     movie_id = int(d['id'])
     date = d.get('release_date', '')
     url = f'https://www.themoviedb.org/movie/{movie_id}'
@@ -639,6 +674,8 @@ def movie_card(d, owner):
     video = next((v for v in d.get('videos', {}).get('results', []) if v.get('site') == 'YouTube' and v.get('type') == 'Trailer' and re.fullmatch(r'[\w-]+', v.get('key', ''))), None)
     if video:
         link(view, 'Trailer', 'https://www.youtube.com/watch?v=' + video['key'])
+    if watch_url:
+        link(view, watch_label or 'Trạm Phim', watch_url)
     link(view, 'TMDB', url)
     link(view, 'Search', f"https://www.google.com/search?q={quote(d.get('title', '') + ' xem phim vietsub')}")
     return card, view
@@ -878,7 +915,8 @@ async def random_movie(session, owner, tags=None, is_nsfw=False):
         await record_user_seen_media(owner, 'movie', str(movie_id))
         
     data = await tmdb(session, f"movie/{movie_id}", append_to_response="credits,videos,release_dates", include_video_language="vi,en,null")
-    card, view = movie_card(data, owner)
+    watch_url, watch_label = await resolve_movie_watch_link(data, None, data.get("title", ""))
+    card, view = movie_card(data, owner, watch_url=watch_url, watch_label=watch_label)
     card.title = f"[Đề xuất] {card.title}"
     if is_nsfw:
         card.color = 0xED4245
@@ -1278,7 +1316,12 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
         card.set_footer(text=f"Tài nguyên từ Kho {kind_label} của Server · Dùng /{kind_singular} list để xem tất cả")
 
         view = discord.ui.View(timeout=None)
-        btn_label = "Đọc truyện / Mở link" if kind_singular == 'manga' else ("Xem phim" if kind_singular == 'movie' else "Đọc sách / Tài liệu")
+        if kind_singular == 'movie':
+            btn_label = "Trạm Phim" if "tramphim.top" in curated_match.get("url", "") else "Xem phim"
+        elif kind_singular == 'manga':
+            btn_label = "Đọc truyện"
+        else:
+            btn_label = "Đọc sách"
         link(view, btn_label, curated_match["url"])
         link(view, "Google", f"https://www.google.com/search?q={quote(curated_match['title'])}")
         await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_nsfw)
@@ -1295,7 +1338,7 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
                         card_color = 0xED4245 if is_nsfw else 0xE74591
                         card = discord.Embed(
                             title=text(f"Tìm kiếm phim: {clean_search}", 250),
-                            description="TMDB chưa có sẵn bộ phim này trong cơ sở dữ liệu. Bạn có thể tìm kiếm xem phim trên Google.",
+                            description="TMDB chưa có sẵn bộ phim này trong cơ sở dữ liệu. Bạn có thể tìm kiếm xem phim trên Google hoặc Trạm Phim.",
                             color=card_color
                         )
                         if is_nsfw:
@@ -1305,11 +1348,13 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
                             footer_text += " · 🔒 Chế độ riêng tư 18+"
                         card.set_footer(text=footer_text)
                         view = discord.ui.View(timeout=None)
+                        link(view, "Trạm Phim", f"https://tramphim.top/tim-kiem?q={quote(clean_search)}")
                         link(view, "Google", f"https://www.google.com/search?q={quote(clean_search + ' xem phim vietsub')}")
                         link(view, "Search", f"https://www.google.com/search?q={quote(clean_search)}")
                     else:
                         data = await tmdb(session, f"movie/{int(result['results'][0]['id'])}", append_to_response='credits,videos,release_dates', include_video_language='vi,en,null')
-                        card, view = movie_card(data, ctx.author.id)
+                        watch_url, watch_label = await resolve_movie_watch_link(data, guild_id, clean_search)
+                        card, view = movie_card(data, ctx.author.id, watch_url=watch_url, watch_label=watch_label)
                         if is_nsfw:
                             card.color = 0xED4245
                             card.add_field(name="🔞 Riêng tư", value="`18+ Film` `Chỉ bạn thấy`", inline=True)

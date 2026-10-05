@@ -1,6 +1,7 @@
 """Unified helper for streaks, whitelist checking, and daily completions."""
 from __future__ import annotations
 
+import os
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
 import discord
@@ -9,14 +10,19 @@ from config import local_now, settings
 
 
 async def is_user_allowed(db, discord_id: str | int) -> bool:
-    """Check if a user is the Host or on the whitelist."""
+    """Check if a user is the Host, Maintainer, on the whitelist, or if tester mode is enabled."""
     uid = int(discord_id)
-    if uid == settings.host_id:
+    if uid in (settings.host_id, settings.maintainer_id) and uid != 0:
         return True
     row = await db.execute_fetchall(
         "SELECT 1 FROM allowed_users WHERE discord_id=?", (str(uid),)
     )
-    return bool(row)
+    if bool(row):
+        return True
+    # Mặc định bật chế độ thử nghiệm để mọi người trong server thử nghiệm đều dùng được
+    if os.getenv("ALLOW_ALL_TESTERS", "true").lower() in ("true", "1", "yes"):
+        return True
+    return False
 
 
 async def ensure_user_record(db, member: discord.User | discord.Member):
