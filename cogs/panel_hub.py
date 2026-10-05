@@ -451,7 +451,8 @@ async def handle_calendar(interaction: discord.Interaction):
             pass
 
     buf = render_month_calendar(today.year, today.month, busy_dates=busy_dates, today=today)
-    file = discord.File(buf, filename="calendar_month.png")
+    cal_filename = f"calendar_{today.year}_{today.month}_{int(time.time())}.png"
+    file = discord.File(buf, filename=cal_filename)
     recurring = recurring_rows[0] if recurring_rows else None
     recurring_text = (
         f"{recurring['start_time']}–{recurring['end_time']} mỗi ngày"
@@ -467,7 +468,7 @@ async def handle_calendar(interaction: discord.Interaction):
     )
     embed.add_field(name="Khung giờ bận lặp lại", value=recurring_text, inline=False)
     embed.add_field(name="Thay đổi riêng trong tháng", value=f"{len(busy_dates)} ngày", inline=False)
-    embed.set_image(url="attachment://calendar_month.png")
+    embed.set_image(url=f"attachment://{cal_filename}")
     embed.set_footer(text="UTC+7 · Dữ liệu đồng bộ với dashboard cá nhân")
     await interaction.followup.send(
         embed=embed,

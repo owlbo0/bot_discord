@@ -319,9 +319,53 @@ class Dashboard(commands.Cog):
     async def streak(self, ctx: commands.Context):
         await ctx.reply("Thống kê streak cá nhân.", view=self._page_view(ctx.author.id, "streak"), ephemeral=True)
 
-    @commands.hybrid_command(name="calendar", description="Mở lịch cá nhân dạng web")
+    @commands.hybrid_command(name="calendar", description="Xem lịch bận cá nhân và đồng bộ Google Calendar")
     async def calendar(self, ctx: commands.Context):
-        await ctx.reply("Lịch bận cá nhân.", view=self._page_view(ctx.author.id, "calendar"), ephemeral=True)
+        from utils.calendar_image import render_month_calendar
+        today = local_now().date()
+        uid = str(ctx.author.id)
+        async with connection() as db:
+            recurring_rows = await db.execute_fetchall(
+                "SELECT start_time, end_time FROM user_busy_schedule WHERE discord_id=?",
+                (uid,),
+            )
+            overrides = await db.execute_fetchall(
+                "SELECT busy_date, start_time, end_time FROM busy_date_overrides WHERE discord_id=?",
+                (uid,)
+            )
+        busy_dates = {}
+        for r in overrides:
+            try:
+                from datetime import date
+                b_date = date.fromisoformat(r["busy_date"])
+                if b_date.year == today.year and b_date.month == today.month:
+                    sh = int(r["start_time"].split(":")[0]) if r["start_time"] else 0
+                    eh = int(r["end_time"].split(":")[0]) if r["end_time"] else 23
+                    busy_dates.setdefault(b_date.day, []).append((sh, eh))
+            except Exception:
+                pass
+
+        buf = render_month_calendar(today.year, today.month, busy_dates=busy_dates, today=today)
+        cal_filename = f"calendar_{today.year}_{today.month}_{int(time.time())}.png"
+        file = discord.File(buf, filename=cal_filename)
+        recurring = recurring_rows[0] if recurring_rows else None
+        recurring_text = (
+            f"{recurring['start_time']}–{recurring['end_time']} mỗi ngày"
+            if recurring else "Chưa thiết lập"
+        )
+        embed = discord.Embed(
+            title=f"CALENDAR CÁ NHÂN · THÁNG {today.month}/{today.year}",
+            description=(
+                f"**{ctx.author.display_name}** · UTC+7\n"
+                "Các dấu màu trên lịch là những ngày có lịch bận riêng."
+            ),
+            color=discord.Colour(0x151515),
+        )
+        embed.add_field(name="Khung giờ bận lặp lại", value=recurring_text, inline=False)
+        embed.add_field(name="Thay đổi riêng trong tháng", value=f"{len(busy_dates)} ngày", inline=False)
+        embed.set_image(url=f"attachment://{cal_filename}")
+        embed.set_footer(text="UTC+7 · Dữ liệu đồng bộ với dashboard cá nhân")
+        await ctx.reply(embed=embed, file=file, view=self._page_view(ctx.author.id, "calendar"), ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

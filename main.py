@@ -29,7 +29,7 @@ class GrowthBot(commands.Bot):
         for extension in extensions:
             await self.load_extension(extension)
 
-        for extension in ("web.books", "web.stories", "web.movies", "web.dashboard"):
+        for extension in ("web.books", "web.stories", "web.movies", "web.dashboard", "web.learn"):
             try:
                 await self.load_extension(extension)
             except Exception:
