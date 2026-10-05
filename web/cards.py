@@ -920,27 +920,11 @@ async def random_book(session, user_id=None, tags=None, is_nsfw=False):
 
 
 async def send_links(ctx, query=None, kind='stories', add_url=None, delete_target=None):
-    # 0. Hỗ trợ tiền tố prefix command (vd: !manga one piece hoặc !manga add https://... hoặc !manga listdelete 1)
+    # 0. Hỗ trợ tiền tố prefix command (nếu không dùng Slash command)
     if ctx.interaction is None and ctx.message:
         raw_msg = ctx.message.content.partition(' ')[2].strip()
-        if raw_msg.lower().startswith(('add ', 'them ', 'add:')):
-            add_url = re.sub(r'^(add|them|add:)\s*', '', raw_msg, flags=re.I).strip()
-            query = None
-        elif re.match(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', raw_msg, flags=re.I):
-            delete_target = re.sub(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', '', raw_msg, flags=re.I).strip()
-            query = None
-        elif not query and not add_url and not delete_target:
+        if not query and not add_url and not delete_target:
             query = raw_msg
-
-    # Nếu người dùng gõ nhầm chữ "add [link]" vào ô query của Slash command
-    if query and query.lower().startswith(('add ', 'them ', 'add:')):
-        add_url = re.sub(r'^(add|them|add:)\s*', '', query, flags=re.I).strip()
-        query = None
-
-    # Nếu người dùng gõ "listdelete [stt/link]" hoặc "delete [stt/link]" vào ô query của Slash command
-    if query and re.match(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', query, flags=re.I):
-        delete_target = re.sub(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', '', query, flags=re.I).strip()
-        query = None
 
     query = (query or '').strip()
     guild_id = getattr(ctx.guild, 'id', 0) if ctx.guild else 0
