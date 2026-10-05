@@ -200,9 +200,10 @@ class CalendarBoardView(discord.ui.View):
         self.bot = bot
 
     @discord.ui.button(
-        label="Mở Calendar",
+        label="\u2800Calender\u2800",
         style=discord.ButtonStyle.primary,
         custom_id="cal_board_open_calendar",
+        row=0,
     )
     async def btn_open_calendar(self, interaction: discord.Interaction, button: discord.ui.Button):
         from cogs.panel_hub import handle_calendar
@@ -212,6 +213,7 @@ class CalendarBoardView(discord.ui.View):
         label="Dashboard",
         style=discord.ButtonStyle.secondary,
         custom_id="cal_board_open_dashboard",
+        row=0,
     )
     async def btn_open_dashboard(self, interaction: discord.Interaction, button: discord.ui.Button):
         from web.dashboard import create_page_view
@@ -222,9 +224,10 @@ class CalendarBoardView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Đặt Giờ Bận",
+        label="\u2800Set Time\u2800",
         style=discord.ButtonStyle.secondary,
         custom_id="cal_board_set_busy",
+        row=1,
     )
     async def btn_set_busy(self, interaction: discord.Interaction, button: discord.ui.Button):
         from cogs.panel_hub import TimeSettingsView, _require_allowed
@@ -237,9 +240,10 @@ class CalendarBoardView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="Đồng bộ Lịch",
+        label="\u2800\u2800Sync\u2800\u2800\u2800",
         style=discord.ButtonStyle.secondary,
         custom_id="cal_board_sync",
+        row=1,
     )
     async def btn_sync(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
