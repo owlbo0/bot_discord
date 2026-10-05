@@ -200,7 +200,7 @@ class CalendarBoardView(discord.ui.View):
         self.bot = bot
 
     @discord.ui.button(
-        label="\u2800Calender\u2800",
+        label="Calender",
         style=discord.ButtonStyle.primary,
         custom_id="cal_board_open_calendar",
         row=0,
@@ -224,10 +224,10 @@ class CalendarBoardView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="\u2800Set Time\u2800",
+        label="Set Time",
         style=discord.ButtonStyle.secondary,
         custom_id="cal_board_set_busy",
-        row=1,
+        row=0,
     )
     async def btn_set_busy(self, interaction: discord.Interaction, button: discord.ui.Button):
         from cogs.panel_hub import TimeSettingsView, _require_allowed
@@ -240,10 +240,10 @@ class CalendarBoardView(discord.ui.View):
         )
 
     @discord.ui.button(
-        label="\u2800\u2800Sync\u2800\u2800\u2800",
+        label="Sync",
         style=discord.ButtonStyle.secondary,
         custom_id="cal_board_sync",
-        row=1,
+        row=0,
     )
     async def btn_sync(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
