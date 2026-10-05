@@ -176,6 +176,11 @@ class VoiceTTS(commands.Cog):
     @commands.hybrid_command(name="voice", description="Cài đặt giọng đọc nữ theo quốc gia cho bot Xyallia")
     async def voice(self, ctx: commands.Context, country: str | None = None):
         """Cài đặt giọng đọc nữ theo quốc gia cho lệnh /speak."""
+        try:
+            await ctx.defer(ephemeral=True)
+        except (discord.NotFound, discord.InteractionResponded):
+            return
+
         if country:
             country_clean = country.lower().strip()
             if country_clean in FEMALE_VOICES:
@@ -191,10 +196,10 @@ class VoiceTTS(commands.Cog):
                     color=0x57F287,
                 )
                 embed.set_footer(text=f"Mã giọng: {info['id']} · Microsoft Edge Neural AI")
-                return await ctx.reply(embed=embed, ephemeral=True)
+                return await ctx.send(embed=embed, ephemeral=True)
             else:
                 valid_codes = ", ".join(f"`{k}` ({v['name']})" for k, v in FEMALE_VOICES.items())
-                return await ctx.reply(
+                return await ctx.send(
                     f"Mã quốc gia không hợp lệ. Hãy chọn: {valid_codes} hoặc chỉ cần gõ `/voice` để mở menu chọn trực quan.",
                     ephemeral=True,
                 )
@@ -213,18 +218,22 @@ class VoiceTTS(commands.Cog):
         )
         embed.set_footer(text="Mỗi thành viên có thể lưu một giọng đọc riêng biệt · Microsoft Edge TTS")
         view = VoiceView(current_key=current_key)
-        await ctx.reply(embed=embed, view=view, ephemeral=True)
+        await ctx.send(embed=embed, view=view, ephemeral=True)
 
     @commands.hybrid_command(name="speak", description="Phát giọng nói Text-to-Speech vào phòng thoại (Bot Xyallia)")
     async def speak(self, ctx: commands.Context, *, text: str):
         """Speak any text into the voice channel using natural Female TTS."""
+        try:
+            await ctx.defer(ephemeral=True)
+        except (discord.NotFound, discord.InteractionResponded):
+            return
+
         if not ctx.author.voice or not ctx.author.voice.channel:
-            return await ctx.reply(
+            return await ctx.send(
                 "Bạn cần ở trong một kênh thoại để dùng lệnh này.",
                 ephemeral=True,
             )
 
-        await ctx.defer(ephemeral=True)
         try:
             user_key = await get_user_voice(ctx.author.id)
             voice_info = FEMALE_VOICES.get(user_key, FEMALE_VOICES["vn"])
