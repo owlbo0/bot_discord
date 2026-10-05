@@ -94,13 +94,36 @@ class VoiceTTS(commands.Cog):
 
             vc: discord.VoiceClient | None = guild.voice_client
             try:
-                # 2. Connect or move Bot Xyallia to the voice channel
-                if not vc or not vc.is_connected():
-                    vc = await voice_channel.connect(reconnect=True, timeout=10)
-                elif vc.channel.id != voice_channel.id:
-                    await vc.move_to(voice_channel)
+                # 2. Kiểm tra quyền của Bot trong kênh thoại
+                me = guild.me or guild.get_member(self.bot.user.id)
+                if me:
+                    perms = voice_channel.permissions_for(me)
+                    if not perms.connect:
+                        return False, "Bot chưa được cấp quyền Kết nối (Connect) vào kênh thoại này."
+                    if not perms.speak:
+                        return False, "Bot chưa được cấp quyền Nói (Speak) trong kênh thoại này."
 
-                # 3. Synthesize TTS
+                # 3. Dọn dẹp trạng thái kết nối cũ nếu bị kẹt (chống lỗi Already connected)
+                if vc is not None:
+                    if not vc.is_connected():
+                        try:
+                            await vc.disconnect(force=True)
+                        except Exception:
+                            pass
+                        vc = None
+                    elif vc.channel.id != voice_channel.id:
+                        await vc.move_to(voice_channel)
+
+                # 4. Kết nối an toàn với timeout 25s
+                if not vc or not vc.is_connected():
+                    if guild.voice_client is not None and not guild.voice_client.is_connected():
+                        try:
+                            await guild.voice_client.disconnect(force=True)
+                        except Exception:
+                            pass
+                    vc = await voice_channel.connect(reconnect=True, timeout=25.0)
+
+                # 5. Synthesize TTS
                 mp3_path = await synthesize_vietnamese_tts(message, voice=real_voice)
                 source = create_local_audio_source(mp3_path, volume=1.0)
 
@@ -122,18 +145,26 @@ class VoiceTTS(commands.Cog):
 
                 vc.play(source, after=_after)
                 await done_event.wait()
-                return True
+                return True, ""
 
             except Exception as e:
                 print(f"[Xyallia TTS] Error during speak_message: {e}")
-                return False
+                if vc:
+                    try:
+                        await vc.disconnect(force=True)
+                    except Exception:
+                        pass
+                return False, str(e)
 
             finally:
-                # 4. Restore Kiki's music volume immediately after TTS finishes
+                # 6. Restore Kiki's music volume immediately after TTS finishes
                 if was_ducked and music_voice.voice_player_mgr:
-                    music_voice.voice_player_mgr.restore_volume(guild.id)
+                    try:
+                        music_voice.voice_player_mgr.restore_volume(guild.id)
+                    except Exception:
+                        pass
 
-                # 5. Auto disconnect Xyallia after speech if requested
+                # 7. Auto disconnect Xyallia after speech if requested
                 if auto_disconnect and vc and vc.is_connected():
                     await asyncio.sleep(2)
                     if not vc.is_playing():
@@ -199,7 +230,7 @@ class VoiceTTS(commands.Cog):
             voice_info = FEMALE_VOICES.get(user_key, FEMALE_VOICES["vn"])
             voice_id = voice_info["id"]
 
-            success = await self.speak_message(
+            success, err_msg = await self.speak_message(
                 voice_channel=ctx.author.voice.channel,
                 message=text,
                 voice=voice_id,
@@ -211,7 +242,8 @@ class VoiceTTS(commands.Cog):
                     ephemeral=True,
                 )
             else:
-                await ctx.send("Không thể phát giọng nói vào phòng thoại.", ephemeral=True)
+                err_detail = f": `{err_msg}`" if err_msg else ""
+                await ctx.send(f"Không thể phát giọng nói vào phòng thoại{err_detail}.", ephemeral=True)
         except Exception as e:
             await ctx.send(f"Lỗi phát giọng nói: `{e}`", ephemeral=True)
 
