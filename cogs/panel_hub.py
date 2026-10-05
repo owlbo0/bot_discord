@@ -29,6 +29,7 @@ from utils.streak_board import (
     remove_member_streak_card,
 )
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
+from web.dashboard import create_page_view
 
 CATEGORY_INFO = {
     "meal": {"label": "Meal", "emoji": "🍲", "hint": "VD: 2 (tự hiểu 2 bữa)", "unit": "bữa"},
@@ -385,9 +386,10 @@ async def handle_streak(interaction: discord.Interaction):
         curr_streak = await refresh_user_streak(db, uid, today)
         user_row = await db.execute_fetchall("SELECT max_streak FROM users WHERE discord_id=?", (uid,))
         max_streak = user_row[0]["max_streak"] if user_row else curr_streak
+        mascot_url = await get_setting(db, "mascot_avatar_url")
 
     daily_scores = {r["calendar_date"]: r["done_count"] for r in history_rows}
-    mascot_url = await get_setting("mascot_avatar_url") or (
+    mascot_url = mascot_url or (
         str(interaction.client.user.display_avatar.url) if interaction.client.user else None
     )
 
@@ -409,9 +411,17 @@ async def handle_streak(interaction: discord.Interaction):
         max_streak=max_streak,
         mascot_url=mascot_url,
     )
+    embed.title = "STREAK CÁ NHÂN · 24 TUẦN"
+    embed.color = discord.Colour(0x151515)
     embed.set_image(url="attachment://github_heatmap.png")
+    embed.set_footer(text="UTC+7 · Dữ liệu đồng bộ với dashboard cá nhân")
 
-    await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+    await interaction.followup.send(
+        embed=embed,
+        file=file,
+        view=create_page_view(interaction.user.id, only="streak"),
+        ephemeral=True,
+    )
 
 
 async def handle_calendar(interaction: discord.Interaction):
@@ -421,6 +431,10 @@ async def handle_calendar(interaction: discord.Interaction):
     today = local_now().date()
     uid = str(interaction.user.id)
     async with connection() as db:
+        recurring_rows = await db.execute_fetchall(
+            "SELECT start_time, end_time FROM user_busy_schedule WHERE discord_id=?",
+            (uid,),
+        )
         overrides = await db.execute_fetchall(
             "SELECT busy_date, start_time, end_time FROM busy_date_overrides WHERE discord_id=?",
             (uid,)
@@ -438,13 +452,29 @@ async def handle_calendar(interaction: discord.Interaction):
 
     buf = render_month_calendar(today.year, today.month, busy_dates=busy_dates, today=today)
     file = discord.File(buf, filename="calendar_month.png")
-    embed = discord.Embed(
-        title=f"📅 LỊCH TRÌNH THÁNG {today.month}/{today.year}",
-        description=f"Lịch tháng của **{interaction.user.display_name}**.\nCác chấm đỏ thể hiện khung giờ bận bạn đã đăng ký.",
-        color=discord.Colour.blurple(),
+    recurring = recurring_rows[0] if recurring_rows else None
+    recurring_text = (
+        f"{recurring['start_time']}–{recurring['end_time']} mỗi ngày"
+        if recurring else "Chưa thiết lập"
     )
+    embed = discord.Embed(
+        title=f"CALENDAR CÁ NHÂN · THÁNG {today.month}/{today.year}",
+        description=(
+            f"**{interaction.user.display_name}** · UTC+7\n"
+            "Các dấu màu trên lịch là những ngày có lịch bận riêng."
+        ),
+        color=discord.Colour(0x151515),
+    )
+    embed.add_field(name="Khung giờ bận lặp lại", value=recurring_text, inline=False)
+    embed.add_field(name="Thay đổi riêng trong tháng", value=f"{len(busy_dates)} ngày", inline=False)
     embed.set_image(url="attachment://calendar_month.png")
-    await interaction.followup.send(embed=embed, file=file, ephemeral=True)
+    embed.set_footer(text="UTC+7 · Dữ liệu đồng bộ với dashboard cá nhân")
+    await interaction.followup.send(
+        embed=embed,
+        file=file,
+        view=create_page_view(interaction.user.id, only="calendar"),
+        ephemeral=True,
+    )
 
 
 async def handle_reset(interaction: discord.Interaction):
@@ -487,9 +517,9 @@ async def handle_delete(interaction: discord.Interaction):
 async def handle_rule(interaction: discord.Interaction):
     """Detailed popup guide explaining all buttons and rules."""
     embed = discord.Embed(
-        title="QUY TẮC & HƯỚNG DẪN BẢNG ĐIỀU KHIỂN",
-        description="Chi tiết các nút bấm trên giao diện và quy tắc thử thách:",
-        color=discord.Colour(0xED4245),
+        title="HƯỚNG DẪN · BẢNG ĐIỀU KHIỂN",
+        description=f"**{interaction.user.display_name}** · Hệ thống thói quen UTC+7",
+        color=discord.Colour(0x151515),
         timestamp=local_now(),
     )
     embed.add_field(
@@ -546,8 +576,12 @@ async def handle_rule(interaction: discord.Interaction):
         ),
         inline=False,
     )
-    embed.set_footer(text="Mọi thao tác cá nhân đều là phản hồi riêng tư chỉ bạn nhìn thấy.")
-    await interaction.response.send_message(embed=embed, ephemeral=True)
+    embed.set_footer(text="Mọi thao tác cá nhân là phản hồi riêng tư · Dữ liệu đồng bộ với web")
+    await interaction.response.send_message(
+        embed=embed,
+        view=create_page_view(interaction.user.id, only="guide"),
+        ephemeral=True,
+    )
 
 
 async def handle_end(interaction: discord.Interaction):
@@ -598,11 +632,11 @@ async def build_dashboard_embed(
     - Top-right thumbnail: Custom mascot or avatar (like Dank Memer fish).
     - Dynamic color: 0x57F287 (running) / 0x99AAB5 (not started).
     """
-    color = 0x57F287 if is_running else 0x99AAB5
+    color = 0x151515
     status_badge = "🟢 **Đang hoạt động**" if is_running else "⚪ **Chưa bắt đầu**"
 
     embed = discord.Embed(
-        title="✨ BẢNG ĐIỀU KHIỂN NHIỆM VỤ & THỬ THÁCH",
+        title="DASHBOARD CÁ NHÂN" if user else "DASHBOARD NHIỆM VỤ & THỬ THÁCH",
         description=(
             f"**Trạng thái:** {status_badge}\n\n"
             "Không gian rèn luyện thói quen và duy trì chuỗi Streak mỗi ngày.\n"
@@ -852,10 +886,9 @@ class PanelHub(commands.Cog):
                     print(f"[SetupCategory] Error: {e}")
                     category = None
 
-            # Dedicated channels: huongdan, streak, calender, deadline, music, movie, manga, book
+            # Dedicated channels: huongdan, calender, deadline, music, movie, manga, book
             required_channels = [
                 ("huongdan", "🧭・huong-dan"),
-                ("streak", "🔥・streak"),
                 ("calendar", "📅・calender"),
                 ("deadline", "🚨・deadline"),
                 ("music", "🎵・music"),
@@ -923,9 +956,6 @@ class PanelHub(commands.Cog):
         new_msg = await target_channel.send(embed=embed, file=file, view=view)
         async with connection() as db:
             await set_setting(db, "panel_message_id", str(new_msg.id))
-
-        # 2. Auto-sync GitHub Contribution Heatmap cards for ALL members into #streak
-        synced_cards = await sync_all_streak_cards(self.bot, guild)
 
         await ctx.send("Đã thực hiện thiết lập hệ thống kênh thành công.", ephemeral=True)
 

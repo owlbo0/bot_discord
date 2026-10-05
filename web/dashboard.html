@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mission Dashboard</title>
+<title>Mission Dashboard</title><link rel="stylesheet" href="/theme.css">
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&display=swap');
 :root{--ink:#151515;--paper:#f5f2e9;--card:#fff;--orange:#ee6b22;--radius:13px}
@@ -10,12 +10,15 @@
 .focus{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.focus div{border:2px solid #333;border-radius:10px;padding:12px;background:#fff}.focus b{display:block;font-size:21px;margin-top:5px}
 .goals{display:grid;gap:11px}.goal-head{display:flex;justify-content:space-between;gap:8px}.bar{height:14px;border:2px solid #222;border-radius:6px;background:#eee;margin-top:6px;overflow:hidden}.bar i{height:100%;display:block;width:0;border-right:2px solid #111;transition:width .9s cubic-bezier(.2,.8,.2,1)}
 .matrix-card{position:relative;padding-top:14px;padding-bottom:42px}.matrix-wrap{overflow-x:auto;overflow-y:hidden;padding:2px 2px 8px}.matrix{display:grid;gap:4px;min-width:690px}.matrix-row{display:grid;grid-template-columns:125px repeat(30,minmax(13px,1fr));gap:3px;align-items:center}.cell{aspect-ratio:1;border:1px solid #999;border-radius:3px;background:#eee;transition:transform .15s}.cell:hover{transform:scale(1.35);outline:2px solid #111;z-index:2}.p25{background:#ffd6b8}.p50{background:#ffad72}.p75{background:#f47b31}.p100{background:#d94d0b}.label{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.matrix-legend{position:absolute;right:14px;bottom:13px;display:flex;align-items:center;gap:10px;font-size:11px;color:#666}.matrix-legend span{display:flex;align-items:center;gap:4px}.swatch{width:13px;height:13px;border:1px solid #777;border-radius:3px}.swatch.zero{background:#eee}.swatch.p25{background:#ffd6b8}.swatch.p50{background:#ffad72}.swatch.p75{background:#f47b31}.swatch.p100{background:#d94d0b}
-.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin-top:11px}.metric{padding:12px}.metric-head{display:flex;justify-content:space-between;align-items:start;gap:8px}.metric h3{margin:0;font-size:15px}.metric small{color:#777;font-weight:500}.pill{border:2px solid #111;border-radius:7px;padding:3px 8px;background:#fff;white-space:nowrap}.chart-box{position:relative}.mini-chart{display:block;width:100%;height:160px;margin-top:4px}.chart-head{display:flex;justify-content:space-between;gap:8px}.ranges button{font:inherit;background:#fff;border:1.5px solid #222;border-radius:6px;padding:4px 9px;cursor:pointer}.ranges button.active{background:#222;color:#fff}.radar-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:11px;margin-top:11px}.chart{width:100%;height:245px;display:block}.tooltip{position:absolute;display:none;pointer-events:none;z-index:8;transform:translate(-50%,-110%);background:#111;color:#fff;border-radius:7px;padding:6px 8px;font-size:11px;line-height:1.35;white-space:nowrap;box-shadow:2px 2px 0 rgba(0,0,0,.2)}.empty{display:grid;place-items:center;height:150px;color:#888}.foot{text-align:center;padding:15px;color:#777;font-size:12px;font-weight:500}
+.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin-top:11px}.metric{padding:12px}.metric-head{display:flex;justify-content:space-between;align-items:start;gap:8px}.metric h3{margin:0;font-size:15px}.metric small{color:#777;font-weight:500}.pill{border:2px solid #111;border-radius:7px;padding:3px 8px;background:#fff;white-space:nowrap}.chart-box{position:relative}.mini-chart{display:block;width:100%;height:175px;margin-top:4px}.chart-head{display:flex;justify-content:space-between;gap:8px}.ranges button{font:inherit;background:#fff;border:1.5px solid #222;border-radius:6px;padding:4px 9px;cursor:pointer}.ranges button.active{background:#222;color:#fff}.radar-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:11px;margin-top:11px}.chart{width:100%;height:260px;display:block}.tooltip{position:absolute;display:none;pointer-events:none;z-index:8;background:#111;color:#fff;border-radius:8px;padding:7px 9px;font-size:11px;line-height:1.35;white-space:nowrap;box-shadow:2px 2px 0 rgba(0,0,0,.2)}.empty{display:grid;place-items:center;height:150px;color:#888}.foot{text-align:center;padding:15px;color:#777;font-size:12px;font-weight:500}
+.data-warning{margin:0 0 11px;padding:11px 13px;border:2px solid #151515;border-radius:10px;background:#ffd6b8}.data-warning[hidden]{display:none}
 @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 @media(max-width:1050px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.grid,.radar-grid,.metric-grid{grid-template-columns:1fr}.focus{grid-template-columns:1fr}.page{padding:8px}.head{align-items:start;gap:8px}.head h1{font-size:20px}.matrix-card{padding-bottom:14px}.matrix-legend{position:static;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main class="page">
+<nav class="nav"><a class="active" href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a></nav>
+<div class="data-warning" id="dataWarning" hidden></div>
 <div class="head"><div><h1 id="user"></h1><div class="muted">Dashboard cá nhân · UTC+7</div></div><b id="today"></b></div>
 <section class="grid"><div class="stack">
  <article class="card"><h2>Focus</h2><div class="focus"><div>Chuỗi hiện tại<b id="streak">0</b></div><div>Kỷ lục<b id="maxStreak">0</b></div><div>Mục tiêu hôm nay<b id="goalCount">0</b></div></div></article>
@@ -26,19 +29,99 @@
 <article class="card"><h2>Cân bằng mục tiêu · 30 ngày</h2><canvas class="chart" id="radar"></canvas></article></section>
 <div class="foot">Study/Gym dùng thời gian tích lũy. Meal, Drink, Sleep và các mục khác dùng trạng thái hoàn thành mỗi ngày.</div></main>
 <script>
-const D=__DASHBOARD_DATA__, $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const raw=__DASHBOARD_DATA__,D=raw&&Array.isArray(raw.goals)?raw:{found:false,username:'Không nhận được dữ liệu',today:'',streak:0,maxStreak:0,goals:[],dates:[],series:{},categorySeries:{},matrix:[],radar:[]},$=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+if(!D.found){const warning=$('dataWarning');warning.hidden=false;warning.textContent='Không tìm thấy hồ sơ Discord cho liên kết này. Hãy quay lại Discord và dùng /db để tạo liên kết cá nhân mới.'}
 $('user').textContent=D.username;$('today').textContent=D.today;$('streak').textContent=D.streak+' ngày';$('maxStreak').textContent=D.maxStreak+' ngày';$('goalCount').textContent=D.goals.length;
 $('goals').innerHTML=D.goals.length?D.goals.map(g=>`<div><div class="goal-head"><b>${esc(g.name)}</b><span>${g.progress}% · ${esc(g.target)}</span></div><div class="bar"><i data-width="${g.progress}" style="background:${g.color}"></i></div></div>`).join(''):'<div class="empty">Chưa thiết lập mục tiêu</div>';
 requestAnimationFrame(()=>document.querySelectorAll('[data-width]').forEach(x=>x.style.width=x.dataset.width+'%'));
 const cls=p=>p>=100?'p100':p>=75?'p75':p>=50?'p50':p>=25?'p25':'';$('matrix').innerHTML=D.matrix.length?D.matrix.map(r=>`<div class="matrix-row"><b class="label">${esc(r.name)}</b>${r.values.map(v=>`<span class="cell ${cls(v)}" title="${v}%"></span>`).join('')}</div>`).join(''):'<div class="empty">Chưa có dữ liệu</div>';
 function fit(c){const ratio=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*ratio;c.height=h*ratio;const x=c.getContext('2d');x.scale(ratio,ratio);return{x,w,h}}
 function curve(x,pts){if(!pts.length)return;x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++){const p=pts[i-1],q=pts[i],mx=(p[0]+q[0])/2;x.bezierCurveTo(mx,p[1],mx,q[1],q[0],q[1])}}
-function roundedPolygon(x,pts){if(!pts.length)return;const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];x.beginPath();const start=mid(pts.at(-1),pts[0]);x.moveTo(start[0],start[1]);pts.forEach((p,i)=>{const next=pts[(i+1)%pts.length],m=mid(p,next);x.quadraticCurveTo(p[0],p[1],m[0],m[1])});x.closePath()}
-function drawLine(canvas,values,color,progress=1,maxValue=100,hover=-1){const{x,w,h}=fit(canvas),pad=24,count=Math.min(values.length,Math.max(2,Math.ceil(values.length*progress))),a=values.slice(0,count),max=Math.max(maxValue,...a),pts=a.map((v,i)=>[pad+(w-2*pad)*i/Math.max(1,values.length-1),h-pad-v/max*(h-2*pad)]);x.clearRect(0,0,w,h);x.strokeStyle='#ddd';x.lineWidth=1;for(let i=0;i<5;i++){let y=pad+(h-2*pad)*i/4;x.beginPath();x.moveTo(pad,y);x.lineTo(w-pad,y);x.stroke()}if(pts.length){curve(x,pts);x.lineTo(pts.at(-1)[0],h-pad);x.lineTo(pts[0][0],h-pad);x.closePath();const g=x.createLinearGradient(0,pad,0,h);g.addColorStop(0,color+'b5');g.addColorStop(1,color+'08');x.fillStyle=g;x.fill();curve(x,pts);x.strokeStyle='#111';x.lineWidth=2.6;x.lineCap='round';x.lineJoin='round';x.stroke();if(hover>=0&&hover<pts.length){const p=pts[hover];x.strokeStyle='rgba(0,0,0,.28)';x.lineWidth=1;x.beginPath();x.moveTo(p[0],pad);x.lineTo(p[0],h-pad);x.stroke();x.fillStyle='#fff';x.strokeStyle='#111';x.lineWidth=2.5;x.beginPath();x.arc(p[0],p[1],5,0,Math.PI*2);x.fill();x.stroke()}else{const p=pts.at(-1);x.fillStyle='#111';x.beginPath();x.arc(p[0],p[1],3.2,0,Math.PI*2);x.fill()}}return{pad,w,h,max}}
-function animateLine(canvas,values,color,max=100){let start=performance.now();function frame(now){let p=Math.min(1,(now-start)/650);drawLine(canvas,values,color,1-(1-p)**3,max);if(p<1)requestAnimationFrame(frame)}requestAnimationFrame(frame)}
-function hoverLine(canvas,tip,values,dates,color,formatter,max=100){canvas.onmousemove=e=>{if(!values.length)return;const r=canvas.getBoundingClientRect(),pad=24,usable=Math.max(1,r.width-2*pad),raw=Math.round((e.clientX-r.left-pad)/usable*(values.length-1)),i=Math.max(0,Math.min(values.length-1,raw));drawLine(canvas,values,color,1,max,i);const x=pad+usable*i/Math.max(1,values.length-1);tip.style.display='block';tip.style.left=x+'px';tip.style.top=Math.max(32,e.clientY-r.top)+'px';tip.innerHTML=`<b>${esc(dates[i]||'')}</b><br>${formatter(values[i],i)}`};canvas.onmouseleave=()=>{tip.style.display='none';drawLine(canvas,values,color,1,max)}}
-function buildMetrics(days){const dates=D.dates.slice(-days);$('metricGrid').innerHTML=D.goals.map((g,i)=>`<article class="card metric"><div class="metric-head"><div><h3>${esc(g.name)}</h3><small>${esc(g.metric)}</small></div><span class="pill">${g.progress}%</span></div><div class="chart-box"><canvas class="mini-chart" id="metric-${i}"></canvas><div class="tooltip" id="metric-tip-${i}"></div></div></article>`).join('');D.goals.forEach((g,i)=>{const canvas=$('metric-'+i),tip=$('metric-tip-'+i),values=(D.categorySeries[g.key]||[]).slice(-days),hours=(D.series[g.key]||[]).slice(-days);animateLine(canvas,values,g.color,100);hoverLine(canvas,tip,values,dates,g.color,(v,n)=>hours.length?`${hours[n].toFixed(2)} giờ · ${v}%`:`${v}% hoàn thành`,100)})}
-function overview(days){const goals=D.goals,canvas=$('overview'),tip=$('overview-tip');if(!goals.length){fit(canvas).x.fillText('Chưa có dữ liệu',20,40);return}const dates=D.dates.slice(-days),avg=Array.from({length:days},(_,i)=>Math.round(goals.reduce((s,g)=>s+((D.categorySeries[g.key]||[]).slice(-days)[i]||0),0)/goals.length));drawLine(canvas,avg,'#ef6c22',1,100);hoverLine(canvas,tip,avg,dates,'#ef6c22',v=>`${v}% trung bình`,100)}
-function radar(){const{x,w,h}=fit($('radar')),last30=key=>(D.categorySeries[key]||[]).slice(-30),average=key=>{const a=last30(key);return a.length?Math.round(a.reduce((s,v)=>s+v,0)/30):0},a=[{name:'Learn',value:average('study')},{name:'Gym',value:average('gym')},{name:'Meal',value:average('meal')},{name:'Drink',value:average('drink')},{name:'Sleep',value:average('sleep')},{name:'Streak',value:Math.min(100,Math.round((D.streak||0)*100/30))}];x.clearRect(0,0,w,h);const cx=w/2,cy=h/2+7,r=Math.min(w,h)*.32,n=a.length;x.strokeStyle='#c7c7c7';x.lineWidth=1.2;x.lineJoin='round';for(let j=1;j<=5;j++){const grid=a.map((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*j/5;return[cx+Math.cos(z)*rr,cy+Math.sin(z)*rr]});roundedPolygon(x,grid);x.stroke()}a.forEach((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(z)*r,cy+Math.sin(z)*r);x.stroke()});const shape=a.map((q,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*q.value/100;return[cx+Math.cos(z)*rr,cy+Math.sin(z)*rr]});roundedPolygon(x,shape);x.fillStyle='rgba(220,157,200,.42)';x.fill();x.strokeStyle='#111';x.lineWidth=2.5;x.lineJoin='round';x.lineCap='round';x.stroke();shape.forEach(p=>{x.fillStyle='#fff';x.strokeStyle='#111';x.lineWidth=1.8;x.beginPath();x.arc(p[0],p[1],3.2,0,Math.PI*2);x.fill();x.stroke()});x.fillStyle='#333';x.font='600 12px Nunito, ui-rounded, system-ui';a.forEach((q,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,px=cx+Math.cos(z)*(r+22),py=cy+Math.sin(z)*(r+22);x.textAlign=px<cx-2?'right':px>cx+2?'left':'center';x.fillText(q.name+' '+(q.value/10).toFixed(1)+'/10',px,py)})}
+function shortDate(value){const p=String(value||'').split('-');return p.length===3?`${p[2]}/${p[1]}`:value}
+function drawLine(canvas,values,color,progress=1,maxValue=100,hover=-1,dates=[]){
+  const{x,w,h}=fit(canvas),left=28,right=18,top=20,bottom=34,base=h-bottom,
+       count=Math.min(values.length,Math.max(2,Math.ceil(values.length*progress))),
+       a=values.slice(0,count),max=Math.max(maxValue,...a),
+       pts=a.map((v,i)=>[left+(w-left-right)*i/Math.max(1,values.length-1),base-v/max*(base-top)]);
+  
+  x.clearRect(0,0,w,h);
+  x.strokeStyle='#ddd';x.lineWidth=1;
+  for(let i=0;i<5;i++){
+    let y=top+(base-top)*i/4;
+    x.beginPath();x.moveTo(left,y);x.lineTo(w-right,y);x.stroke();
+  }
+  
+  if(pts.length){
+    curve(x,pts);x.lineTo(pts.at(-1)[0],base);x.lineTo(pts[0][0],base);x.closePath();
+    const g=x.createLinearGradient(0,top,0,base);
+    g.addColorStop(0,color+'b5');g.addColorStop(1,color+'08');
+    x.fillStyle=g;x.fill();
+    curve(x,pts);
+    x.strokeStyle='#111';x.lineWidth=2.6;x.lineCap='round';x.lineJoin='round';x.stroke();
+    
+    // Nhận tọa độ liên tục {x, y} từ chuột thay vì chỉ nhận chỉ số ngày cứng
+    const hx = typeof hover==='object'&&hover ? hover.x : (hover>=0&&pts[hover] ? pts[hover][0] : null);
+    const hy = typeof hover==='object'&&hover ? hover.y : (hover>=0&&pts[hover] ? pts[hover][1] : null);
+    
+    if(hx!==null && hy!==null){
+      x.strokeStyle='rgba(0,0,0,.28)';x.lineWidth=1;
+      x.beginPath();x.moveTo(hx,top);x.lineTo(hx,base);x.stroke();
+      x.fillStyle='#fff';x.strokeStyle='#111';x.lineWidth=2.5;
+      x.beginPath();x.arc(hx,hy,5,0,Math.PI*2);x.fill();x.stroke();
+    } else {
+      const p=pts.at(-1);x.fillStyle='#111';x.beginPath();x.arc(p[0],p[1],3.2,0,Math.PI*2);x.fill();
+    }
+  }
+  
+  if(dates.length){
+    const marks=[0,.25,.5,.75,1].map(n=>Math.round((dates.length-1)*n)).filter((v,i,a)=>a.indexOf(v)===i);
+    x.fillStyle='#777';x.font='500 10px Nunito, ui-rounded, system-ui';
+    marks.forEach((idx,pos)=>{
+      const px=left+(w-left-right)*idx/Math.max(1,dates.length-1);
+      x.textAlign=pos===0?'left':pos===marks.length-1?'right':'center';
+      x.fillText(shortDate(dates[idx]),px,h-7);
+    });
+  }
+  return{left,right,top,bottom,base,w,h,max};
+}
+function animateLine(canvas,values,color,max=100,dates=[]){let start=performance.now();function frame(now){let p=Math.min(1,(now-start)/650);drawLine(canvas,values,color,1-(1-p)**3,max,-1,dates);if(p<1)requestAnimationFrame(frame)}requestAnimationFrame(frame)}
+function hoverLine(canvas,tip,values,dates,color,formatter,max=100){
+  canvas.onmousemove=e=>{
+    if(!values.length)return;
+    const r=canvas.getBoundingClientRect(),left=28,right=18,top=20,bottom=34,
+          usable=Math.max(1,r.width-left-right),
+          // 1. Tính vị trí chuột liên tục từng pixel
+          mouseX=Math.max(0,Math.min(usable,e.clientX-r.left-left)),
+          pos=mouseX/usable*Math.max(1,values.length-1),
+          i=Math.floor(pos),
+          t=pos-i,
+          // 2. Thuật toán làm mịn Smoothstep bám sát đường cong Bézier
+          s=t*t*(3-2*t),
+          v0=values[i]||0,
+          v1=values[Math.min(values.length-1,i+1)]||0,
+          // 3. Giá trị phần trăm nhảy mượt mà 100 -> 99 -> 98 -> ... -> 0
+          v=Math.round(v0+(v1-v0)*s),
+          pointX=left+mouseX,
+          base=r.height-bottom,
+          peak=Math.max(max,...values),
+          pointY=base-(v0+(v1-v0)*s)/peak*(base-top),
+          below=pointY<62;
+          
+    // 4. Truyền {x: pointX, y: pointY} để chấm tròn trượt dọc sườn dốc
+    drawLine(canvas,values,color,1,max,{x:pointX,y:pointY},dates);
+    tip.style.display='block';
+    tip.style.left=pointX+'px';
+    tip.style.top=(pointY+(below?12:-12))+'px';
+    tip.style.transform=below?'translate(-50%,0)':'translate(-50%,-100%)';
+    tip.innerHTML=`<b>${esc(dates[Math.round(pos)]||'')}</b><br>${formatter(v,Math.round(pos))}`;
+  };
+  canvas.onmouseleave=()=>{
+    tip.style.display='none';
+    drawLine(canvas,values,color,1,max,-1,dates);
+  };
+}
+function buildMetrics(days){const dates=D.dates.slice(-days);$('metricGrid').innerHTML=D.goals.map((g,i)=>`<article class="card metric"><div class="metric-head"><div><h3>${esc(g.name)}</h3><small>${esc(g.metric)}</small></div><span class="pill">${g.progress}%</span></div><div class="chart-box"><canvas class="mini-chart" id="metric-${i}"></canvas><div class="tooltip" id="metric-tip-${i}"></div></div></article>`).join('');D.goals.forEach((g,i)=>{const canvas=$('metric-'+i),tip=$('metric-tip-'+i),values=(D.categorySeries[g.key]||[]).slice(-days),hours=(D.series[g.key]||[]).slice(-days);animateLine(canvas,values,g.color,100,dates);hoverLine(canvas,tip,values,dates,g.color,(v,n)=>hours.length?`${Number(hours[n]||0).toFixed(2)} giờ · ${v}%`:`${v}% hoàn thành`,100)})}
+function overview(days){const goals=D.goals,canvas=$('overview'),tip=$('overview-tip');if(!goals.length){fit(canvas).x.fillText('Chưa có dữ liệu',20,40);return}const dates=D.dates.slice(-days),avg=Array.from({length:days},(_,i)=>Math.round(goals.reduce((s,g)=>s+((D.categorySeries[g.key]||[]).slice(-days)[i]||0),0)/goals.length));drawLine(canvas,avg,'#ef6c22',1,100,-1,dates);hoverLine(canvas,tip,avg,dates,'#ef6c22',v=>`${v}% trung bình`,100)}
+function radar(){const{x,w,h}=fit($('radar')),last30=key=>(D.categorySeries[key]||[]).slice(-30),average=key=>{const a=last30(key);return a.length?Math.round(a.reduce((s,v)=>s+v,0)/30):0},a=[{name:'Learn',value:average('study')},{name:'Gym',value:average('gym')},{name:'Meal',value:average('meal')},{name:'Drink',value:average('drink')},{name:'Sleep',value:average('sleep')},{name:'Streak',value:Math.min(100,Math.round((D.streak||0)*100/30))}];x.clearRect(0,0,w,h);const cx=w/2,cy=h/2+7,r=Math.min(w,h)*.33,n=a.length;x.strokeStyle='#c7c7c7';x.lineWidth=1.2;x.lineJoin='miter';for(let j=1;j<=5;j++){x.beginPath();a.forEach((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*j/5,px=cx+Math.cos(z)*rr,py=cy+Math.sin(z)*rr;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();x.stroke()}a.forEach((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(z)*r,cy+Math.sin(z)*r);x.stroke()});x.beginPath();a.forEach((q,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*q.value/100,px=cx+Math.cos(z)*rr,py=cy+Math.sin(z)*rr;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();x.fillStyle='rgba(220,157,200,.42)';x.fill();x.strokeStyle='#111';x.lineWidth=2.5;x.stroke();x.fillStyle='#333';x.font='600 12px Nunito, ui-rounded, system-ui';a.forEach((q,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,px=cx+Math.cos(z)*(r+22),py=cy+Math.sin(z)*(r+22);x.textAlign=px<cx-2?'right':px>cx+2?'left':'center';x.fillText(q.name+' '+(q.value/10).toFixed(1)+'/10',px,py)})}
 let days=30;function render(){buildMetrics(days);overview(days);radar()}document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{days=+b.dataset.days;document.querySelectorAll('[data-days]').forEach(x=>x.classList.toggle('active',x===b));render()});render();let timer;addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(render,120)});
 </script></body></html>
