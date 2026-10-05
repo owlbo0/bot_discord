@@ -95,17 +95,36 @@ async def dashboard_data(user_id: str) -> dict:
         return min(100, round(spent * 100 / target)) if target else 0
 
     today_str = today.isoformat()
-    goals = [{"name": c.capitalize(), "target": targets[c], "progress": percent(c, today_str)} for c in categories]
+    labels = {
+        "study": "Học tập", "gym": "Tập luyện", "drink": "Uống nước",
+        "meal": "Bữa ăn", "sleep": "Giấc ngủ",
+    }
+    colors = {
+        "study": "#f4ca64", "gym": "#84c8ad", "drink": "#80b8e8",
+        "meal": "#f3a676", "sleep": "#d99ac5",
+    }
+    goals = [
+        {
+            "key": c, "name": labels.get(c, c.capitalize()), "target": targets[c],
+            "progress": percent(c, today_str), "color": colors.get(c, "#b8b0e8"),
+            "metric": "Thời gian tích lũy" if c in ("study", "gym") else "Ngày hoàn thành",
+        }
+        for c in categories
+    ]
     series = {
         cat: [round(voice.get((cat, day), 0) / 3600, 2) for day in dates]
         for cat in ("study", "gym") if cat in targets
     }
+    category_series = {
+        cat: [percent(cat, day) for day in dates]
+        for cat in categories
+    }
     matrix_dates = dates[-30:]
-    matrix = [{"name": c.capitalize(), "values": [percent(c, d) for d in matrix_dates]} for c in categories]
+    matrix = [{"name": labels.get(c, c.capitalize()), "values": [percent(c, d) for d in matrix_dates]} for c in categories]
     radar = []
     for cat in categories:
         average = round(sum(percent(cat, d) for d in matrix_dates) / max(1, len(matrix_dates)))
-        radar.append({"name": cat.capitalize(), "value": average})
+        radar.append({"name": labels.get(cat, cat.capitalize()), "value": average})
     return {
         "username": user.get("username") or f"User {user_id}",
         "streak": int(user.get("current_streak") or 0),
@@ -114,6 +133,7 @@ async def dashboard_data(user_id: str) -> dict:
         "dates": dates,
         "goals": goals,
         "series": series,
+        "categorySeries": category_series,
         "matrixDates": matrix_dates,
         "matrix": matrix,
         "radar": radar,

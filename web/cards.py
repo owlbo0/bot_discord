@@ -23,9 +23,11 @@ class MediaError(Exception):
 
 NSFW_KEYWORDS = {
     '18+', 'nsfw', 'r18', 'r-18', 'hentai', 'ecchi', 'guro', 'erotica', 'adult', 'doujinshi',
-    'r-rated', 'incest', 'snuff', 'smut', 'ahegao', 'shotacon', 'lolicon', 'milf', 'bdsm',
+    'r-rated', 'incest', 'snuff', 'smut', 'ahegao', 'shotacon', 'lolicon', 'milf', 'dilf', 'bdsm',
     'gore', 'lewd', 'anal', 'blowjob', 'paizuri', 'uncensored', 'lactation', 'sex', 'yaoi', 'yuri',
-    'ntr', 'netorare', 'netori', 'futanari'
+    'ntr', 'netorare', 'netori', 'futanari', 'rape', 'pregnant', 'pregnancy', 'tentacle', 'tentacles',
+    'mindbreak', 'mind break', 'femdom', 'cheating', 'gangbang', 'creampie', 'bondage', 'sadism',
+    'masochism', 'crossdressing', 'monster', 'drugs'
 }
 
 TMDB_GENRE_MAP = {
@@ -57,8 +59,16 @@ ANILIST_GENRES = {
 
 ANILIST_TAG_MAP = {
     'ntr': 'Netorare', 'netorare': 'Netorare', 'netori': 'Netori',
-    'futanari': 'Futanari', 'bdsm': 'BDSM',
+    'futanari': 'Futanari', 'bdsm': 'BDSM', 'bondage': 'BDSM',
     'guro': 'Gore', 'gore': 'Gore', 'blood': 'Gore',
+    'rape': 'Rape', 'non-consensual': 'Rape', 'non consensual': 'Rape',
+    'pregnant': 'Pregnancy', 'pregnancy': 'Pregnancy', 'male pregnancy': 'Male Pregnancy',
+    'tentacle': 'Tentacles', 'tentacles': 'Tentacles',
+    'mindbreak': 'Mind Break', 'mind break': 'Mind Break',
+    'femdom': 'Femdom', 'cheating': 'Cheating',
+    'incest': 'Incest', 'milf': 'MILF', 'dilf': 'DILF',
+    'drugs': 'Drugs', 'ahegao': 'Ahegao',
+    'monster': 'Monster Girls', 'monster girls': 'Monster Girls',
     'isekai': 'Isekai', 'reincarnation': 'Reincarnation',
     'harem': 'Harem', 'school': 'School', 'school life': 'School',
     'time travel': 'Time Travel', 'timetravel': 'Time Travel',
@@ -67,7 +77,9 @@ ANILIST_TAG_MAP = {
     'seinen': 'Seinen', 'shoujo': 'Shoujo', 'shojo': 'Shoujo',
     'josei': 'Josei', 'yuri': 'Yuri', 'yaoi': 'Yaoi',
     'vampire': 'Vampire', 'zombie': 'Zombies', 'zombies': 'Zombies',
-    'survival': 'Survival', 'martial arts': 'Martial Arts'
+    'survival': 'Survival', 'martial arts': 'Martial Arts',
+    'crossdressing': 'Crossdressing', 'trap': 'Crossdressing',
+    'yandere': 'Yandere', 'tsundere': 'Tsundere'
 }
 
 def detect_nsfw(query: str) -> bool:
@@ -602,7 +614,11 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
             else:
                 tag_in.append(t.title())
 
-    ADULT_TAGS = {'Netorare', 'Netori', 'Hentai', 'Futanari', 'Gore', 'BDSM'}
+    ADULT_TAGS = {
+        'Netorare', 'Netori', 'Hentai', 'Futanari', 'Gore', 'BDSM',
+        'Rape', 'Pregnancy', 'Male Pregnancy', 'Tentacles', 'Mind Break',
+        'Incest', 'Cheating', 'Femdom', 'MILF', 'DILF', 'Drugs', 'Ahegao'
+    }
     if any(t in ADULT_TAGS for t in tag_in) or "Hentai" in genre_in:
         is_nsfw = True
 
@@ -706,54 +722,74 @@ async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
         except Exception as e:
             print(f"[AniList Random] Lỗi: {e}")
 
-    # Nếu tìm theo tag trên AniList không ra -> thử lại không tag trên AniList
+    # Nếu tìm theo tổ hợp nhiều tag cùng lúc không ra -> Thử tìm từng tag lẻ
+    if has_tag_filters and len(tag_in) > 1:
+        for single_tag in tag_in:
+            try:
+                sub_card, sub_view = await random_manga(session, user_id=user_id, tags=[single_tag], is_nsfw=is_nsfw)
+                if sub_card:
+                    return sub_card, sub_view
+            except Exception:
+                pass
+
+    # Nếu vẫn không ra hoặc chỉ có 1 tag:
+    # Đối với yêu cầu 18+ (is_nsfw = True):
+    # TUYỆT ĐỐI KHÔNG FALLBACK RA SFW (như Kitsu / Ao Haru Ride)!
+    # Đề xuất ngẫu nhiên Manga 18+ Hentai khác từ AniList:
+    if has_tag_filters and is_nsfw:
+        return await random_manga(session, user_id=user_id, tags=None, is_nsfw=True)
+
+    # Nếu là SFW Manga thông thường: Thử lại không tag
     if has_tag_filters:
-        return await random_manga(session, user_id=user_id, tags=None, is_nsfw=is_nsfw)
+        return await random_manga(session, user_id=user_id, tags=None, is_nsfw=False)
 
-    # NGUỒN DỰ PHÒNG 2: KITSU (Nếu AniList bị rate limit hoặc nghẽn mạng)
-    try:
-        offset = random.randint(0, 4) * 10
-        url_kitsu = f"https://kitsu.io/api/edge/manga?page[limit]=10&page[offset]={offset}&sort=-userCount"
-        headers_kitsu = {"User-Agent": "XyalliaDiscordBot/1.0", "Accept": "application/vnd.api+json"}
-        data_kitsu = await fetch(session, url_kitsu, headers=headers_kitsu)
-        items_kitsu = data_kitsu.get("data", [])
-        if items_kitsu:
-            seen_ids = await get_user_seen_media(user_id, 'manga') if user_id else set()
-            unseen = [m for m in items_kitsu if str(m.get("id")) not in seen_ids]
-            chosen = random.choice(unseen if unseen else items_kitsu)
-            m_id = str(chosen.get("id"))
-            if user_id and m_id:
-                await record_user_seen_media(user_id, 'manga', m_id)
+    # NGUỒN DỰ PHÒNG 2: KITSU (CHỈ DÀNH CHO SFW MANGA THÔNG THƯỜNG nếu AniList bị nghẽn mạng)
+    if not is_nsfw:
+        try:
+            offset = random.randint(0, 4) * 10
+            url_kitsu = f"https://kitsu.io/api/edge/manga?page[limit]=10&page[offset]={offset}&sort=-userCount"
+            headers_kitsu = {"User-Agent": "XyalliaDiscordBot/1.0", "Accept": "application/vnd.api+json"}
+            data_kitsu = await fetch(session, url_kitsu, headers=headers_kitsu)
+            items_kitsu = data_kitsu.get("data", [])
+            if items_kitsu:
+                seen_ids = await get_user_seen_media(user_id, 'manga') if user_id else set()
+                unseen = [m for m in items_kitsu if str(m.get("id")) not in seen_ids]
+                chosen = random.choice(unseen if unseen else items_kitsu)
+                m_id = str(chosen.get("id"))
+                if user_id and m_id:
+                    await record_user_seen_media(user_id, 'manga', m_id)
 
-            attr = chosen.get("attributes", {})
-            title = attr.get("canonicalTitle") or "Manga đề xuất"
-            synopsis = attr.get("synopsis") or "Chưa có mô tả nội dung."
-            rating = attr.get("averageRating")
-            score_str = f"⭐ {float(rating)/10:.1f}/10" if rating else "Chưa có đánh giá"
-            status_raw = attr.get("status", "N/A")
-            status_vn = "Đang phát hành" if status_raw == "current" else ("Đã hoàn thành" if status_raw == "finished" else status_raw)
-            chapters = attr.get("chapterCount") or "Đang cập nhật"
-            slug = attr.get("slug", "")
-            poster = attr.get("posterImage", {}).get("large") or attr.get("posterImage", {}).get("original")
+                attr = chosen.get("attributes", {})
+                title = attr.get("canonicalTitle") or "Manga đề xuất"
+                synopsis = attr.get("synopsis") or "Chưa có mô tả nội dung."
+                rating = attr.get("averageRating")
+                score_str = f"⭐ {float(rating)/10:.1f}/10" if rating else "Chưa có đánh giá"
+                status_raw = attr.get("status", "N/A")
+                status_vn = "Đang phát hành" if status_raw == "current" else ("Đã hoàn thành" if status_raw == "finished" else status_raw)
+                chapters = attr.get("chapterCount") or "Đang cập nhật"
+                slug = attr.get("slug", "")
+                poster = attr.get("posterImage", {}).get("large") or attr.get("posterImage", {}).get("original")
 
-            card = discord.Embed(title=f"[Đề xuất] {text(title, 250)}", color=0xE74591)
-            card.add_field(name="Đánh giá", value=score_str, inline=True)
-            card.add_field(name="Trạng thái", value=status_vn, inline=True)
-            card.add_field(name="Số chương", value=str(chapters), inline=True)
-            card.add_field(name="Nội dung", value=text(synopsis, 350) + "...", inline=False)
-            if poster:
-                card.set_thumbnail(url=poster)
-            card.set_footer(text="Nguồn: Kitsu (Dự phòng) · Đề xuất Manga ngẫu nhiên")
+                card = discord.Embed(title=f"[Đề xuất] {text(title, 250)}", color=0xE74591)
+                card.add_field(name="Đánh giá", value=score_str, inline=True)
+                card.add_field(name="Trạng thái", value=status_vn, inline=True)
+                card.add_field(name="Số chương", value=str(chapters), inline=True)
+                card.add_field(name="Nội dung", value=text(synopsis, 350) + "...", inline=False)
+                if poster:
+                    card.set_thumbnail(url=poster)
+                card.set_footer(text="Nguồn: Kitsu (Dự phòng) · Đề xuất Manga ngẫu nhiên")
 
-            view = discord.ui.View(timeout=None)
-            link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
-            if slug:
-                link(view, "Kitsu", f"https://kitsu.io/manga/{slug}")
-            link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
-            return card, view
-    except Exception as ke:
-        print(f"[Kitsu Random Fallback] Lỗi: {ke}")
+                view = discord.ui.View(timeout=None)
+                link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
+                if slug:
+                    link(view, "Kitsu", f"https://kitsu.io/manga/{slug}")
+                link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
+                return card, view
+        except Exception as ke:
+            print(f"[Kitsu Random Fallback] Lỗi: {ke}")
 
+    if is_nsfw:
+        raise MediaError("Không tìm thấy bộ manga 18+ nào phù hợp với bộ tag này. Hãy thử tag khác!")
     raise MediaError("Không tìm thấy bộ manga nào phù hợp với bộ tag này. Hãy thử tag khác!")
 
 
