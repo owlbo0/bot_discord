@@ -14,6 +14,8 @@ from db.database import (
     add_curated_resource,
     get_curated_resources,
     search_curated_resources,
+    delete_curated_resource_by_id,
+    delete_curated_resource_by_url,
 )
 
 
@@ -917,19 +919,27 @@ async def random_book(session, user_id=None, tags=None, is_nsfw=False):
     return card, view
 
 
-async def send_links(ctx, query=None, kind='stories', add_url=None):
-    # 0. Hỗ trợ tiền tố prefix command (vd: !manga one piece hoặc !manga add https://...)
+async def send_links(ctx, query=None, kind='stories', add_url=None, delete_target=None):
+    # 0. Hỗ trợ tiền tố prefix command (vd: !manga one piece hoặc !manga add https://... hoặc !manga listdelete 1)
     if ctx.interaction is None and ctx.message:
         raw_msg = ctx.message.content.partition(' ')[2].strip()
         if raw_msg.lower().startswith(('add ', 'them ', 'add:')):
             add_url = re.sub(r'^(add|them|add:)\s*', '', raw_msg, flags=re.I).strip()
             query = None
-        elif not query and not add_url:
+        elif re.match(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', raw_msg, flags=re.I):
+            delete_target = re.sub(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', '', raw_msg, flags=re.I).strip()
+            query = None
+        elif not query and not add_url and not delete_target:
             query = raw_msg
 
     # Nếu người dùng gõ nhầm chữ "add [link]" vào ô query của Slash command
     if query and query.lower().startswith(('add ', 'them ', 'add:')):
         add_url = re.sub(r'^(add|them|add:)\s*', '', query, flags=re.I).strip()
+        query = None
+
+    # Nếu người dùng gõ "listdelete [stt/link]" hoặc "delete [stt/link]" vào ô query của Slash command
+    if query and re.match(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', query, flags=re.I):
+        delete_target = re.sub(r'^(?:listdelete|delete|del|xoa|remove)[:\s]+', '', query, flags=re.I).strip()
         query = None
 
     query = (query or '').strip()
@@ -969,8 +979,81 @@ async def send_links(ctx, query=None, kind='stories', add_url=None):
                 link(view, f"{i}. {t[:20]}", u)
                 
         card.description = "\n".join(desc_lines)
-        card.set_footer(text=f"Dùng /{kind_singular} add: [link] để đóng góp thêm!")
+        card.set_footer(text=f"Thêm: /{kind_singular} add: [link] · Xoá: /{kind_singular} delete: [số hoặc link]")
         await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
+        return
+
+    # B. XÓA TÀI NGUYÊN KHỎI KHO: /manga delete: [stt/link] hoặc /manga listdelete [stt/link]
+    if delete_target:
+        target = delete_target.strip()
+        resources = await get_curated_resources(guild_id, kind=kind_singular, limit=50)
+        if not resources:
+            card = discord.Embed(
+                title=f"Kho {kind_label} của Server đang rỗng",
+                description="Hiện tại không có mục nào trong kho để xoá.",
+                color=0xED4245
+            )
+            await ctx.send(embed=card, ephemeral=True)
+            return
+
+        is_admin = bool(
+            not ctx.guild
+            or ctx.author.id == ctx.guild.owner_id
+            or getattr(ctx.author.guild_permissions, 'administrator', False)
+            or getattr(ctx.author.guild_permissions, 'manage_messages', False)
+        )
+
+        item_to_delete = None
+        item_index = None
+
+        if target.isdigit():
+            idx = int(target)
+            if 1 <= idx <= len(resources):
+                item_to_delete = resources[idx - 1]
+                item_index = idx
+            else:
+                await ctx.send(
+                    f"❌ Số thứ tự `{idx}` không hợp lệ. Hiện kho chỉ có từ 1 đến {len(resources)} mục. Gõ `/{kind_singular} list` để xem lại danh sách.",
+                    ephemeral=True
+                )
+                return
+        else:
+            raw_url_match = re.search(r'https?://[^\s]+', target)
+            clean_target = (raw_url_match.group(0) if raw_url_match else target).strip()
+            for i, r in enumerate(resources, 1):
+                if clean_target.lower() in r['url'].lower() or r['url'].lower() in clean_target.lower() or clean_target.lower() in r['title'].lower():
+                    item_to_delete = r
+                    item_index = i
+                    break
+
+        if not item_to_delete:
+            await ctx.send(
+                f"❌ Không tìm thấy mục nào khớp với `{target}` trong kho {kind_label.lower()}. Hãy gõ `/{kind_singular} list` để kiểm tra số thứ tự hoặc link chính xác.",
+                ephemeral=True
+            )
+            return
+
+        contributor_id = str(item_to_delete.get("user_id", ""))
+        if not is_admin and contributor_id != str(ctx.author.id):
+            await ctx.send(
+                f"❌ Bạn không thể xoá tài nguyên này vì nó do <@{contributor_id}> đóng góp. Chỉ người đóng góp hoặc Quản trị viên/Admin mới có quyền xoá.",
+                ephemeral=True
+            )
+            return
+
+        await delete_curated_resource_by_id(item_to_delete["id"], guild_id=guild_id)
+
+        card = discord.Embed(
+            title=f"🗑️ Đã xoá khỏi kho {kind_label}",
+            description=(
+                f"Đã xoá mục **#{item_index}. {text(item_to_delete['title'], 150)}**\n"
+                f"Link: `{item_to_delete['url']}`\n\n"
+                f"*Tài nguyên đã được gỡ bỏ hoàn toàn khỏi danh sách lưu trữ của server.*"
+            ),
+            color=0xED4245
+        )
+        card.set_footer(text=f"Dùng /{kind_singular} list để xem danh sách cập nhật mới nhất")
+        await ctx.send(embed=card, allowed_mentions=discord.AllowedMentions.none())
         return
 
     # B. THÀNH VIÊN ĐÓNG GÓP LINK: CHỈ KHI DÙNG LỰA CHỌN 'add' (HOẶC GÕ add [link])

@@ -327,3 +327,38 @@ async def search_curated_resources(guild_id: str | int | None, kind: str, query:
         return [dict(r) for r in rows]
 
 
+async def delete_curated_resource_by_id(resource_id: int, guild_id: str | int | None = None) -> bool:
+    """Xóa tài nguyên khỏi kho server theo ID."""
+    async with connection() as db:
+        if guild_id:
+            cursor = await db.execute(
+                "DELETE FROM curated_resources WHERE id = ? AND (guild_id = ? OR guild_id = '0')",
+                (resource_id, str(guild_id)),
+            )
+        else:
+            cursor = await db.execute(
+                "DELETE FROM curated_resources WHERE id = ?",
+                (resource_id,),
+            )
+        await db.commit()
+        return cursor.rowcount > 0
+
+
+async def delete_curated_resource_by_url(url: str, guild_id: str | int | None = None) -> bool:
+    """Xóa tài nguyên khỏi kho server theo URL."""
+    async with connection() as db:
+        clean_url = url.strip()
+        if guild_id:
+            cursor = await db.execute(
+                "DELETE FROM curated_resources WHERE (url = ? OR url LIKE ?) AND (guild_id = ? OR guild_id = '0')",
+                (clean_url, f"%{clean_url}%", str(guild_id)),
+            )
+        else:
+            cursor = await db.execute(
+                "DELETE FROM curated_resources WHERE (url = ? OR url LIKE ?)",
+                (clean_url, f"%{clean_url}%"),
+            )
+        await db.commit()
+        return cursor.rowcount > 0
+
+
