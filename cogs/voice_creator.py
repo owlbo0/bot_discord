@@ -12,7 +12,8 @@ import discord
 from discord.ext import commands, tasks
 
 from config import local_now, settings
-from db.database import connection
+from db.database import connection, get_user_voice
+from utils.voice_audio import resolve_female_voice, DEFAULT_FEMALE_VOICE
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
 from cogs import music_voice, voice_tts
 
@@ -504,10 +505,12 @@ class VoiceCreator(commands.Cog):
 
                                 # Voice TTS Announcement for 100% goal completion (Bot Xyallia speaks, Kiki ducks music)
                                 tts_done_msg = f"Chúc mừng {member.display_name} đã hoàn thành mục tiêu {cat} của ngày hôm nay!"
+                                user_voice_key = await get_user_voice(member.id)
+                                real_voice = resolve_female_voice(user_voice_key)
                                 if voice_tts.xyallia_voice_tts:
-                                    asyncio.create_task(voice_tts.xyallia_voice_tts.speak_message(channel, tts_done_msg, auto_disconnect=True))
+                                    asyncio.create_task(voice_tts.xyallia_voice_tts.speak_message(channel, tts_done_msg, voice=real_voice, auto_disconnect=True))
                                 elif music_voice.voice_player_mgr:
-                                    asyncio.create_task(music_voice.voice_player_mgr.announce_tts(channel, tts_done_msg))
+                                    asyncio.create_task(music_voice.voice_player_mgr.announce_tts(channel, tts_done_msg, voice=real_voice))
 
                                 completed_rows = await db.execute_fetchall(
                                     "SELECT category_name FROM daily_target_completion "
@@ -629,6 +632,23 @@ class VoiceCreator(commands.Cog):
                     await target_voice_channel.send(content=f"chào {member.mention} cùng học nào", view=view)
                 except Exception as e:
                     print(f"Lỗi gửi tin nhắn voice: {e}")
+
+                # Voice greeting in user's selected female voice
+                try:
+                    user_voice_key = await get_user_voice(member.id)
+                    real_voice = resolve_female_voice(user_voice_key)
+                    greeting_text = f"Chào {member.display_name}, cùng rèn luyện nào!"
+                    if voice_tts.xyallia_voice_tts:
+                        asyncio.create_task(
+                            voice_tts.xyallia_voice_tts.speak_message(
+                                target_voice_channel,
+                                greeting_text,
+                                voice=real_voice,
+                                auto_disconnect=True,
+                            )
+                        )
+                except Exception as e:
+                    print(f"Lỗi phát giọng chào: {e}")
 
             elif before.channel != after.channel:
                 is_mission = (

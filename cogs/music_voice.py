@@ -19,6 +19,7 @@ from utils.voice_audio import (
     get_autoplay_recommendations,
     synthesize_vietnamese_tts,
     create_local_audio_source,
+    DEFAULT_FEMALE_VOICE,
 )
 
 # Global audio manager reference for access from other cogs
@@ -303,7 +304,7 @@ class VoicePlayerManager:
         self,
         voice_channel: discord.VoiceChannel,
         message: str,
-        voice: str = "vi-VN-NamMinhNeural",
+        voice: str = DEFAULT_FEMALE_VOICE,
         auto_disconnect: bool = False,
     ):
         """

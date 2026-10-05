@@ -9,7 +9,8 @@ from discord.ext import commands, tasks
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from config import local_now, settings
-from db.database import connection, get_setting
+from db.database import connection, get_setting, get_user_voice
+from utils.voice_audio import resolve_female_voice, DEFAULT_FEMALE_VOICE
 from utils.stats_card import format_display_val
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
@@ -350,12 +351,14 @@ class ReminderScheduler(commands.Cog):
                                 f"Hãy tranh thủ hoàn thành trước mười một giờ đêm để bảo vệ chuỗi ngày liên tục nha!"
                             )
                             # Bot Xyallia joins room, speaks reminder (Kiki ducks music), and auto disconnects
+                            user_voice_key = await get_user_voice(m.id)
+                            real_voice = resolve_female_voice(user_voice_key)
                             if voice_tts.xyallia_voice_tts:
                                 asyncio.create_task(
                                     voice_tts.xyallia_voice_tts.speak_message(
                                         vc,
                                         voice_msg,
-                                        voice="vi-VN-NamMinhNeural",
+                                        voice=real_voice,
                                         auto_disconnect=True,
                                     )
                                 )
@@ -364,7 +367,7 @@ class ReminderScheduler(commands.Cog):
                                     music_voice.voice_player_mgr.announce_tts(
                                         vc,
                                         voice_msg,
-                                        voice="vi-VN-NamMinhNeural",
+                                        voice=real_voice,
                                         auto_disconnect=True,
                                     )
                                 )

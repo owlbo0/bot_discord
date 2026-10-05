@@ -319,35 +319,70 @@ def anilist_manga_card(data, is_random=False, rank=None, is_nsfw=False):
     site_url = data.get("siteUrl", "")
 
     card_color = 0xED4245 if (is_nsfw or data.get("isAdult")) else 0xE74591
-    card = discord.Embed(title=text(title_display, 250), url=site_url, color=card_color)
-    card.add_field(name="Tác giả", value=text(author_str), inline=True)
-    card.add_field(name="Đánh giá", value=score_str, inline=True)
-    card.add_field(name="Trạng thái", value=status_vn, inline=True)
-    card.add_field(name="Số chương", value=f"{chapters} chương" if isinstance(chapters, int) else chapters, inline=True)
-    
-    # Hiển thị tối đa 4 thể loại chính dưới dạng huy hiệu (badges)
+    is_adult = bool(data.get("isAdult") or "Hentai" in (data.get("genres") or []))
     genres = data.get("genres") or []
-    if genres:
-        genre_badges = " ".join(f"`{g}`" for g in genres[:4])
-        card.add_field(name="Thể loại", value=genre_badges, inline=True)
 
-    # Nếu tác phẩm là 18+ hoặc user gõ tag 18+
-    if is_nsfw or data.get("isAdult"):
+    # CASE 1: True Ephemeral Private Mode (user requested 18+ or pre-check made it ephemeral)
+    if is_nsfw:
+        card = discord.Embed(title=text(title_display, 250), url=site_url, color=0xED4245)
+        card.add_field(name="Tác giả", value=text(author_str), inline=True)
+        card.add_field(name="Đánh giá", value=score_str, inline=True)
+        card.add_field(name="Trạng thái", value=status_vn, inline=True)
+        card.add_field(name="Số chương", value=f"{chapters} chương" if isinstance(chapters, int) else chapters, inline=True)
+        if genres:
+            genre_badges = " ".join(f"`{g}`" for g in genres[:4])
+            card.add_field(name="Thể loại", value=genre_badges, inline=True)
         card.add_field(name="🔞 Riêng tư", value="`18+ Adult` `Chỉ bạn thấy`", inline=True)
+        card.add_field(name="Nội dung", value=text(clean_desc, 300) + "...", inline=False)
+        if banner_url:
+            card.set_image(url=banner_url)
+            if cover_url:
+                card.set_thumbnail(url=cover_url)
+        elif cover_url:
+            card.set_image(url=cover_url)
+        card.set_footer(text="Nguồn: AniList · 🔒 Chế độ riêng tư 18+ (Chỉ bạn thấy)")
 
-    card.add_field(name="Nội dung", value=text(clean_desc, 300) + "...", inline=False)
+    # CASE 2: The content is Adult, BUT the message is PUBLIC (not ephemeral)
+    # MUST CENSOR/HIDE THE EXPLICIT COVER IMAGE TO PROTECT THE PUBLIC CHANNEL!
+    elif is_adult:
+        card = discord.Embed(
+            title=f"[Nội dung 18+ - Đã ẩn ảnh] {text(title_display, 220)}",
+            url=site_url,
+            color=0xED4245,
+            description=(
+                "⚠️ **Bộ truyện này chứa nội dung 18+ (Adult / Hentai).**\n"
+                "Vì lệnh đang chạy ở chế độ công khai, hình ảnh đã tự động bị ẩn để bảo vệ kênh.\n\n"
+                f"👉 Để xem đầy đủ bìa truyện và chi tiết ở chế độ riêng tư (chỉ bạn thấy), vui lòng gõ:\n"
+                f"`/manga 18+ {title}`"
+            )
+        )
+        card.add_field(name="Tác giả", value=text(author_str), inline=True)
+        card.add_field(name="Đánh giá", value=score_str, inline=True)
+        card.add_field(name="Trạng thái", value=status_vn, inline=True)
+        card.add_field(name="Số chương", value=f"{chapters} chương" if isinstance(chapters, int) else chapters, inline=True)
+        if genres:
+            genre_badges = " ".join(f"`{g}`" for g in genres[:4])
+            card.add_field(name="Thể loại", value=genre_badges, inline=True)
+        card.set_footer(text="Nội dung 18+ đã được bảo vệ · Dùng /manga 18+ để xem riêng tư")
 
-    if banner_url:
-        card.set_image(url=banner_url)
-        if cover_url:
-            card.set_thumbnail(url=cover_url)
-    elif cover_url:
-        card.set_image(url=cover_url)
-
-    footer_text = "Nguồn: AniList · Đề xuất ngẫu nhiên" if is_random else "Nguồn: AniList · Dữ liệu Manga toàn cầu"
-    if is_nsfw or data.get("isAdult"):
-        footer_text += " · 🔒 Chế độ riêng tư 18+"
-    card.set_footer(text=footer_text)
+    # CASE 3: Normal SFW Public Manga Card
+    else:
+        card = discord.Embed(title=text(title_display, 250), url=site_url, color=0xE74591)
+        card.add_field(name="Tác giả", value=text(author_str), inline=True)
+        card.add_field(name="Đánh giá", value=score_str, inline=True)
+        card.add_field(name="Trạng thái", value=status_vn, inline=True)
+        card.add_field(name="Số chương", value=f"{chapters} chương" if isinstance(chapters, int) else chapters, inline=True)
+        if genres:
+            genre_badges = " ".join(f"`{g}`" for g in genres[:4])
+            card.add_field(name="Thể loại", value=genre_badges, inline=True)
+        card.add_field(name="Nội dung", value=text(clean_desc, 300) + "...", inline=False)
+        if banner_url:
+            card.set_image(url=banner_url)
+            if cover_url:
+                card.set_thumbnail(url=cover_url)
+        elif cover_url:
+            card.set_image(url=cover_url)
+        card.set_footer(text="Nguồn: AniList · Đề xuất ngẫu nhiên" if is_random else "Nguồn: AniList · Dữ liệu Manga toàn cầu")
     
     view = discord.ui.View(timeout=None)
     link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
@@ -357,7 +392,7 @@ def anilist_manga_card(data, is_random=False, rank=None, is_nsfw=False):
     return card, view
 
 
-async def manga(session, query, is_nsfw=False):
+async def manga(session, query, is_nsfw=False, prefetched_data=None):
     if query.startswith(('http://', 'https://')):
         card = discord.Embed(title="Mở liên kết truyện", description=text(query), color=0xE74591)
         view = discord.ui.View(timeout=None)
@@ -365,52 +400,50 @@ async def manga(session, query, is_nsfw=False):
         return card, view
 
     search_term = query.strip()
+    data = prefetched_data
 
     # --- NGUỒN 1: ANILIST (Chính - Có Banner và Poster nét) ---
-    graphql_query = """
-    query ($search: String) {
-      Media (search: $search, type: MANGA) {
-        id
-        title { romaji english native }
-        description(asHtml: false)
-        coverImage { extraLarge large }
-        bannerImage
-        averageScore
-        status
-        chapters
-        genres
-        isAdult
-        staff (perPage: 6, sort: RELEVANCE) {
-          edges {
-            role
-            node { name { full } }
+    if not data:
+        graphql_query = """
+        query ($search: String) {
+          Media (search: $search, type: MANGA) {
+            id
+            title { romaji english native }
+            description(asHtml: false)
+            coverImage { extraLarge large }
+            bannerImage
+            averageScore
+            status
+            chapters
+            genres
+            isAdult
+            staff (perPage: 6, sort: RELEVANCE) {
+              edges {
+                role
+                node { name { full } }
+              }
+            }
+            siteUrl
           }
         }
-        siteUrl
-      }
-    }
-    """
-    url_anilist = "https://graphql.anilist.co"
-    headers_anilist = {"Content-Type": "application/json", "User-Agent": "XyalliaDiscordBot/1.0"}
-
-    data = None
-    payload = {"query": graphql_query, "variables": {"search": search_term}}
-    try:
-        async with session.post(url_anilist, json=payload, headers=headers_anilist) as resp:
-            if resp.status == 200:
-                res_json = await resp.json()
-                media = res_json.get("data", {}).get("Media")
-                if media:
-                    data = media
-            elif resp.status != 404:
-                print(f"[AniList] Cảnh báo status: {resp.status}")
-    except Exception as e:
-        print(f"[AniList] Lỗi mạng: {e}")
+        """
+        url_anilist = "https://graphql.anilist.co"
+        headers_anilist = {"Content-Type": "application/json", "User-Agent": "XyalliaDiscordBot/1.0"}
+        payload = {"query": graphql_query, "variables": {"search": search_term}}
+        try:
+            async with session.post(url_anilist, json=payload, headers=headers_anilist) as resp:
+                if resp.status == 200:
+                    res_json = await resp.json()
+                    media = res_json.get("data", {}).get("Media")
+                    if media:
+                        data = media
+                elif resp.status != 404:
+                    print(f"[AniList] Cảnh báo status: {resp.status}")
+        except Exception as e:
+            print(f"[AniList] Lỗi mạng: {e}")
 
     # Nếu AniList tìm thấy -> Dựng thẻ AniList
     if data:
-        if data.get("isAdult"):
-            is_nsfw = True
         return anilist_manga_card(data, is_nsfw=is_nsfw)
 
     # --- NGUỒN 2: DỰ PHÒNG QUA KITSU NẾU ANILIST KHÔNG THẤY ---
@@ -936,8 +969,53 @@ async def send_links(ctx, query, kind):
     if is_random and clean_search:
         tags = [t for t in parse_tags(clean_search) if t.lower() not in ('random', 'ngau', 'nhien', 'ngaunhien')]
 
-    # 3. Bảo vệ riêng tư 18+: Gọi defer với ephemeral=is_nsfw ngay từ đầu!
-    await ctx.defer(ephemeral=is_nsfw)
+    # Tiền kiểm tra nhanh cho Manga: Nếu người dùng không gõ 18+, kiểm tra AniList trong tối đa 1.0s
+    # để bật chế độ riêng tư (ephemeral=True) ngay từ đầu, bảo vệ tuyệt đối không rò rỉ ảnh 18+ ra kênh!
+    prefetched_manga_data = None
+    if not is_nsfw and kind in ('stories', 'manga') and not is_random and clean_search:
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1.0)) as quick_session:
+                q_payload = {
+                    "query": """
+                    query ($search: String) {
+                      Media (search: $search, type: MANGA) {
+                        id
+                        title { romaji english native }
+                        description(asHtml: false)
+                        coverImage { extraLarge large }
+                        bannerImage
+                        averageScore
+                        status
+                        chapters
+                        genres
+                        isAdult
+                        staff (perPage: 6, sort: RELEVANCE) {
+                          edges { role node { name { full } } }
+                        }
+                        siteUrl
+                      }
+                    }
+                    """,
+                    "variables": {"search": clean_search}
+                }
+                async with quick_session.post("https://graphql.anilist.co", json=q_payload, headers={"Content-Type": "application/json", "User-Agent": "XyalliaDiscordBot/1.0"}) as q_resp:
+                    if q_resp.status == 200:
+                        q_json = await q_resp.json()
+                        m_data = q_json.get("data", {}).get("Media")
+                        if m_data:
+                            prefetched_manga_data = m_data
+                            if m_data.get("isAdult") or "Hentai" in (m_data.get("genres") or []):
+                                is_nsfw = True
+        except Exception:
+            pass
+
+    # 3. Bảo vệ riêng tư 18+: Gọi defer với ephemeral=is_nsfw ngay lập tức (Bắt lỗi 10062 nếu interaction hết hạn)
+    try:
+        await ctx.defer(ephemeral=is_nsfw)
+    except (discord.NotFound, discord.InteractionResponded):
+        return
+    except Exception as e:
+        print(f"[Cards] Defer warning: {e}")
     
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
@@ -972,13 +1050,15 @@ async def send_links(ctx, query, kind):
                 if is_random:
                     card, view = await random_manga(session, user_id=ctx.author.id, tags=tags, is_nsfw=is_nsfw)
                 else:
-                    card, view = await manga(session, clean_search, is_nsfw=is_nsfw)
+                    card, view = await manga(session, clean_search, is_nsfw=is_nsfw, prefetched_data=prefetched_manga_data)
             else:
                 if is_random:
                     card, view = await random_book(session, user_id=ctx.author.id, tags=tags, is_nsfw=is_nsfw)
                 else:
                     card, view = await book(session, clean_search, is_nsfw=is_nsfw)
         await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_nsfw)
+    except (discord.NotFound, discord.InteractionResponded):
+        pass
     except MediaError as e:
         await ctx.send(str(e), allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_nsfw)
     except (aiohttp.ClientError, asyncio.TimeoutError):
