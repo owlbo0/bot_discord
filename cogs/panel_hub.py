@@ -524,13 +524,16 @@ async def handle_rule(interaction: discord.Interaction):
         inline=False,
     )
     embed.add_field(
-        name="Hệ Thống Các Kênh Rèn Luyện",
+        name="Hệ Thống Các Kênh Rèn Luyện & Giải Trí",
         value=(
             "• **#huong-dan**: Bảng điều khiển TempVoice Interface, hướng dẫn và quy tắc.\n"
             "• **#streak**: Bảng vàng thẻ đóng góp GitHub Heatmap của các thành viên.\n"
             "• **#calender**: Lịch tháng tổng hợp và lịch bận của các thành viên.\n"
             "• **#deadline**: Nơi thông báo tổng kết ngày 23:00 và nhắc nhở nhiệm vụ.\n"
-            "• **#music**: Kênh dành riêng cho Bot Kiki phát nhạc thư giãn và tập trung."
+            "• **#music**: Kênh dành riêng cho Bot Kiki phát nhạc thư giãn và tập trung.\n"
+            "• **#movie**: Tìm kiếm phim, trailer và đề xuất điện ảnh.\n"
+            "• **#manga**: Khám phá truyện tranh, đọc chương mới và đề xuất manga.\n"
+            "• **#book**: Tìm kiếm sách, ebook từ Open Library."
         ),
         inline=False,
     )
@@ -828,14 +831,14 @@ class PanelHub(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển tại #huongdan")
+    @commands.command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển tại #huongdan")
     async def setup_panel(self, ctx, auto_create_all_channels: bool = True):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("❌ Chỉ Host hoặc Maintainer mới có quyền tạo bảng điều khiển.", ephemeral=True)
+            return await ctx.reply("Chỉ Host hoặc Maintainer mới có quyền tạo bảng điều khiển.", ephemeral=True)
 
         guild = ctx.guild
         if not guild:
-            return await ctx.reply("❌ Lệnh này chỉ chạy trong Server.", ephemeral=True)
+            return await ctx.reply("Lệnh này chỉ chạy trong Server.", ephemeral=True)
 
         await ctx.defer(ephemeral=True)
 
@@ -849,13 +852,16 @@ class PanelHub(commands.Cog):
                     print(f"[SetupCategory] Error: {e}")
                     category = None
 
-            # 5 dedicated channels: huongdan, streak, calender, deadline, music
+            # Dedicated channels: huongdan, streak, calender, deadline, music, movie, manga, book
             required_channels = [
                 ("huongdan", "🧭・huong-dan"),
                 ("streak", "🔥・streak"),
                 ("calendar", "📅・calender"),
                 ("deadline", "🚨・deadline"),
                 ("music", "🎵・music"),
+                ("movie", "🎬・movie"),
+                ("manga", "📖・manga"),
+                ("book", "📚・book"),
             ]
             created_channels: dict[str, discord.TextChannel] = {}
 
@@ -923,7 +929,7 @@ class PanelHub(commands.Cog):
 
         await ctx.send("Đã thực hiện thiết lập hệ thống kênh thành công.", ephemeral=True)
 
-    @commands.hybrid_command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
+    @commands.command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
     async def panel(self, ctx):
         is_admin = ctx.author.id in (settings.host_id, settings.maintainer_id)
         async with connection() as db:
@@ -934,7 +940,7 @@ class PanelHub(commands.Cog):
         view = DashboardPanelView(is_admin=is_admin)
         await ctx.reply(embed=embed, view=view, ephemeral=True)
 
-    @commands.hybrid_command(name="rule", description="Xem toàn bộ quy tắc & hướng dẫn chức năng các nút")
+    @commands.command(name="rule", description="Xem toàn bộ quy tắc & hướng dẫn chức năng các nút")
     async def rule(self, ctx):
         if ctx.interaction:
             await handle_rule(ctx.interaction)
@@ -946,7 +952,7 @@ class PanelHub(commands.Cog):
             )
             await ctx.reply(embed=embed, ephemeral=True)
 
-    @commands.hybrid_command(name="member_add", description="Host thêm người vào nhóm thử nghiệm (Whitelist)")
+    @commands.command(name="member_add", description="Host thêm người vào nhóm thử nghiệm (Whitelist)")
     async def member_add(self, ctx, member: discord.Member):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("Chỉ Host mới có quyền thực hiện thao tác này.", ephemeral=True)
@@ -963,7 +969,7 @@ class PanelHub(commands.Cog):
 
         await ctx.reply(f"Đã thực hiện thêm {member.display_name} vào danh sách thành công.", ephemeral=True)
 
-    @commands.hybrid_command(name="member_remove", description="Host xóa người khỏi nhóm thử nghiệm")
+    @commands.command(name="member_remove", description="Host xóa người khỏi nhóm thử nghiệm")
     async def member_remove(self, ctx, member: discord.Member):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("Chỉ Host mới có quyền thực hiện thao tác này.", ephemeral=True)
@@ -977,7 +983,7 @@ class PanelHub(commands.Cog):
 
         await ctx.reply(f"Đã thực hiện xóa {member.display_name} khỏi danh sách thành công.", ephemeral=True)
 
-    @commands.hybrid_command(name="member_list", description="Xem danh sách thành viên trong nhóm thử nghiệm")
+    @commands.command(name="member_list", description="Xem danh sách thành viên trong nhóm thử nghiệm")
     async def member_list(self, ctx):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("Chỉ Host mới có quyền xem danh sách này.", ephemeral=True)
@@ -989,7 +995,7 @@ class PanelHub(commands.Cog):
         lines = [f"- <@{r['discord_id']}> ({r['added_at'][:10]})" for r in rows]
         await ctx.reply("Danh sách thành viên thử nghiệm:\n" + "\n".join(lines), ephemeral=True)
 
-    @commands.hybrid_command(name="challenge_start", description="Host bắt đầu một challenge mới")
+    @commands.command(name="challenge_start", description="Host bắt đầu một challenge mới")
     async def challenge_start(self, ctx):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.reply("Chỉ Host mới có quyền bắt đầu challenge mới.", ephemeral=True)
@@ -1003,7 +1009,7 @@ class PanelHub(commands.Cog):
             await db.commit()
         await ctx.reply("Đã thực hiện bắt đầu thử thách mới thành công.", ephemeral=True)
 
-    @commands.hybrid_command(name="reset_data", description="Host/Maintainer xóa dữ liệu tích luỹ hôm nay hoặc toàn bộ để kiểm thử sạch sẽ")
+    @commands.command(name="reset_data", description="Host/Maintainer xóa dữ liệu tích luỹ hôm nay hoặc toàn bộ để kiểm thử sạch sẽ")
     async def reset_data(
         self,
         ctx,

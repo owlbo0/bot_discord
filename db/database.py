@@ -117,6 +117,34 @@ CREATE TABLE IF NOT EXISTS user_streak_cards (
     channel_id TEXT NOT NULL,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS user_media_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    media_id TEXT NOT NULL,
+    seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(discord_id, media_type, media_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_voice_settings (
+    discord_id TEXT PRIMARY KEY,
+    voice_key TEXT NOT NULL DEFAULT 'vn',
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS curated_resources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    guild_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL UNIQUE,
+    image_url TEXT,
+    description TEXT,
+    domain TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 DEFAULT_CATEGORIES = [
@@ -182,3 +210,120 @@ async def initialize():
         )
     await db.commit()
     return db
+
+
+async def get_user_seen_media(discord_id: str, media_type: str) -> set[str]:
+    """Lấy danh sách các media_id mà user đã từng xem/đọc."""
+    async with connection() as db:
+        rows = await db.execute_fetchall(
+            "SELECT media_id FROM user_media_history WHERE discord_id = ? AND media_type = ?",
+            (str(discord_id), media_type)
+        )
+        return {str(r["media_id"]) for r in rows}
+
+
+async def record_user_seen_media(discord_id: str, media_type: str, media_id: str) -> None:
+    """Ghi nhận media_id vào lịch sử của user để tránh đề xuất trùng lặp."""
+    async with connection() as db:
+        await db.execute(
+            "INSERT OR REPLACE INTO user_media_history (discord_id, media_type, media_id, seen_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP)",
+            (str(discord_id), media_type, str(media_id))
+        )
+        await db.commit()
+
+
+async def get_user_voice(discord_id: str | int) -> str:
+    """Lấy mã quốc gia/giọng đọc nữ mà user đã cài đặt (mặc định 'vn')."""
+    async with connection() as db:
+        rows = await db.execute_fetchall(
+            "SELECT voice_key FROM user_voice_settings WHERE discord_id = ?",
+            (str(discord_id),)
+        )
+        return rows[0]["voice_key"] if rows else "vn"
+
+
+async def set_user_voice(discord_id: str | int, voice_key: str) -> None:
+    """Lưu cài đặt giọng đọc nữ của user."""
+    async with connection() as db:
+        await db.execute(
+            """
+            INSERT OR REPLACE INTO user_voice_settings (discord_id, voice_key, updated_at)
+            VALUES (?, ?, CURRENT_TIMESTAMP)
+            """,
+            (str(discord_id), voice_key)
+        )
+        await db.commit()
+
+
+async def add_curated_resource(
+    guild_id: str | int,
+    user_id: str | int,
+    kind: str,
+    title: str,
+    url: str,
+    image_url: str | None = None,
+    description: str | None = None,
+    domain: str = "",
+) -> int:
+    """Thêm tài nguyên uy tín do thành viên đóng góp vào kho của server."""
+    async with connection() as db:
+        cursor = await db.execute(
+            """
+            INSERT OR REPLACE INTO curated_resources (guild_id, user_id, kind, title, url, image_url, description, domain, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            """,
+            (str(guild_id), str(user_id), kind, title, url, image_url, description, domain),
+        )
+        await db.commit()
+        return cursor.lastrowid
+
+
+async def get_curated_resources(guild_id: str | int | None, kind: str, limit: int = 10, offset: int = 0) -> list[dict]:
+    """Lấy danh sách các tài nguyên đã lưu trong kho của server."""
+    async with connection() as db:
+        if guild_id:
+            rows = await db.execute_fetchall(
+                """
+                SELECT * FROM curated_resources
+                WHERE (guild_id = ? OR guild_id = '0') AND kind = ?
+                ORDER BY id DESC LIMIT ? OFFSET ?
+                """,
+                (str(guild_id), kind, limit, offset),
+            )
+        else:
+            rows = await db.execute_fetchall(
+                """
+                SELECT * FROM curated_resources
+                WHERE kind = ?
+                ORDER BY id DESC LIMIT ? OFFSET ?
+                """,
+                (kind, limit, offset),
+            )
+        return [dict(r) for r in rows]
+
+
+async def search_curated_resources(guild_id: str | int | None, kind: str, query: str, limit: int = 5) -> list[dict]:
+    """Tìm kiếm tài nguyên trong kho của server theo từ khóa."""
+    pattern = f"%{query}%"
+    async with connection() as db:
+        if guild_id:
+            rows = await db.execute_fetchall(
+                """
+                SELECT * FROM curated_resources
+                WHERE (guild_id = ? OR guild_id = '0') AND kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ?)
+                ORDER BY id DESC LIMIT ?
+                """,
+                (str(guild_id), kind, pattern, pattern, pattern, limit),
+            )
+        else:
+            rows = await db.execute_fetchall(
+                """
+                SELECT * FROM curated_resources
+                WHERE kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ?)
+                ORDER BY id DESC LIMIT ?
+                """,
+                (kind, pattern, pattern, pattern, limit),
+            )
+        return [dict(r) for r in rows]
+
+

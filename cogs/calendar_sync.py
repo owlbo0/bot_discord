@@ -121,7 +121,7 @@ class CalendarSync(commands.Cog):
     async def before_auto_sync(self):
         await self.bot.wait_until_ready()
 
-    @commands.hybrid_command(name="calendar_sync", description="Host/Maintainer đồng bộ lịch nhóm Google Calendar ngay lập tức")
+    @commands.command(name="calendar_sync", description="Host/Maintainer đồng bộ lịch nhóm Google Calendar ngay lập tức")
     async def calendar_sync(self, ctx, url: str | None = None):
         """Manual trigger to sync calendar and optionally save new ics URL."""
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
@@ -159,7 +159,7 @@ class CalendarSync(commands.Cog):
         except Exception as e:
             await ctx.send(f"Lỗi khi đồng bộ lịch: `{e}`", ephemeral=True)
 
-    @commands.hybrid_command(name="calendar_status", description="Xem trạng thái đồng bộ và lịch bận sắp tới từ Google Calendar")
+    @commands.command(name="calendar_status", description="Xem trạng thái đồng bộ và lịch bận sắp tới từ Google Calendar")
     async def calendar_status(self, ctx):
         """Check current calendar integration status and upcoming busy overrides."""
         today_str = local_now().date().isoformat()

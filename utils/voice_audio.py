@@ -404,15 +404,91 @@ async def _extract_spotify_query(url: str) -> str:
     return url
 
 
+FEMALE_VOICES = {
+    "vn": {
+        "id": "vi-VN-HoaiMyNeural",
+        "name": "Việt Nam",
+        "voice_name": "Hoài My",
+        "flag": "[VN]",
+        "desc": "Trong trẻo, tự nhiên chuẩn MC phát thanh viên",
+    },
+    "jp": {
+        "id": "ja-JP-NanamiNeural",
+        "name": "Nhật Bản",
+        "voice_name": "Nanami",
+        "flag": "[JP]",
+        "desc": "Ngọt ngào, đáng yêu, phong cách Anime / Waifu",
+    },
+    "us": {
+        "id": "en-US-AnaNeural",
+        "name": "Mỹ (English)",
+        "voice_name": "Ana",
+        "flag": "[US]",
+        "desc": "Dễ thương, trẻ trung, hoạt hình",
+    },
+    "kr": {
+        "id": "ko-KR-SunHiNeural",
+        "name": "Hàn Quốc",
+        "voice_name": "SunHi",
+        "flag": "[KR]",
+        "desc": "Dịu dàng, tình cảm, chuẩn phim K-Drama",
+    },
+    "cn": {
+        "id": "zh-CN-XiaoxiaoNeural",
+        "name": "Trung Quốc",
+        "voice_name": "Xiaoxiao",
+        "flag": "[CN]",
+        "desc": "Biểu cảm cao, ngọt ngào, truyền cảm",
+    },
+    "fr": {
+        "id": "fr-FR-DeniseNeural",
+        "name": "Pháp",
+        "voice_name": "Denise",
+        "flag": "[FR]",
+        "desc": "Thanh lịch, lãng mạn, âm điệu Paris",
+    },
+    "de": {
+        "id": "de-DE-KatjaNeural",
+        "name": "Đức",
+        "voice_name": "Katja",
+        "flag": "[DE]",
+        "desc": "Rõ ràng, dứt khoát, âm điệu Đức",
+    },
+    "ru": {
+        "id": "ru-RU-SvetlanaNeural",
+        "name": "Nga",
+        "voice_name": "Svetlana",
+        "flag": "[RU]",
+        "desc": "Trầm ấm, dịu dàng Đông Âu",
+    },
+}
+
+DEFAULT_FEMALE_VOICE = "vi-VN-HoaiMyNeural"
+
+
+def resolve_female_voice(voice_or_key: str | None) -> str:
+    """Chuyển đổi mã quốc gia (vd: 'jp', 'vn') hoặc tên giọng sang Voice ID chuẩn của Edge TTS."""
+    if not voice_or_key:
+        return DEFAULT_FEMALE_VOICE
+    key = voice_or_key.lower().strip()
+    if key in FEMALE_VOICES:
+        return FEMALE_VOICES[key]["id"]
+    for k, v in FEMALE_VOICES.items():
+        if key in (v["id"].lower(), v["voice_name"].lower(), v["name"].lower()):
+            return v["id"]
+    return voice_or_key
+
+
 async def synthesize_vietnamese_tts(
     text: str,
-    voice: str = "vi-VN-NamMinhNeural",
+    voice: str = DEFAULT_FEMALE_VOICE,
     rate: str = "+0%",
 ) -> str:
     """
-    Synthesize text into speech using Microsoft Edge TTS (Vietnamese).
+    Synthesize text into speech using Microsoft Edge TTS (Female Voices).
     Returns the absolute path to the generated temporary mp3 file.
     """
+    real_voice = resolve_female_voice(voice)
     clean_text = text.strip()
     # Remove unsupported SSML/XML tags and markdown formatting that might break TTS
     clean_text = re.sub(r"<[^>]+>", " ", clean_text)
@@ -421,7 +497,6 @@ async def synthesize_vietnamese_tts(
     # Check if text contains actual pronounceable alphanumeric characters
     has_words = bool(re.search(r"[\w\d\u00C0-\u1EF9]", clean_text, re.UNICODE))
     if not has_words:
-        # Fallback if text is empty or only special punctuation (e.g. '...', '!!!')
         clean_text = "Không có nội dung để đọc"
 
     temp_file = tempfile.NamedTemporaryFile(
@@ -433,13 +508,12 @@ async def synthesize_vietnamese_tts(
     temp_file.close()
 
     try:
-        comm = edge_tts.Communicate(clean_text, voice=voice, rate=rate)
+        comm = edge_tts.Communicate(clean_text, voice=real_voice, rate=rate)
         await comm.save(temp_path)
     except Exception as e:
-        # Try fallback to HoaiMyNeural if NamMinhNeural hits any temporary Microsoft server glitch
-        if "No audio was received" in str(e) or "vi-VN-NamMinhNeural" in voice:
+        if real_voice != DEFAULT_FEMALE_VOICE:
             try:
-                fallback_comm = edge_tts.Communicate(clean_text, voice="vi-VN-HoaiMyNeural", rate=rate)
+                fallback_comm = edge_tts.Communicate(clean_text, voice=DEFAULT_FEMALE_VOICE, rate=rate)
                 await fallback_comm.save(temp_path)
             except Exception:
                 raise e
@@ -447,6 +521,10 @@ async def synthesize_vietnamese_tts(
             raise e
 
     return temp_path
+
+
+# Alias for generalized TTS synthesis
+synthesize_tts = synthesize_vietnamese_tts
 
 
 def create_local_audio_source(filepath: str, volume: float = 0.9) -> discord.PCMVolumeTransformer:

@@ -379,10 +379,6 @@ class VoiceCreator(commands.Cog):
                         "joined_at_str": now.isoformat(),
                         "is_late_eligible": is_late_ok,
                     }
-                    try:
-                        await channel.send(content=f"chào {member.mention} cùng học nào")
-                    except Exception:
-                        pass
 
                 m_data = sess["members"][member.id]
                 if m_data.get("is_resting", False):
@@ -634,6 +630,34 @@ class VoiceCreator(commands.Cog):
                 except Exception as e:
                     print(f"Lỗi gửi tin nhắn voice: {e}")
 
+            elif before.channel != after.channel:
+                is_mission = (
+                    after.channel.id in active_sessions
+                    or ch_name_lower.startswith("mission -")
+                    or ch_name_lower.startswith("✨ mission -")
+                )
+                if is_mission:
+                    sess = active_sessions.get(after.channel.id)
+                    if sess and member.id not in sess.get("members", {}):
+                        cat = sess.get("cat_name", "study")
+                        now = local_now()
+                        sess["members"][member.id] = {
+                            "activity": cat,
+                            "session_seconds": 0,
+                            "last_break_reminded_hour": 0,
+                            "completed_categories": set(),
+                            "is_resting": False,
+                            "rest_token": None,
+                            "target_date_str": now.date().isoformat(),
+                            "joined_at_str": now.isoformat(),
+                            "is_late_eligible": now.hour < 23,
+                        }
+                        try:
+                            view = VoiceSessionControlView(cat_name=cat)
+                            await after.channel.send(content=f"chào {member.mention} cùng học nào", view=view)
+                        except Exception as e:
+                            print(f"Lỗi gửi tin nhắn voice: {e}")
+
         # Clean up empty temp rooms when all human members leave
         if before.channel:
             ch = before.channel
@@ -652,7 +676,7 @@ class VoiceCreator(commands.Cog):
                         print(f"Lỗi xóa phòng voice: {e}")
                     active_sessions.pop(ch.id, None)
 
-    @commands.hybrid_command(name="select", description="Chọn mục tiêu tính giờ trong phòng voice (Gym hoặc Study)")
+    @commands.command(name="select", description="Chọn mục tiêu tính giờ trong phòng voice (Gym hoặc Study)")
     async def select_activity(self, ctx, activity: Literal["gym", "study"]):
         """Allow any user currently in a voice session to switch tracking activity."""
         member = ctx.author

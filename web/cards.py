@@ -1,0 +1,985 @@
+"""Asynchronous provider-backed Discord cards."""
+import asyncio
+import html
+import os
+import random
+import re
+from html.parser import HTMLParser
+from urllib.parse import urlsplit, parse_qs, quote
+import aiohttp
+import discord
+from db.database import (
+    get_user_seen_media,
+    record_user_seen_media,
+    add_curated_resource,
+    get_curated_resources,
+    search_curated_resources,
+)
+
+
+class MediaError(Exception):
+    pass
+
+
+NSFW_KEYWORDS = {
+    '18+', 'nsfw', 'r18', 'r-18', 'hentai', 'ecchi', 'guro', 'erotica', 'adult', 'doujinshi',
+    'r-rated', 'incest', 'snuff', 'smut', 'ahegao', 'shotacon', 'lolicon', 'milf', 'bdsm',
+    'gore', 'lewd', 'anal', 'blowjob', 'paizuri', 'uncensored', 'lactation', 'sex', 'yaoi', 'yuri',
+    'ntr', 'netorare', 'netori', 'futanari'
+}
+
+TMDB_GENRE_MAP = {
+    'action': 28, 'hanhdong': 28, 'hành động': 28,
+    'adventure': 12, 'phieuluu': 12, 'phiêu lưu': 12,
+    'animation': 16, 'anime': 16, 'hoathinh': 16, 'hoạt hình': 16,
+    'comedy': 35, 'hai': 35, 'hài': 35,
+    'crime': 80, 'toipham': 80, 'tội phạm': 80,
+    'documentary': 99, 'tailieu': 99, 'tài liệu': 99,
+    'drama': 18, 'chinhkich': 18, 'tamly': 18, 'tâm lý': 18,
+    'family': 10751, 'giadinh': 10751, 'gia đình': 10751,
+    'fantasy': 14, 'phapthuat': 14, 'kyao': 14, 'kỳ ảo': 14,
+    'history': 36, 'lichsu': 36, 'lịch sử': 36,
+    'horror': 27, 'kinhdi': 27, 'kinh dị': 27,
+    'music': 10402, 'amnhac': 10402, 'âm nhạc': 10402,
+    'mystery': 9648, 'bian': 9648, 'bí ẩn': 9648,
+    'romance': 10749, 'romatic': 10749, 'romantic': 10749, 'langman': 10749, 'lãng mạn': 10749, 'tinhcam': 10749,
+    'sci-fi': 878, 'scifi': 878, 'khoahocvientuong': 878, 'vientuong': 878, 'viễn tưởng': 878,
+    'thriller': 53, 'giatgan': 53, 'giật gân': 53,
+    'war': 10752, 'chientranh': 10752, 'chiến tranh': 10752,
+    'western': 37, 'vientay': 37, 'viễn tây': 37,
+}
+
+ANILIST_GENRES = {
+    'action', 'adventure', 'comedy', 'drama', 'ecchi', 'fantasy', 'hentai', 'horror',
+    'mahou shoujo', 'mecha', 'music', 'mystery', 'psychological', 'romance', 'sci-fi',
+    'slice of life', 'sports', 'supernatural', 'thriller'
+}
+
+ANILIST_TAG_MAP = {
+    'ntr': 'Netorare', 'netorare': 'Netorare', 'netori': 'Netori',
+    'futanari': 'Futanari', 'bdsm': 'BDSM',
+    'guro': 'Gore', 'gore': 'Gore', 'blood': 'Gore',
+    'isekai': 'Isekai', 'reincarnation': 'Reincarnation',
+    'harem': 'Harem', 'school': 'School', 'school life': 'School',
+    'time travel': 'Time Travel', 'timetravel': 'Time Travel',
+    'doujinshi': 'Doujinshi', 'doujin': 'Doujinshi',
+    'shounen': 'Shounen', 'shonen': 'Shounen',
+    'seinen': 'Seinen', 'shoujo': 'Shoujo', 'shojo': 'Shoujo',
+    'josei': 'Josei', 'yuri': 'Yuri', 'yaoi': 'Yaoi',
+    'vampire': 'Vampire', 'zombie': 'Zombies', 'zombies': 'Zombies',
+    'survival': 'Survival', 'martial arts': 'Martial Arts'
+}
+
+def detect_nsfw(query: str) -> bool:
+    q = (query or '').lower()
+    if any(k in q for k in ('18+', 'r-18', 'r18', 'nsfw')):
+        return True
+    tokens = [t.strip() for t in re.split(r'[-\s,/;]+', q) if t.strip()]
+    return any(t in NSFW_KEYWORDS for t in tokens)
+
+def parse_tags(query: str) -> list[str]:
+    raw = (query or '').strip()
+    cleaned = re.sub(r'^(random|ngau\s*nhien)\s*', '', raw, flags=re.I).strip()
+    if ',' in cleaned or ';' in cleaned:
+        parts = re.split(r'[,;]+', cleaned)
+    elif '-' in cleaned:
+        parts = cleaned.split('-')
+    else:
+        parts = cleaned.split()
+    ignored = {'random', 'ngau', 'nhien', 'ngaunhien', 'top', 'search', 'find', 'manga', 'movie', 'book', 'books', 'movies', '18+', 'r18', 'r-18', 'nsfw'}
+    return [p.strip() for p in parts if p.strip() and p.lower().strip() not in ignored]
+
+
+def text(value, limit=1000):
+    return discord.utils.escape_markdown(html.unescape(re.sub('<[^>]*>', '', str(value or 'Chưa có thông tin'))))[:limit]
+
+
+def link(view, label, url):
+    if url and len(url) < 2000 and urlsplit(url).scheme in ('https', 'http') and urlsplit(url).hostname:
+        view.add_item(discord.ui.Button(label=label, url=url))
+
+
+async def fetch(session, url, **kwargs):
+    async with session.get(url, **kwargs) as r:
+        if r.status in (401, 403):
+            raise MediaError('Nguồn dữ liệu từ chối truy cập. Chủ bot cần kiểm tra API key/quyền truy cập.')
+        if r.status == 429:
+            raise MediaError('Nguồn dữ liệu đang giới hạn lượt truy cập. Hãy thử lại sau.')
+        r.raise_for_status()
+        return await r.json()
+
+
+async def tmdb(session, path, **params):
+    token = os.getenv('TMDB_READ_ACCESS_TOKEN', '').strip()
+    key = os.getenv('TMDB_API_KEY', '').strip()
+    if not token and not key:
+        raise MediaError('Chủ bot cần thêm TMDB_READ_ACCESS_TOKEN vào .env và khởi động lại để bật thẻ phim.')
+    if not token:
+        params['api_key'] = key
+    return await fetch(session, 'https://api.themoviedb.org/3/' + path,
+        params={'language': 'vi-VN', **params}, headers={'Authorization': 'Bearer ' + token} if token else {})
+
+
+def book_card(data):
+    v = data.get('volumeInfo', {})
+    url = v.get('previewLink') or v.get('infoLink')
+    card = discord.Embed(title=text(v.get('title'), 250), color=0xD88BAC)
+    for label, value in [('Tác giả', ', '.join(v.get('authors', []))), ('Số trang', v.get('pageCount')),
+                         ('Thể loại', ', '.join(v.get('categories', []))), ('Xuất bản', v.get('publishedDate'))]:
+        card.add_field(name=label, value=text(value), inline=False)
+    if v.get('description'):
+        card.add_field(name='Giới thiệu', value=text(v['description']), inline=False)
+    cover = v.get('imageLinks', {}).get('thumbnail')
+    if cover and cover.startswith(('http://', 'https://')):
+        card.set_image(url=cover.replace('http://', 'https://', 1))
+    card.set_footer(text='Nguồn: Google Books · Quyền đọc thử tùy nhà xuất bản')
+    view = discord.ui.View(timeout=None)
+    link(view, 'Đọc / xem sách', url)
+    return card, view
+
+
+async def book(session, query, is_nsfw=False):
+    if query.startswith(('http://', 'https://')):
+        card = discord.Embed(title='Mở link liên kết sách', description=text(query), color=0xD88BAC)
+        view = discord.ui.View(timeout=None)
+        link(view, 'Link', query)
+        return card, view
+
+    url = 'https://openlibrary.org/search.json'
+    params = {'q': query, 'limit': 5}
+    headers = {'User-Agent': 'XyalliaDiscordBot/1.0 (https://github.com/khoadepzaivl/bot_discord)'}
+
+    data = await fetch(session, url, params=params, headers=headers)
+    docs = data.get('docs', [])
+    if not docs:
+        card_color = 0xED4245 if is_nsfw else 0x5865F2
+        card = discord.Embed(
+            title=text(f"Tìm kiếm sách: {query}", 250),
+            description="Open Library chưa có sẵn cuốn sách này trong cơ sở dữ liệu. Bạn có thể tìm kiếm nhanh trên Google.",
+            color=card_color
+        )
+        if is_nsfw:
+            card.add_field(name="🔞 Riêng tư", value="`18+ Book` `Chỉ bạn thấy`", inline=True)
+        footer_text = "Nguồn: Google Search (Open Library không có dữ liệu)"
+        if is_nsfw:
+            footer_text += " · 🔒 Chế độ riêng tư 18+"
+        card.set_footer(text=footer_text)
+        view = discord.ui.View(timeout=None)
+        link(view, "Google", f"https://www.google.com/search?q={quote(query + ' sach ebook pdf')}")
+        link(view, "Search", f"https://www.google.com/search?q={quote(query)}")
+        return card, view
+
+    # Ưu tiên bản ghi có ảnh bìa
+    b = next((doc for doc in docs if doc.get('cover_i') or doc.get('cover_edition_key') or doc.get('isbn')), docs[0])
+    title = b.get('title',  query)
+    authors = ', '.join(b.get('author_name', ["chưa rõ"]))
+    year = b.get('first_publish_year', 'N/A')
+    pages = b.get('number_of_pages_median')
+    cover_id = b.get('cover_i')
+    work_key = b.get('key', '')
+    cover_edition = b.get('cover_edition_key')
+    isbn_list = b.get('isbn') or []
+
+    card_color = 0xED4245 if is_nsfw else 0x5865F2
+    card = discord.Embed(title=text(title, 250), color=card_color)
+    card.add_field(name="Tác giả", value=text(authors), inline=True)
+    card.add_field(name="Năm xuất bản", value=text(year), inline=True)
+    if pages:
+        card.add_field(name="Số trang", value=f"{pages} trang", inline=True)
+    if is_nsfw:
+        card.add_field(name="🔞 Riêng tư", value="`18+ Book` `Chỉ bạn thấy`", inline=True)
+        
+    if cover_id:
+        card.set_image(url=f"https://covers.openlibrary.org/b/id/{cover_id}-L.jpg")
+    elif cover_edition:
+        card.set_image(url=f"https://covers.openlibrary.org/b/olid/{cover_edition}-L.jpg")
+    elif isbn_list:
+        card.set_image(url=f"https://covers.openlibrary.org/b/isbn/{isbn_list[0]}-L.jpg")
+        
+    footer_text = "Nguồn: Open Library · Thư viện sách mở cộng đồng"
+    if is_nsfw:
+        footer_text += " · 🔒 Chế độ riêng tư 18+"
+    card.set_footer(text=footer_text)
+    
+    view = discord.ui.View(timeout=None)
+    if work_key:
+        link(view, "Open Library", f"https://openlibrary.org{work_key}")
+    link(view, "Search", f"https://www.google.com/search?q={quote(title + ' ' + authors + ' ebook')}")
+    return card, view
+
+
+
+class Metadata(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.values = {}
+        self._in_title = False
+        self.title_text = ""
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if tag == 'meta':
+            prop = (a.get('property') or a.get('name') or '').lower()
+            if prop:
+                self.values[prop] = a.get('content', '')
+        elif tag == 'title':
+            self._in_title = True
+
+    def handle_endtag(self, tag):
+        if tag == 'title':
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title and not self.title_text:
+            self.title_text = data.strip()
+
+
+async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
+    """Stream 64KB đầu tiên của HTML để trích xuất nhanh siêu dữ liệu OpenGraph/Twitter."""
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    }
+    domain = urlsplit(url).netloc or "web"
+    try:
+        async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=8)) as resp:
+            chunk = await resp.content.read(65536)
+            html_text = chunk.decode("utf-8", errors="ignore")
+            p = Metadata()
+            p.feed(html_text)
+
+            raw_title = p.values.get("og:title") or p.values.get("twitter:title") or p.title_text
+            if not raw_title or any(cf in raw_title for cf in ("Cloudflare", "Attention Required", "Just a moment")):
+                slug = [s for s in urlsplit(url).path.split("/") if s]
+                raw_title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
+
+            image = p.values.get("og:image") or p.values.get("twitter:image")
+            if image and not image.startswith(("http://", "https://")):
+                import urllib.parse
+                image = urllib.parse.urljoin(url, image)
+
+            desc = p.values.get("og:description") or p.values.get("description") or f"Liên kết tài nguyên từ {domain}"
+            return {
+                "title": raw_title.strip()[:200],
+                "image": image,
+                "description": desc.strip()[:400],
+                "domain": domain,
+                "url": url,
+            }
+    except Exception:
+        slug = [s for s in urlsplit(url).path.split("/") if s]
+        title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
+        return {
+            "title": title[:200],
+            "image": None,
+            "description": f"Liên kết tài nguyên từ {domain}",
+            "domain": domain,
+            "url": url,
+        }
+
+
+def anilist_manga_card(data, is_random=False, rank=None, is_nsfw=False):
+    title_obj = data.get("title", {})
+    title = title_obj.get("english") or title_obj.get("romaji") or "Manga"
+    native_title = title_obj.get("native")
+    title_display = f"{title} ({native_title})" if native_title else title
+    if is_random:
+        title_display = f"[Đề xuất] {title_display}"
+
+    score = data.get("averageScore")
+    if is_random and rank and score:
+        score_str = f"⭐ {score/10:.1f}/10 (Hạng #{rank} thế giới)"
+    elif score:
+        score_str = f"⭐ {score/10:.1f}/10"
+    else:
+        score_str = "Chưa có đánh giá"
+
+    status_map = {
+        "FINISHED": "Đã hoàn thành",
+        "RELEASING": "Đang phát hành",
+        "NOT_YET_RELEASED": "Sắp ra mắt",
+        "CANCELLED": "Đã hủy",
+        "HIATUS": "Tạm ngưng",
+    }
+    status_vn = status_map.get(data.get("status"), data.get("status", "N/A"))
+    chapters = data.get("chapters") or "Đang cập nhật"
+
+    authors = [
+        e["node"]["name"]["full"]
+        for e in data.get("staff", {}).get("edges", [])
+        if any(role in e.get("role", "") for role in ("Story", "Art", "Original Story"))
+    ]
+    author_str = ", ".join(authors) if authors else "Chưa rõ"
+
+    raw_desc = data.get("description") or "Chưa có tóm tắt nội dung."
+    clean_desc = re.sub(r'<[^>]+>', '', raw_desc).strip()
+
+    cover_url = data.get("coverImage", {}).get("extraLarge") or data.get("coverImage", {}).get("large")
+    banner_url = data.get("bannerImage")
+    site_url = data.get("siteUrl", "")
+
+    card_color = 0xED4245 if (is_nsfw or data.get("isAdult")) else 0xE74591
+    card = discord.Embed(title=text(title_display, 250), url=site_url, color=card_color)
+    card.add_field(name="Tác giả", value=text(author_str), inline=True)
+    card.add_field(name="Đánh giá", value=score_str, inline=True)
+    card.add_field(name="Trạng thái", value=status_vn, inline=True)
+    card.add_field(name="Số chương", value=f"{chapters} chương" if isinstance(chapters, int) else chapters, inline=True)
+    
+    # Hiển thị tối đa 4 thể loại chính dưới dạng huy hiệu (badges)
+    genres = data.get("genres") or []
+    if genres:
+        genre_badges = " ".join(f"`{g}`" for g in genres[:4])
+        card.add_field(name="Thể loại", value=genre_badges, inline=True)
+
+    # Nếu tác phẩm là 18+ hoặc user gõ tag 18+
+    if is_nsfw or data.get("isAdult"):
+        card.add_field(name="🔞 Riêng tư", value="`18+ Adult` `Chỉ bạn thấy`", inline=True)
+
+    card.add_field(name="Nội dung", value=text(clean_desc, 300) + "...", inline=False)
+
+    if banner_url:
+        card.set_image(url=banner_url)
+        if cover_url:
+            card.set_thumbnail(url=cover_url)
+    elif cover_url:
+        card.set_image(url=cover_url)
+
+    footer_text = "Nguồn: AniList · Đề xuất ngẫu nhiên" if is_random else "Nguồn: AniList · Dữ liệu Manga toàn cầu"
+    if is_nsfw or data.get("isAdult"):
+        footer_text += " · 🔒 Chế độ riêng tư 18+"
+    card.set_footer(text=footer_text)
+    
+    view = discord.ui.View(timeout=None)
+    link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
+    if site_url:
+        link(view, "AniList", site_url)
+    link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
+    return card, view
+
+
+async def manga(session, query, is_nsfw=False):
+    if query.startswith(('http://', 'https://')):
+        card = discord.Embed(title="Mở liên kết truyện", description=text(query), color=0xE74591)
+        view = discord.ui.View(timeout=None)
+        link(view, "Mở trang truyện", query)
+        return card, view
+
+    search_term = query.strip()
+
+    # --- NGUỒN 1: ANILIST (Chính - Có Banner và Poster nét) ---
+    graphql_query = """
+    query ($search: String) {
+      Media (search: $search, type: MANGA) {
+        id
+        title { romaji english native }
+        description(asHtml: false)
+        coverImage { extraLarge large }
+        bannerImage
+        averageScore
+        status
+        chapters
+        genres
+        isAdult
+        staff (perPage: 6, sort: RELEVANCE) {
+          edges {
+            role
+            node { name { full } }
+          }
+        }
+        siteUrl
+      }
+    }
+    """
+    url_anilist = "https://graphql.anilist.co"
+    headers_anilist = {"Content-Type": "application/json", "User-Agent": "XyalliaDiscordBot/1.0"}
+
+    data = None
+    payload = {"query": graphql_query, "variables": {"search": search_term}}
+    try:
+        async with session.post(url_anilist, json=payload, headers=headers_anilist) as resp:
+            if resp.status == 200:
+                res_json = await resp.json()
+                media = res_json.get("data", {}).get("Media")
+                if media:
+                    data = media
+            elif resp.status != 404:
+                print(f"[AniList] Cảnh báo status: {resp.status}")
+    except Exception as e:
+        print(f"[AniList] Lỗi mạng: {e}")
+
+    # Nếu AniList tìm thấy -> Dựng thẻ AniList
+    if data:
+        if data.get("isAdult"):
+            is_nsfw = True
+        return anilist_manga_card(data, is_nsfw=is_nsfw)
+
+    # --- NGUỒN 2: DỰ PHÒNG QUA KITSU NẾU ANILIST KHÔNG THẤY ---
+    try:
+        import urllib.parse
+        url_kitsu = f"https://kitsu.io/api/edge/manga?filter[text]={urllib.parse.quote(search_term)}&page[limit]=1"
+        headers_kitsu = {"User-Agent": "XyalliaDiscordBot/1.0", "Accept": "application/vnd.api+json"}
+        data_kitsu = await fetch(session, url_kitsu, headers=headers_kitsu)
+        items = data_kitsu.get("data", [])
+        if items:
+            m = items[0].get("attributes", {})
+            title = m.get("canonicalTitle") or query
+            
+            # Kiểm tra độ khớp để tránh Kitsu trả về manga không liên quan khi không tìm thấy
+            from difflib import SequenceMatcher
+            q_norm = search_term.lower()
+            t_norm = title.lower()
+            q_words = [w for w in re.split(r'\W+', q_norm) if len(w) > 2]
+            matched_words = [w for w in q_words if w in t_norm]
+            is_relevant = (
+                len(q_words) <= 2 or
+                len(matched_words) >= max(2, len(q_words) * 0.5) or
+                SequenceMatcher(None, q_norm, t_norm).ratio() >= 0.6
+            )
+            
+            if is_relevant:
+                synopsis = m.get("synopsis") or "Chưa có mô tả nội dung."
+                rating = m.get("averageRating")
+                score_str = f"⭐ {float(rating)/10:.1f}/10" if rating else "Chưa có đánh giá"
+                status_raw = m.get("status", "N/A")
+                status_vn = "Đang phát hành" if status_raw == "current" else ("Đã hoàn thành" if status_raw == "finished" else status_raw)
+                chapters = m.get("chapterCount") or "Đang cập nhật"
+                slug = m.get("slug", "")
+                poster = m.get("posterImage", {}).get("large") or m.get("posterImage", {}).get("original") or m.get("posterImage", {}).get("medium")
+                cover = m.get("coverImage", {}).get("large") or m.get("coverImage", {}).get("original")
+
+                card_color = 0xED4245 if is_nsfw else 0xE74591
+                card = discord.Embed(title=text(title, 250), color=card_color)
+                card.add_field(name="Đánh giá", value=score_str, inline=True)
+                card.add_field(name="Trạng thái", value=status_vn, inline=True)
+                card.add_field(name="Số chương", value=str(chapters), inline=True)
+                if is_nsfw:
+                    card.add_field(name="🔞 Riêng tư", value="`18+ Adult` `Chỉ bạn thấy`", inline=True)
+                card.add_field(name="Nội dung", value=text(synopsis, 350) + "...", inline=False)
+                
+                if cover:
+                    card.set_image(url=cover)
+                    if poster:
+                        card.set_thumbnail(url=poster)
+                elif poster:
+                    card.set_image(url=poster)
+                    
+                footer_text = "Nguồn: Kitsu (Dự phòng) · Dữ liệu Manga toàn cầu"
+                if is_nsfw:
+                    footer_text += " · 🔒 Chế độ riêng tư 18+"
+                card.set_footer(text=footer_text)
+
+                view = discord.ui.View(timeout=None)
+                link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
+                if slug:
+                    link(view, "Kitsu", f"https://kitsu.io/manga/{slug}")
+                link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
+                return card, view
+    except Exception as e:
+        print(f"[Kitsu] Lỗi dự phòng: {e}")
+
+    # Nếu cả 2 nguồn đều không có -> Trả về thẻ tìm kiếm dự phòng Google & MangaDex
+    card_color = 0xED4245 if is_nsfw else 0xE74591
+    card = discord.Embed(
+        title=text(f"Tìm kiếm Manga: {query}", 250),
+        description="AniList & Kitsu chưa có sẵn bộ truyện này trong cơ sở dữ liệu. Bạn có thể tìm đọc trực tiếp trên MangaDex hoặc Google.",
+        color=card_color
+    )
+    if is_nsfw:
+        card.add_field(name="🔞 Riêng tư", value="`18+ Adult` `Chỉ bạn thấy`", inline=True)
+    footer_text = "Nguồn: Google Search (AniList & Kitsu không có dữ liệu)"
+    if is_nsfw:
+        footer_text += " · 🔒 Chế độ riêng tư 18+"
+    card.set_footer(text=footer_text)
+    view = discord.ui.View(timeout=None)
+    link(view, "MangaDex", f"https://mangadex.org/search?q={quote(query)}")
+    link(view, "Google", f"https://www.google.com/search?q={quote(query + ' manga doc online')}")
+    link(view, "Search", f"https://www.google.com/search?q={quote(query)}")
+    return card, view
+
+
+class MovieView(discord.ui.View):
+    def __init__(self, movie_id, owner):
+        super().__init__(timeout=600)
+        self.movie_id, self.owner = movie_id, owner
+
+    @discord.ui.button(label='Gợi ý', style=discord.ButtonStyle.primary)
+    async def recommendations(self, interaction, button):
+        if interaction.user.id != self.owner:
+            return await interaction.response.send_message('Dùng /movie để tạo gợi ý của bạn.', ephemeral=True)
+        await interaction.response.defer(ephemeral=True)
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
+                data = await tmdb(session, f'movie/{self.movie_id}/recommendations')
+            items = [m for m in data.get('results', []) if not m.get('adult')][:5]
+            result = '\n'.join(f"[{text(m.get('title'), 150)}](https://www.themoviedb.org/movie/{int(m['id'])})" for m in items)
+            await interaction.followup.send(result or 'Chưa có gợi ý từ nguồn dữ liệu.', ephemeral=True)
+        except (MediaError, aiohttp.ClientError, asyncio.TimeoutError):
+            await interaction.followup.send('Chưa lấy được gợi ý. Hãy thử lại sau.', ephemeral=True)
+
+
+def movie_card(d, owner):
+    movie_id = int(d['id'])
+    date = d.get('release_date', '')
+    url = f'https://www.themoviedb.org/movie/{movie_id}'
+    card = discord.Embed(title=f"{text(d.get('title'), 220)} ({date[:4] or 'N/A'})", url=url, color=0xE74591)
+    director = ', '.join(p['name'] for p in d.get('credits', {}).get('crew', []) if p.get('job') == 'Director')
+    money = lambda n: f'${n:,}' if n else 'N/A'
+    certificates = [r['certification'] for c in d.get('release_dates', {}).get('results', []) if c.get('iso_3166_1') == 'VN' for r in c.get('release_dates', []) if r.get('certification')]
+    fields = [('Điểm TMDB', f"⭐ {d.get('vote_average', 0):.1f}/10 ({d.get('vote_count', 0)} lượt)"),
+        ('Ngôn ngữ', d.get('original_language', '').upper()), ('Phân loại VN', next(iter(certificates), 'N/A')),
+        ('Kinh phí', money(d.get('budget'))), ('Doanh thu', money(d.get('revenue'))),
+        ('Thời lượng', f"{d['runtime']} phút" if d.get('runtime') else 'N/A'), ('Đạo diễn', director),
+        ('Thể loại', ', '.join(g['name'] for g in d.get('genres', [])))]
+    for label, value in fields:
+        card.add_field(name=label, value=text(value), inline=True)
+    card.add_field(name='Nội dung', value=text(d.get('overview')), inline=False)
+    card.add_field(name='Ngày phát hành', value=date or 'N/A', inline=False)
+    backdrop = d.get('backdrop_path')
+    poster = d.get('poster_path')
+    if backdrop:
+        card.set_image(url='https://image.tmdb.org/t/p/w780' + backdrop)
+        if poster:
+            card.set_thumbnail(url='https://image.tmdb.org/t/p/w780' + poster)
+    elif poster:
+        card.set_image(url='https://image.tmdb.org/t/p/w780' + poster)
+    card.set_footer(text='Nguồn: TMDB · This product uses the TMDB API but is not endorsed or certified by TMDB.')
+    view = MovieView(movie_id, owner)
+    video = next((v for v in d.get('videos', {}).get('results', []) if v.get('site') == 'YouTube' and v.get('type') == 'Trailer' and re.fullmatch(r'[\w-]+', v.get('key', ''))), None)
+    if video:
+        link(view, 'Trailer', 'https://www.youtube.com/watch?v=' + video['key'])
+    link(view, 'TMDB', url)
+    link(view, 'Search', f"https://www.google.com/search?q={quote(d.get('title', '') + ' xem phim vietsub')}")
+    return card, view
+
+
+async def random_manga(session, user_id=None, tags=None, is_nsfw=False):
+    """Lấy ngẫu nhiên Manga có chọn lọc theo tag, chống trùng lặp và bảo vệ 18+."""
+    url = "https://graphql.anilist.co"
+    headers = {"Content-Type": "application/json", "User-Agent": "XyalliaDiscordBot/1.0"}
+    
+    genre_in = []
+    tag_in = []
+    if tags:
+        for t in tags:
+            tl = t.lower()
+            if tl in ANILIST_GENRES:
+                genre_in.append(tl.title())
+            elif tl in ANILIST_TAG_MAP:
+                tag_in.append(ANILIST_TAG_MAP[tl])
+            else:
+                tag_in.append(t.title())
+
+    ADULT_TAGS = {'Netorare', 'Netori', 'Hentai', 'Futanari', 'Gore', 'BDSM'}
+    if any(t in ADULT_TAGS for t in tag_in) or "Hentai" in genre_in:
+        is_nsfw = True
+
+    if is_nsfw and not genre_in and not tag_in:
+        genre_in.append("Hentai")
+    
+    has_tag_filters = bool(genre_in or tag_in)
+    if has_tag_filters:
+        graphql_query = """
+        query ($genres: [String], $tags: [String], $isAdult: Boolean, $page: Int) {
+          Page (page: $page, perPage: 20) {
+            media (genre_in: $genres, tag_in: $tags, isAdult: $isAdult, type: MANGA, sort: SCORE_DESC) {
+              id
+              title { romaji english native }
+              description(asHtml: false)
+              coverImage { extraLarge large }
+              bannerImage
+              averageScore
+              status
+              chapters
+              genres
+              isAdult
+              staff (perPage: 6, sort: RELEVANCE) {
+                edges {
+                  role
+                  node { name { full } }
+                }
+              }
+              siteUrl
+            }
+          }
+        }
+        """
+        payload = {
+            "query": graphql_query,
+            "variables": {
+                "genres": genre_in or None,
+                "tags": tag_in or None,
+                "isAdult": True if is_nsfw else False,
+                "page": random.randint(1, 3)
+            }
+        }
+    else:
+        graphql_query = """
+        query ($isAdult: Boolean, $page: Int) {
+          Page (page: $page, perPage: 20) {
+            media (isAdult: $isAdult, type: MANGA, sort: SCORE_DESC) {
+              id
+              title { romaji english native }
+              description(asHtml: false)
+              coverImage { extraLarge large }
+              bannerImage
+              averageScore
+              status
+              chapters
+              genres
+              isAdult
+              staff (perPage: 6, sort: RELEVANCE) {
+                edges {
+                  role
+                  node { name { full } }
+                }
+              }
+              siteUrl
+            }
+          }
+        }
+        """
+    # Thử gọi AniList trước
+    for page in [random.randint(1, 4), 1]:
+        if has_tag_filters:
+            payload = {
+                "query": graphql_query,
+                "variables": {
+                    "genres": genre_in or None,
+                    "tags": tag_in or None,
+                    "isAdult": True if is_nsfw else False,
+                    "page": page
+                }
+            }
+        else:
+            payload = {
+                "query": graphql_query,
+                "variables": {
+                    "isAdult": True if is_nsfw else False,
+                    "page": page
+                }
+            }
+        try:
+            async with session.post(url, json=payload, headers=headers) as resp:
+                if resp.status == 200:
+                    res_json = await resp.json()
+                    items = res_json.get("data", {}).get("Page", {}).get("media", [])
+                    if items:
+                        seen_ids = await get_user_seen_media(user_id, 'manga') if user_id else set()
+                        unseen = [m for m in items if str(m['id']) not in seen_ids]
+                        chosen = random.choice(unseen if unseen else items)
+                        if user_id:
+                            await record_user_seen_media(user_id, 'manga', str(chosen['id']))
+                        return anilist_manga_card(chosen, is_random=True, is_nsfw=is_nsfw)
+        except Exception as e:
+            print(f"[AniList Random] Lỗi: {e}")
+
+    # Nếu tìm theo tag trên AniList không ra -> thử lại không tag trên AniList
+    if has_tag_filters:
+        return await random_manga(session, user_id=user_id, tags=None, is_nsfw=is_nsfw)
+
+    # NGUỒN DỰ PHÒNG 2: KITSU (Nếu AniList bị rate limit hoặc nghẽn mạng)
+    try:
+        offset = random.randint(0, 4) * 10
+        url_kitsu = f"https://kitsu.io/api/edge/manga?page[limit]=10&page[offset]={offset}&sort=-userCount"
+        headers_kitsu = {"User-Agent": "XyalliaDiscordBot/1.0", "Accept": "application/vnd.api+json"}
+        data_kitsu = await fetch(session, url_kitsu, headers=headers_kitsu)
+        items_kitsu = data_kitsu.get("data", [])
+        if items_kitsu:
+            seen_ids = await get_user_seen_media(user_id, 'manga') if user_id else set()
+            unseen = [m for m in items_kitsu if str(m.get("id")) not in seen_ids]
+            chosen = random.choice(unseen if unseen else items_kitsu)
+            m_id = str(chosen.get("id"))
+            if user_id and m_id:
+                await record_user_seen_media(user_id, 'manga', m_id)
+
+            attr = chosen.get("attributes", {})
+            title = attr.get("canonicalTitle") or "Manga đề xuất"
+            synopsis = attr.get("synopsis") or "Chưa có mô tả nội dung."
+            rating = attr.get("averageRating")
+            score_str = f"⭐ {float(rating)/10:.1f}/10" if rating else "Chưa có đánh giá"
+            status_raw = attr.get("status", "N/A")
+            status_vn = "Đang phát hành" if status_raw == "current" else ("Đã hoàn thành" if status_raw == "finished" else status_raw)
+            chapters = attr.get("chapterCount") or "Đang cập nhật"
+            slug = attr.get("slug", "")
+            poster = attr.get("posterImage", {}).get("large") or attr.get("posterImage", {}).get("original")
+
+            card = discord.Embed(title=f"[Đề xuất] {text(title, 250)}", color=0xE74591)
+            card.add_field(name="Đánh giá", value=score_str, inline=True)
+            card.add_field(name="Trạng thái", value=status_vn, inline=True)
+            card.add_field(name="Số chương", value=str(chapters), inline=True)
+            card.add_field(name="Nội dung", value=text(synopsis, 350) + "...", inline=False)
+            if poster:
+                card.set_thumbnail(url=poster)
+            card.set_footer(text="Nguồn: Kitsu (Dự phòng) · Đề xuất Manga ngẫu nhiên")
+
+            view = discord.ui.View(timeout=None)
+            link(view, "MangaDex", f"https://mangadex.org/search?q={quote(title)}")
+            if slug:
+                link(view, "Kitsu", f"https://kitsu.io/manga/{slug}")
+            link(view, "Search", f"https://www.google.com/search?q={quote(title + ' manga doc online')}")
+            return card, view
+    except Exception as ke:
+        print(f"[Kitsu Random Fallback] Lỗi: {ke}")
+
+    raise MediaError("Không tìm thấy bộ manga nào phù hợp với bộ tag này. Hãy thử tag khác!")
+
+
+async def random_movie(session, owner, tags=None, is_nsfw=False):
+    """Lấy ngẫu nhiên phim TMDB theo tag thể loại, chống trùng lặp và bảo vệ 18+."""
+    genre_ids = []
+    if tags:
+        for t in tags:
+            tl = t.lower()
+            if tl in TMDB_GENRE_MAP:
+                genre_ids.append(str(TMDB_GENRE_MAP[tl]))
+    
+    seen_ids = await get_user_seen_media(owner, 'movie') if owner else set()
+    
+    if genre_ids:
+        page = random.randint(1, 3)
+        top_data = await tmdb(
+            session,
+            "discover/movie",
+            with_genres=",".join(genre_ids),
+            sort_by="vote_average.desc",
+            **{"vote_count.gte": 80},
+            page=page,
+            include_adult="true" if is_nsfw else "false"
+        )
+    else:
+        page = random.randint(1, 10)
+        top_data = await tmdb(session, "movie/top_rated", page=page)
+        
+    results = top_data.get("results", [])
+    if not results:
+        raise MediaError("Không tìm thấy phim nào phù hợp với yêu cầu này.")
+        
+    unseen = [m for m in results if str(m["id"]) not in seen_ids]
+    chosen = random.choice(unseen if unseen else results)
+    movie_id = int(chosen["id"])
+    
+    if owner:
+        await record_user_seen_media(owner, 'movie', str(movie_id))
+        
+    data = await tmdb(session, f"movie/{movie_id}", append_to_response="credits,videos,release_dates", include_video_language="vi,en,null")
+    card, view = movie_card(data, owner)
+    card.title = f"[Đề xuất] {card.title}"
+    if is_nsfw:
+        card.color = 0xED4245
+        card.add_field(name="🔞 Riêng tư", value="`18+ Film` `Chỉ hiển thị cho bạn`", inline=True)
+    return card, view
+
+
+async def random_book(session, user_id=None, tags=None, is_nsfw=False):
+    """Lấy ngẫu nhiên sách Open Library theo tag/chủ đề, chống trùng lặp."""
+    seen_ids = await get_user_seen_media(user_id, 'book') if user_id else set()
+    headers = {"User-Agent": "XyalliaDiscordBot/1.0 (https://github.com/khoadepzaivl/bot_discord)"}
+    
+    works = []
+    subject_name = ""
+    if tags:
+        query_str = " ".join(tags)
+        url = "https://openlibrary.org/search.json"
+        try:
+            data = await fetch(session, url, params={"q": query_str, "limit": 25, "sort": "rating"}, headers=headers)
+            works = data.get("docs", [])
+        except Exception:
+            works = []
+        subject_name = ", ".join(tags).title()
+            
+    if not works:
+        subjects = ["classic_literature", "science_fiction", "philosophy", "history", "psychology", "fantasy"]
+        chosen_sub = random.choice(subjects)
+        url = f"https://openlibrary.org/subjects/{chosen_sub}.json"
+        data = await fetch(session, url, params={"limit": 50}, headers=headers)
+        works = data.get("works", [])
+        if not works:
+            raise MediaError("Không lấy được danh sách sách đề xuất.")
+        subject_name = chosen_sub.replace("_", " ").title()
+            
+    unseen = [b for b in works if b.get("key") not in seen_ids]
+    chosen = random.choice(unseen if unseen else works)
+    
+    title = chosen.get("title", "Sách đề xuất")
+    if "author_name" in chosen:
+        authors = ", ".join(chosen.get("author_name", ["Nhiều tác giả"]))
+    else:
+        authors = ", ".join(a.get("name", "") for a in chosen.get("authors", [])) or "Nhiều tác giả"
+    year = chosen.get("first_publish_year", "N/A")
+    cover_id = chosen.get("cover_i") or chosen.get("cover_id")
+    work_key = chosen.get("key", "")
+
+    if user_id and work_key:
+        await record_user_seen_media(user_id, 'book', work_key)
+
+    card = discord.Embed(title=text(f"[Đề xuất] {title}", 250), color=0x5865F2)
+    card.add_field(name="Tác giả", value=text(authors), inline=True)
+    card.add_field(name="Chủ đề", value=text(subject_name), inline=True)
+    card.add_field(name="Năm xuất bản", value=text(str(year)), inline=True)
+    cover_edition = chosen.get("cover_edition_key")
+    isbn_list = chosen.get("isbn") or []
+    if cover_id:
+        card.set_image(url=f"https://covers.openlibrary.org/b/id/{cover_id}-L.jpg")
+    elif cover_edition:
+        card.set_image(url=f"https://covers.openlibrary.org/b/olid/{cover_edition}-L.jpg")
+    elif isbn_list:
+        card.set_image(url=f"https://covers.openlibrary.org/b/isbn/{isbn_list[0]}-L.jpg")
+    card.set_footer(text="Nguồn: Open Library · Đề xuất sách tinh hoa")
+    
+    view = discord.ui.View(timeout=None)
+    if work_key:
+        link(view, "Open Library", f"https://openlibrary.org{work_key}")
+    link(view, "Search", f"https://www.google.com/search?q={quote(title + ' ' + authors + ' ebook')}")
+    return card, view
+
+
+async def send_links(ctx, query, kind):
+    query = (query or '').strip()
+    guild_id = getattr(ctx.guild, 'id', 0) if ctx.guild else 0
+    kind_singular = 'movie' if kind == 'movies' else ('manga' if kind in ('stories', 'manga') else 'book')
+    kind_label = 'Phim' if kind_singular == 'movie' else ('Truyện/Manga' if kind_singular == 'manga' else 'Sách/Tài liệu')
+
+    # A. Xem danh sách kho tài nguyên cộng đồng của server: /book list hoặc /manga list
+    if query.lower() in ('list', 'ds', 'danhsach', 'danh sach', 'kho'):
+        resources = await get_curated_resources(guild_id, kind=kind_singular, limit=8)
+        if not resources:
+            card = discord.Embed(
+                title=f"Kho {kind_label} cộng đồng của Server",
+                description=(
+                    f"Hiện tại chưa có tài nguyên {kind_label.lower()} nào trong kho của server.\n\n"
+                    f"**Hãy là người đầu tiên đóng góp bằng cách gõ:**\n"
+                    f"`/{kind_singular} add [đường_link_uy_tín]`"
+                ),
+                color=0x5865F2
+            )
+            card.set_footer(text="Kho tri thức do cộng đồng server tuyển chọn và đóng góp")
+            await ctx.send(embed=card, allowed_mentions=discord.AllowedMentions.none())
+            return
+            
+        card = discord.Embed(
+            title=f"Kho {kind_label} do Server đóng góp ({len(resources)} mục)",
+            color=0x57F287
+        )
+        desc_lines = []
+        view = discord.ui.View(timeout=None)
+        for i, r in enumerate(resources, 1):
+            t = text(r["title"], 60)
+            u = r["url"]
+            dom = r.get("domain", "")
+            desc_lines.append(f"**{i}.** [{t}]({u}) — `{dom}`")
+            if i <= 4:
+                link(view, f"{i}. {t[:20]}", u)
+                
+        card.description = "\n".join(desc_lines)
+        card.set_footer(text=f"Dùng /{kind_singular} add [link] để đóng góp thêm!")
+        await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
+        return
+
+    # B. Thành viên đóng góp link: /book add [link] hoặc dán thẳng URL
+    is_add_cmd = query.lower().startswith(('add ', 'them ', 'add:'))
+    raw_url_match = re.search(r'https?://[^\s]+', query)
+    if is_add_cmd or query.startswith(('http://', 'https://')):
+        target_url = raw_url_match.group(0) if raw_url_match else (query if query.startswith(('http://', 'https://')) else None)
+        if not target_url:
+            await ctx.send(
+                f"Vui lòng cung cấp đường link hợp lệ. Ví dụ: `/{kind_singular} add https://gutenberg.org/...`",
+                ephemeral=True
+            )
+            return
+
+        await ctx.defer(ephemeral=False)
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            meta = await fetch_url_metadata(session, target_url)
+            await add_curated_resource(
+                guild_id=guild_id,
+                user_id=ctx.author.id,
+                kind=kind_singular,
+                title=meta["title"],
+                url=target_url,
+                image_url=meta.get("image"),
+                description=meta.get("description"),
+                domain=meta.get("domain", "")
+            )
+
+        card = discord.Embed(
+            title=f"[Đã thêm vào kho {kind_label}] {text(meta['title'], 220)}",
+            description=text(meta.get("description", "Không có mô tả nội dung."), 350),
+            url=target_url,
+            color=0x57F287
+        )
+        card.add_field(name="Nguồn / Tên miền", value=f"`{meta.get('domain', 'web')}`", inline=True)
+        card.add_field(name="Đóng góp bởi", value=f"<@{ctx.author.id}>", inline=True)
+        if meta.get("image"):
+            card.set_image(url=meta["image"])
+        card.set_footer(text=f"Xem danh sách bằng /{kind_singular} list · Tuyển tập tài nguyên uy tín")
+        
+        view = discord.ui.View(timeout=None)
+        link(view, "Mở trang web", target_url)
+        await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
+        return
+
+    is_nsfw = detect_nsfw(query)
+    
+    # 1. Tách chuỗi tìm kiếm sạch (loại bỏ tiền tố 18+, r18, nsfw nếu có)
+    clean_search = re.sub(r'(?:\b18\+|\b[rR]-?18\b|\bnsfw\b)', '', query, flags=re.I).strip(' -:,;')
+    
+    # 2. Nhận diện lệnh Random
+    # Chỉ coi là random khi:
+    # - Không có query hoặc clean_search rỗng (vd: /manga 18+ hoặc /manga)
+    # - Có chứa từ khóa 'random', 'ngau nhien', 'ngaunhien'
+    words = [w for w in re.split(r'\s+', query.lower()) if w]
+    has_random_kw = any(w in ('random', 'ngau', 'nhien', 'ngaunhien') for w in words)
+    is_random = not query or not clean_search or has_random_kw
+    
+    # Nếu là random -> parse tags từ clean_search (loại bỏ các từ khóa random)
+    tags = []
+    if is_random and clean_search:
+        tags = [t for t in parse_tags(clean_search) if t.lower() not in ('random', 'ngau', 'nhien', 'ngaunhien')]
+
+    # 3. Bảo vệ riêng tư 18+: Gọi defer với ephemeral=is_nsfw ngay từ đầu!
+    await ctx.defer(ephemeral=is_nsfw)
+    
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
+            if kind == 'movies':
+                if is_random:
+                    card, view = await random_movie(session, ctx.author.id, tags=tags, is_nsfw=is_nsfw)
+                else:
+                    result = await tmdb(session, 'search/movie', query=clean_search, include_adult='true' if is_nsfw else 'false')
+                    if not result.get('results'):
+                        card_color = 0xED4245 if is_nsfw else 0xE74591
+                        card = discord.Embed(
+                            title=text(f"Tìm kiếm phim: {clean_search}", 250),
+                            description="TMDB chưa có sẵn bộ phim này trong cơ sở dữ liệu. Bạn có thể tìm kiếm xem phim trên Google.",
+                            color=card_color
+                        )
+                        if is_nsfw:
+                            card.add_field(name="🔞 Riêng tư", value="`18+ Film` `Chỉ bạn thấy`", inline=True)
+                        footer_text = "Nguồn: Google Search (TMDB không có dữ liệu)"
+                        if is_nsfw:
+                            footer_text += " · 🔒 Chế độ riêng tư 18+"
+                        card.set_footer(text=footer_text)
+                        view = discord.ui.View(timeout=None)
+                        link(view, "Google", f"https://www.google.com/search?q={quote(clean_search + ' xem phim vietsub')}")
+                        link(view, "Search", f"https://www.google.com/search?q={quote(clean_search)}")
+                    else:
+                        data = await tmdb(session, f"movie/{int(result['results'][0]['id'])}", append_to_response='credits,videos,release_dates', include_video_language='vi,en,null')
+                        card, view = movie_card(data, ctx.author.id)
+                        if is_nsfw:
+                            card.color = 0xED4245
+                            card.add_field(name="🔞 Riêng tư", value="`18+ Film` `Chỉ bạn thấy`", inline=True)
+            elif kind in ('stories', 'manga'):
+                if is_random:
+                    card, view = await random_manga(session, user_id=ctx.author.id, tags=tags, is_nsfw=is_nsfw)
+                else:
+                    card, view = await manga(session, clean_search, is_nsfw=is_nsfw)
+            else:
+                if is_random:
+                    card, view = await random_book(session, user_id=ctx.author.id, tags=tags, is_nsfw=is_nsfw)
+                else:
+                    card, view = await book(session, clean_search, is_nsfw=is_nsfw)
+        await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_nsfw)
+    except MediaError as e:
+        await ctx.send(str(e), allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_nsfw)
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        await ctx.send('Nguồn dữ liệu tạm thời không phản hồi. Hãy thử lại sau.', ephemeral=is_nsfw)

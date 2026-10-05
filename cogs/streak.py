@@ -182,7 +182,7 @@ class Streak(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.hybrid_command(name="done", description="Đánh dấu mục tiêu đã hoàn thành hôm nay")
+    @commands.command(name="done", description="Đánh dấu mục tiêu đã hoàn thành hôm nay")
     async def done(self, ctx):
         await ctx.defer(ephemeral=True)
         uid = str(ctx.author.id)
@@ -219,7 +219,7 @@ class Streak(commands.Cog):
 
         await ctx.send("Chọn các mục tiêu đã hoàn thành:", view=DoneView(targets, ctx.author.id), ephemeral=True)
 
-    @commands.hybrid_command(name="stats", description="Xem thẻ tiến độ & lịch streak chuỗi ngày (Duolingo Style)")
+    @commands.command(name="stats", description="Xem thẻ tiến độ & lịch streak chuỗi ngày (Duolingo Style)")
     async def stats(self, ctx, member: discord.Member | None = None):
         await ctx.defer(ephemeral=True)
         target = member or ctx.author
@@ -239,7 +239,7 @@ class Streak(commands.Cog):
             ephemeral=True,
         )
 
-    @commands.hybrid_command(name="freeze", description="Dùng một lượt freeze bảo vệ streak")
+    @commands.command(name="freeze", description="Dùng một lượt freeze bảo vệ streak")
     async def freeze(self, ctx):
         today = local_now().date()
         uid = str(ctx.author.id)
@@ -280,7 +280,7 @@ class Streak(commands.Cog):
 
         await ctx.reply("Đã thực hiện đóng băng streak thành công.", ephemeral=True)
 
-    @commands.hybrid_command(name="streak_board_sync", description="Host/Admin: Đồng bộ và làm mới bảng vàng GitHub Heatmap trong #streak")
+    @commands.command(name="streak_board_sync", description="Host/Admin: Đồng bộ và làm mới bảng vàng GitHub Heatmap trong #streak")
     async def streak_board_sync(self, ctx):
         await ctx.defer(ephemeral=True)
         is_host = ctx.author.id == settings.host_id
@@ -303,7 +303,7 @@ class Streak(commands.Cog):
 
         await ctx.send("Đã thực hiện đồng bộ bảng streak thành công.", ephemeral=True)
 
-    @commands.hybrid_command(name="leaderboard", description="Xem bảng xếp hạng streak")
+    @commands.command(name="leaderboard", description="Xem bảng xếp hạng streak")
     async def leaderboard(self, ctx):
         async with connection() as db:
             rows = await db.execute_fetchall(
@@ -314,11 +314,9 @@ class Streak(commands.Cog):
             return await ctx.reply("Chưa có dữ liệu streak.", ephemeral=True)
 
         lines = []
-        medals = ["🥇", "🥈", "🥉"]
         for i, r in enumerate(rows):
-            medal = medals[i] if i < 3 else f"**{i+1}.**"
-            lines.append(f"{medal} <@{r['discord_id']}> — 🔥 {r['current_streak']} ngày (kỷ lục: {r['max_streak']})")
-        await ctx.reply("**🏆 Leaderboard**\n" + "\n".join(lines))
+            lines.append(f"#{i+1} <@{r['discord_id']}> — {r['current_streak']} ngày (kỷ lục: {r['max_streak']})")
+        await ctx.reply("**Bảng xếp hạng Streak**\n" + "\n".join(lines))
 
 
 async def setup(bot):

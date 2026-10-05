@@ -23,6 +23,9 @@ PURPOSE_ALIASES: dict[str, list[str]] = {
     "calendar": ["calender", "calendar", "lich", "lichtrinh", "lichbancanhan"],
     "deadline": ["deadline", "nhacnho", "thongbao", "tiendo", "nhacviec"],
     "music": ["music", "amnhac", "kiki", "botmusic", "nhac"],
+    "movie": ["movie", "movies", "phim", "xemphim"],
+    "manga": ["manga", "truyen", "mangas", "comic", "comics"],
+    "book": ["book", "books", "sach", "docsach"],
 }
 
 

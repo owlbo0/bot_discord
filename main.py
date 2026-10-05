@@ -1,5 +1,6 @@
 """Entry point for the Discord community growth bot with TempVoice Panel & Voice Creator."""
 import asyncio
+import logging
 
 import discord
 from discord.ext import commands
@@ -27,6 +28,12 @@ class GrowthBot(commands.Bot):
 
         for extension in extensions:
             await self.load_extension(extension)
+
+        for extension in ("web.books", "web.stories", "web.movies"):
+            try:
+                await self.load_extension(extension)
+            except Exception:
+                logging.getLogger(__name__).exception("Không thể nạp tính năng tùy chọn %s", extension)
 
         # Register persistent views for DashboardPanel and VoiceSessionControlView
         from cogs.panel_hub import DashboardPanelView

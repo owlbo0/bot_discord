@@ -416,7 +416,7 @@ class ReminderScheduler(commands.Cog):
             except Exception as e:
                 print(f"[DailyReset] calender refresh error: {e}")
 
-    @commands.hybrid_command(name="daily_reset_now", description="Host: Kích hoạt dọn dẹp và reset tin nhắn các kênh (huong-dan, streak, calender)")
+    @commands.command(name="daily_reset_now", description="Host: Kích hoạt dọn dẹp và reset tin nhắn các kênh (huong-dan, streak, calender)")
     async def daily_reset_now(self, ctx):
         if ctx.author.id not in (settings.host_id, settings.maintainer_id):
             return await ctx.send("Chỉ Host hoặc Maintainer mới có quyền thực hiện thao tác này.", ephemeral=True)
