@@ -253,6 +253,7 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     }
     domain = urlsplit(url).netloc or "web"
+    is_nhentai = 'nhentai.net' in domain
     try:
         async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=8)) as resp:
             chunk = await resp.content.read(65536)
@@ -263,14 +264,23 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
             raw_title = p.values.get("og:title") or p.values.get("twitter:title") or p.title_text
             if not raw_title or any(cf in raw_title for cf in ("Cloudflare", "Attention Required", "Just a moment")):
                 slug = [s for s in urlsplit(url).path.split("/") if s]
-                raw_title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
+                if is_nhentai and slug:
+                    raw_title = f"Doujinshi #{slug[-1]} · nhentai"
+                else:
+                    raw_title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
 
             image = p.values.get("og:image") or p.values.get("twitter:image")
             if image and not image.startswith(("http://", "https://")):
                 import urllib.parse
                 image = urllib.parse.urljoin(url, image)
 
-            desc = p.values.get("og:description") or p.values.get("description") or f"Liên kết tài nguyên từ {domain}"
+            desc = p.values.get("og:description") or p.values.get("description")
+            if not desc or "Cloudflare" in desc:
+                if is_nhentai:
+                    desc = f"Tác phẩm truyện Doujinshi 18+ từ {domain}. Nhấn nút bên dưới để mở và đọc trực tiếp."
+                else:
+                    desc = f"Liên kết tài nguyên từ {domain}"
+
             return {
                 "title": raw_title.strip()[:200],
                 "image": image,
@@ -280,11 +290,16 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
             }
     except Exception:
         slug = [s for s in urlsplit(url).path.split("/") if s]
-        title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
+        if is_nhentai and slug:
+            title = f"Doujinshi #{slug[-1]} · nhentai"
+            desc = f"Tác phẩm truyện Doujinshi 18+ từ {domain}. Nhấn nút bên dưới để mở và đọc trực tiếp."
+        else:
+            title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
+            desc = f"Liên kết tài nguyên từ {domain}"
         return {
             "title": title[:200],
             "image": None,
-            "description": f"Liên kết tài nguyên từ {domain}",
+            "description": desc,
             "domain": domain,
             "url": url,
         }
@@ -902,14 +917,28 @@ async def random_book(session, user_id=None, tags=None, is_nsfw=False):
     return card, view
 
 
-async def send_links(ctx, query, kind):
+async def send_links(ctx, query=None, kind='stories', add_url=None):
+    # 0. Hỗ trợ tiền tố prefix command (vd: !manga one piece hoặc !manga add https://...)
+    if ctx.interaction is None and ctx.message:
+        raw_msg = ctx.message.content.partition(' ')[2].strip()
+        if raw_msg.lower().startswith(('add ', 'them ', 'add:')):
+            add_url = re.sub(r'^(add|them|add:)\s*', '', raw_msg, flags=re.I).strip()
+            query = None
+        elif not query and not add_url:
+            query = raw_msg
+
+    # Nếu người dùng gõ nhầm chữ "add [link]" vào ô query của Slash command
+    if query and query.lower().startswith(('add ', 'them ', 'add:')):
+        add_url = re.sub(r'^(add|them|add:)\s*', '', query, flags=re.I).strip()
+        query = None
+
     query = (query or '').strip()
     guild_id = getattr(ctx.guild, 'id', 0) if ctx.guild else 0
     kind_singular = 'movie' if kind == 'movies' else ('manga' if kind in ('stories', 'manga') else 'book')
     kind_label = 'Phim' if kind_singular == 'movie' else ('Truyện/Manga' if kind_singular == 'manga' else 'Sách/Tài liệu')
 
     # A. Xem danh sách kho tài nguyên cộng đồng của server: /book list hoặc /manga list
-    if query.lower() in ('list', 'ds', 'danhsach', 'danh sach', 'kho'):
+    if query and query.lower() in ('list', 'ds', 'danhsach', 'danh sach', 'kho'):
         resources = await get_curated_resources(guild_id, kind=kind_singular, limit=8)
         if not resources:
             card = discord.Embed(
@@ -917,7 +946,7 @@ async def send_links(ctx, query, kind):
                 description=(
                     f"Hiện tại chưa có tài nguyên {kind_label.lower()} nào trong kho của server.\n\n"
                     f"**Hãy là người đầu tiên đóng góp bằng cách gõ:**\n"
-                    f"`/{kind_singular} add [đường_link_uy_tín]`"
+                    f"`/{kind_singular} add: [đường_link_uy_tín]`"
                 ),
                 color=0x5865F2
             )
@@ -940,23 +969,36 @@ async def send_links(ctx, query, kind):
                 link(view, f"{i}. {t[:20]}", u)
                 
         card.description = "\n".join(desc_lines)
-        card.set_footer(text=f"Dùng /{kind_singular} add [link] để đóng góp thêm!")
+        card.set_footer(text=f"Dùng /{kind_singular} add: [link] để đóng góp thêm!")
         await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
         return
 
-    # B. Thành viên đóng góp link: /book add [link] hoặc dán thẳng URL
-    is_add_cmd = query.lower().startswith(('add ', 'them ', 'add:'))
-    raw_url_match = re.search(r'https?://[^\s]+', query)
-    if is_add_cmd or query.startswith(('http://', 'https://')):
-        target_url = raw_url_match.group(0) if raw_url_match else (query if query.startswith(('http://', 'https://')) else None)
+    # B. THÀNH VIÊN ĐÓNG GÓP LINK: CHỈ KHI DÙNG LỰA CHỌN 'add' (HOẶC GÕ add [link])
+    if add_url:
+        raw_url_match = re.search(r'https?://[^\s]+', add_url)
+        target_url = raw_url_match.group(0) if raw_url_match else (add_url if add_url.startswith(('http://', 'https://')) else None)
         if not target_url:
             await ctx.send(
-                f"Vui lòng cung cấp đường link hợp lệ. Ví dụ: `/{kind_singular} add https://gutenberg.org/...`",
+                f"Vui lòng cung cấp đường link hợp lệ. Ví dụ: `/{kind_singular} add: https://gutenberg.org/...`",
                 ephemeral=True
             )
             return
 
-        await ctx.defer(ephemeral=False)
+        is_add_nsfw = (
+            detect_nsfw(target_url)
+            or any(k in target_url.lower() for k in (
+                'nhentai', 'hentai', 'hanime', 'doujins', 'hitomi', 'e-hentai',
+                'pururin', 'fakku', 'luscious', 'rule34', 'danbooru', 'gelbooru',
+                'pornhub', 'xvideos', 'xhamster'
+            ))
+        )
+        try:
+            await ctx.defer(ephemeral=is_add_nsfw)
+        except (discord.NotFound, discord.InteractionResponded):
+            return
+        except Exception:
+            pass
+
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
             meta = await fetch_url_metadata(session, target_url)
             await add_curated_resource(
@@ -974,17 +1016,72 @@ async def send_links(ctx, query, kind):
             title=f"[Đã thêm vào kho {kind_label}] {text(meta['title'], 220)}",
             description=text(meta.get("description", "Không có mô tả nội dung."), 350),
             url=target_url,
-            color=0x57F287
+            color=0xED4245 if is_add_nsfw else 0x57F287
         )
         card.add_field(name="Nguồn / Tên miền", value=f"`{meta.get('domain', 'web')}`", inline=True)
         card.add_field(name="Đóng góp bởi", value=f"<@{ctx.author.id}>", inline=True)
+        if is_add_nsfw:
+            card.add_field(name="🔞 Riêng tư", value="`18+ Adult Link` `Chỉ bạn thấy`", inline=True)
         if meta.get("image"):
             card.set_image(url=meta["image"])
         card.set_footer(text=f"Xem danh sách bằng /{kind_singular} list · Tuyển tập tài nguyên uy tín")
         
         view = discord.ui.View(timeout=None)
         link(view, "Mở trang web", target_url)
-        await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none())
+        await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_add_nsfw)
+        return
+
+    # C. NGƯỜI DÙNG MUỐN COI / XEM THẺ TRUYỆN TỪ LINK: /manga [link]
+    # TUYỆT ĐỐI KHÔNG TỰ Ý THÊM VÀO KHO TÀI NGUYÊN CHUNG CỦA SERVER!
+    raw_url_match = re.search(r'https?://[^\s]+', query)
+    if raw_url_match or query.startswith(('http://', 'https://')):
+        target_url = raw_url_match.group(0) if raw_url_match else query.strip()
+        is_url_nsfw = (
+            detect_nsfw(query)
+            or detect_nsfw(target_url)
+            or any(k in target_url.lower() for k in (
+                'nhentai', 'hentai', 'hanime', 'doujins', 'hitomi', 'e-hentai',
+                'pururin', 'fakku', 'luscious', 'rule34', 'danbooru', 'gelbooru',
+                'pornhub', 'xvideos', 'xhamster'
+            ))
+        )
+        try:
+            await ctx.defer(ephemeral=is_url_nsfw)
+        except (discord.NotFound, discord.InteractionResponded):
+            return
+        except Exception:
+            pass
+
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            meta = await fetch_url_metadata(session, target_url)
+
+        if detect_nsfw(meta.get("title", "")) or detect_nsfw(meta.get("description", "")):
+            is_url_nsfw = True
+
+        card = discord.Embed(
+            title=text(f"[Xem trước] {meta['title']}", 220),
+            description=text(meta.get("description", "Không có mô tả nội dung."), 350),
+            url=target_url,
+            color=0xED4245 if is_url_nsfw else 0x5865F2
+        )
+        card.add_field(name="Nguồn / Tên miền", value=f"`{meta.get('domain', 'web')}`", inline=True)
+        if is_url_nsfw:
+            card.add_field(name="🔞 Riêng tư", value="`18+ Adult` `Chỉ bạn thấy`", inline=True)
+        card.add_field(
+            name="💡 Đóng góp",
+            value=f"Dùng `/{kind_singular} add: {target_url}` nếu bạn muốn lưu vào kho chung của server.",
+            inline=False
+        )
+        if meta.get("image"):
+            card.set_image(url=meta["image"])
+        footer_text = f"Nguồn: {meta.get('domain', 'web')} · Xem trước tài nguyên liên kết"
+        if is_url_nsfw:
+            footer_text += " · 🔒 Chế độ riêng tư 18+"
+        card.set_footer(text=footer_text)
+
+        view = discord.ui.View(timeout=None)
+        link(view, "Đọc truyện / Mở link", target_url)
+        await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_url_nsfw)
         return
 
     is_nsfw = detect_nsfw(query)

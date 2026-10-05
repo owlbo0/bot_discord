@@ -122,9 +122,16 @@ async def dashboard_data(user_id: str) -> dict:
     matrix_dates = dates[-30:]
     matrix = [{"name": labels.get(c, c.capitalize()), "values": [percent(c, d) for d in matrix_dates]} for c in categories]
     radar = []
-    for cat in categories:
+    for cat, label in (
+        ("study", "Learn"), ("gym", "Gym"), ("meal", "Meal"),
+        ("drink", "Drink"), ("sleep", "Sleep"),
+    ):
         average = round(sum(percent(cat, d) for d in matrix_dates) / max(1, len(matrix_dates)))
-        radar.append({"name": labels.get(cat, cat.capitalize()), "value": average})
+        radar.append({"key": cat, "name": label, "value": average})
+    radar.append({
+        "key": "streak", "name": "Streak",
+        "value": min(100, round(int(user.get("current_streak") or 0) * 100 / 30)),
+    })
     return {
         "username": user.get("username") or f"User {user_id}",
         "streak": int(user.get("current_streak") or 0),
