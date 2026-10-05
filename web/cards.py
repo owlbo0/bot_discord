@@ -263,20 +263,34 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
             p = Metadata()
             p.feed(html_text)
 
-            raw_title = p.values.get("og:title") or p.values.get("twitter:title") or p.title_text
-            if not raw_title or any(cf in raw_title for cf in ("Cloudflare", "Attention Required", "Just a moment")):
-                slug = [s for s in urlsplit(url).path.split("/") if s]
-                if is_nhentai and slug:
-                    raw_title = f"Doujinshi #{slug[-1]} · nhentai"
-                else:
-                    raw_title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
-
             image = p.values.get("og:image") or p.values.get("twitter:image")
             if image and not image.startswith(("http://", "https://")):
                 import urllib.parse
                 image = urllib.parse.urljoin(url, image)
 
             desc = p.values.get("og:description") or p.values.get("description")
+
+            if not raw_title or any(cf in raw_title for cf in ("Cloudflare", "Attention Required", "Just a moment")):
+                slug = [s for s in urlsplit(url).path.split("/") if s]
+                if is_nhentai and slug:
+                    gallery_id = slug[-1]
+                    try:
+                        async with session.get(f"https://cin.guru/v/{gallery_id}", headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as m_resp:
+                            if m_resp.status == 200:
+                                m_text = await m_resp.text()
+                                m_title = re.search(r'<title>(.*?)</title>', m_text, re.I)
+                                if m_title:
+                                    raw_title = re.sub(r'\s*-\s*\d+\s+Pages.*$', '', m_title.group(1), flags=re.I).strip()
+                                m_img = re.search(r'property=[\'"]og:image[\'"]\s+content=[\'"](.*?)[\'"]', m_text, re.I)
+                                if m_img:
+                                    image = m_img.group(1)
+                    except Exception:
+                        pass
+                    if not raw_title:
+                        raw_title = f"Doujinshi #{gallery_id} · nhentai"
+                else:
+                    raw_title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
+
             if not desc or "Cloudflare" in desc:
                 if is_nhentai:
                     desc = f"Tác phẩm truyện Doujinshi 18+ từ {domain}. Nhấn nút bên dưới để mở và đọc trực tiếp."
@@ -293,14 +307,30 @@ async def fetch_url_metadata(session: aiohttp.ClientSession, url: str) -> dict:
     except Exception:
         slug = [s for s in urlsplit(url).path.split("/") if s]
         if is_nhentai and slug:
-            title = f"Doujinshi #{slug[-1]} · nhentai"
+            gallery_id = slug[-1]
+            title = None
+            image = None
+            try:
+                async with session.get(f"https://cin.guru/v/{gallery_id}", headers=headers, timeout=aiohttp.ClientTimeout(total=5)) as m_resp:
+                    if m_resp.status == 200:
+                        m_text = await m_resp.text()
+                        m_title = re.search(r'<title>(.*?)</title>', m_text, re.I)
+                        if m_title:
+                            title = re.sub(r'\s*-\s*\d+\s+Pages.*$', '', m_title.group(1), flags=re.I).strip()
+                        m_img = re.search(r'property=[\'"]og:image[\'"]\s+content=[\'"](.*?)[\'"]', m_text, re.I)
+                        if m_img:
+                            image = m_img.group(1)
+            except Exception:
+                pass
+            title = title or f"Doujinshi #{gallery_id} · nhentai"
             desc = f"Tác phẩm truyện Doujinshi 18+ từ {domain}. Nhấn nút bên dưới để mở và đọc trực tiếp."
         else:
             title = slug[-1].replace("-", " ").replace("_", " ").title() if slug else domain
+            image = None
             desc = f"Liên kết tài nguyên từ {domain}"
         return {
             "title": title[:200],
-            "image": None,
+            "image": image,
             "description": desc,
             "domain": domain,
             "url": url,
@@ -1209,6 +1239,19 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
         except Exception:
             pass
 
+    # 2.5 Ưu tiên tìm trong Kho tài nguyên do Server đóng góp (curated_resources)
+    curated_match = None
+    if clean_search and not is_random:
+        matches = await search_curated_resources(guild_id, kind=kind_singular, query=clean_search, limit=1)
+        if matches:
+            curated_match = matches[0]
+            if (
+                detect_nsfw(curated_match.get("title", ""))
+                or detect_nsfw(curated_match.get("description", ""))
+                or detect_nsfw(curated_match.get("url", ""))
+            ):
+                is_nsfw = True
+
     # 3. Bảo vệ riêng tư 18+: Gọi defer với ephemeral=is_nsfw ngay lập tức (Bắt lỗi 10062 nếu interaction hết hạn)
     try:
         await ctx.defer(ephemeral=is_nsfw)
@@ -1216,6 +1259,30 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
         return
     except Exception as e:
         print(f"[Cards] Defer warning: {e}")
+
+    # Trả về kết quả từ Kho Server nếu có
+    if curated_match:
+        card = discord.Embed(
+            title=text(f"[Kho Server] {curated_match['title']}", 220),
+            description=text(curated_match.get("description") or "Tài nguyên do thành viên server đóng góp.", 350),
+            url=curated_match["url"],
+            color=0xED4245 if is_nsfw else 0x57F287,
+        )
+        card.add_field(name="Nguồn / Tên miền", value=f"`{curated_match.get('domain', 'web')}`", inline=True)
+        if curated_match.get("user_id"):
+            card.add_field(name="Đóng góp bởi", value=f"<@{curated_match['user_id']}>", inline=True)
+        if is_nsfw:
+            card.add_field(name="🔞 Riêng tư", value="`18+ Adult` `Chỉ bạn thấy`", inline=True)
+        if curated_match.get("image_url"):
+            card.set_image(url=curated_match["image_url"])
+        card.set_footer(text=f"Tài nguyên từ Kho {kind_label} của Server · Dùng /{kind_singular} list để xem tất cả")
+
+        view = discord.ui.View(timeout=None)
+        btn_label = "Đọc truyện / Mở link" if kind_singular == 'manga' else ("Xem phim" if kind_singular == 'movie' else "Đọc sách / Tài liệu")
+        link(view, btn_label, curated_match["url"])
+        link(view, "Google", f"https://www.google.com/search?q={quote(curated_match['title'])}")
+        await ctx.send(embed=card, view=view, allowed_mentions=discord.AllowedMentions.none(), ephemeral=is_nsfw)
+        return
     
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:

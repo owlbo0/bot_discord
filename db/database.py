@@ -310,19 +310,19 @@ async def search_curated_resources(guild_id: str | int | None, kind: str, query:
             rows = await db.execute_fetchall(
                 """
                 SELECT * FROM curated_resources
-                WHERE (guild_id = ? OR guild_id = '0') AND kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ?)
+                WHERE (guild_id = ? OR guild_id = '0') AND kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ? OR url LIKE ?)
                 ORDER BY id DESC LIMIT ?
                 """,
-                (str(guild_id), kind, pattern, pattern, pattern, limit),
+                (str(guild_id), kind, pattern, pattern, pattern, pattern, limit),
             )
         else:
             rows = await db.execute_fetchall(
                 """
                 SELECT * FROM curated_resources
-                WHERE kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ?)
+                WHERE kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ? OR url LIKE ?)
                 ORDER BY id DESC LIMIT ?
                 """,
-                (kind, pattern, pattern, pattern, limit),
+                (kind, pattern, pattern, pattern, pattern, limit),
             )
         return [dict(r) for r in rows]
 
