@@ -71,6 +71,39 @@ class VoiceTTS(commands.Cog):
         global xyallia_voice_tts
         xyallia_voice_tts = self
         self._lock = asyncio.Lock()
+        self._disconnect_tasks: dict[int, asyncio.Task] = {}
+
+    def _cancel_disconnect_task(self, guild_id: int):
+        """Hủy bộ đếm ngược rời phòng nếu có câu nói mới."""
+        task = self._disconnect_tasks.get(guild_id)
+        if task and not task.done():
+            task.cancel()
+        self._disconnect_tasks.pop(guild_id, None)
+
+    def _schedule_disconnect(self, guild: discord.Guild, delay: float = 60.0):
+        """Lên lịch rời phòng thoại sau delay giây (60s) nếu không có ai dùng /speak nữa."""
+        self._cancel_disconnect_task(guild.id)
+
+        async def _disconnect_coro():
+            try:
+                await asyncio.sleep(delay)
+                vc: discord.VoiceClient | None = guild.voice_client
+                if vc and vc.is_connected() and not vc.is_playing():
+                    await vc.disconnect(force=True)
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+            finally:
+                self._disconnect_tasks.pop(guild.id, None)
+
+        self._disconnect_tasks[guild.id] = self.bot.loop.create_task(_disconnect_coro())
+
+    def cog_unload(self):
+        for task in self._disconnect_tasks.values():
+            if not task.done():
+                task.cancel()
+        self._disconnect_tasks.clear()
 
     async def speak_message(
         self,
@@ -78,7 +111,7 @@ class VoiceTTS(commands.Cog):
         message: str,
         voice: str = DEFAULT_FEMALE_VOICE,
         auto_disconnect: bool = True,
-    ) -> bool:
+    ) -> tuple[bool, str]:
         """
         Synthesize female TTS and play it in the target voice channel as Bot Xyallia.
         If Bot Kiki is currently playing music in this guild, duck music volume during speech,
@@ -86,15 +119,21 @@ class VoiceTTS(commands.Cog):
         """
         guild = voice_channel.guild
         real_voice = resolve_female_voice(voice)
+
+        # 1. Hủy ngay bộ đếm ngược rời phòng nếu bot chuẩn bị nói câu mới
+        self._cancel_disconnect_task(guild.id)
+
+        success = False
+        err_msg = ""
         async with self._lock:
-            # 1. Duck Kiki's music volume if Kiki is playing music in this guild
+            # 2. Duck Kiki's music volume if Kiki is playing music in this guild
             was_ducked = False
             if music_voice.voice_player_mgr:
                 was_ducked = music_voice.voice_player_mgr.duck_volume(guild.id, duck_ratio=0.15)
 
             vc: discord.VoiceClient | None = guild.voice_client
             try:
-                # 2. Kiểm tra quyền của Bot trong kênh thoại
+                # 3. Kiểm tra quyền của Bot trong kênh thoại
                 me = guild.me or guild.get_member(self.bot.user.id)
                 if me:
                     perms = voice_channel.permissions_for(me)
@@ -103,7 +142,7 @@ class VoiceTTS(commands.Cog):
                     if not perms.speak:
                         return False, "Bot chưa được cấp quyền Nói (Speak) trong kênh thoại này."
 
-                # 3. Dọn dẹp trạng thái kết nối cũ nếu bị kẹt (chống lỗi Already connected)
+                # 4. Dọn dẹp trạng thái kết nối cũ nếu bị kẹt (chống lỗi Already connected)
                 if vc is not None:
                     if not vc.is_connected():
                         try:
@@ -114,7 +153,7 @@ class VoiceTTS(commands.Cog):
                     elif vc.channel.id != voice_channel.id:
                         await vc.move_to(voice_channel)
 
-                # 4. Kết nối an toàn với timeout 25s
+                # 5. Kết nối an toàn với timeout 25s (nếu đã ở trong phòng thì bỏ qua bước này)
                 if not vc or not vc.is_connected():
                     if guild.voice_client is not None and not guild.voice_client.is_connected():
                         try:
@@ -123,7 +162,7 @@ class VoiceTTS(commands.Cog):
                             pass
                     vc = await voice_channel.connect(reconnect=True, timeout=25.0)
 
-                # 5. Synthesize TTS
+                # 6. Synthesize TTS
                 mp3_path = await synthesize_vietnamese_tts(message, voice=real_voice)
                 source = create_local_audio_source(mp3_path, volume=1.0)
 
@@ -145,7 +184,8 @@ class VoiceTTS(commands.Cog):
 
                 vc.play(source, after=_after)
                 await done_event.wait()
-                return True, ""
+                success = True
+                err_msg = ""
 
             except Exception as e:
                 print(f"[Xyallia TTS] Error during speak_message: {e}")
@@ -154,24 +194,22 @@ class VoiceTTS(commands.Cog):
                         await vc.disconnect(force=True)
                     except Exception:
                         pass
-                return False, str(e)
+                success = False
+                err_msg = str(e)
 
             finally:
-                # 6. Restore Kiki's music volume immediately after TTS finishes
+                # 7. Restore Kiki's music volume immediately after TTS finishes
                 if was_ducked and music_voice.voice_player_mgr:
                     try:
                         music_voice.voice_player_mgr.restore_volume(guild.id)
                     except Exception:
                         pass
 
-                # 7. Auto disconnect Xyallia after speech if requested
-                if auto_disconnect and vc and vc.is_connected():
-                    await asyncio.sleep(2)
-                    if not vc.is_playing():
-                        try:
-                            await vc.disconnect(force=True)
-                        except Exception:
-                            pass
+        # 8. Sau khi nhả lock, nếu auto_disconnect bật và phát thành công, hẹn giờ 60 giây ở lại phòng
+        if auto_disconnect and success:
+            self._schedule_disconnect(guild, delay=60.0)
+
+        return success, err_msg
 
     @commands.hybrid_command(name="voice", description="Cài đặt giọng đọc nữ theo quốc gia cho bot Xyallia")
     async def voice(self, ctx: commands.Context, country: str | None = None):
