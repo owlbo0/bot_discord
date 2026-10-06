@@ -7,7 +7,9 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import time
+import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -51,11 +53,36 @@ def verify_token(token: str) -> str | None:
         return None
 
 
+_cached_tunnel_url: str | None = None
+_cached_tunnel_time: float = 0.0
+
+
+def get_dashboard_base_url() -> str:
+    """Tự động phát hiện Cloudflare Tunnel đang chạy qua cổng metrics nội bộ."""
+    global _cached_tunnel_url, _cached_tunnel_time
+    now = time.time()
+    if _cached_tunnel_url and (now - _cached_tunnel_time < 15.0):
+        return _cached_tunnel_url
+
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:20241/metrics", timeout=0.2) as resp:
+            content = resp.read().decode("utf-8", "ignore")
+            match = re.search(r'userHostname="(https://[a-zA-Z0-9-]+\.trycloudflare\.com)"', content)
+            if match:
+                _cached_tunnel_url = match.group(1).rstrip("/")
+                _cached_tunnel_time = now
+                return _cached_tunnel_url
+    except Exception:
+        pass
+
+    return os.getenv("DASHBOARD_PUBLIC_URL", "http://127.0.0.1:8080").rstrip("/")
+
+
 def page_url(user_id: int, page: str = "dashboard", token: str | None = None) -> str:
     """Build a short-lived personal URL shared by Discord buttons."""
     allowed = {"dashboard", "guide", "streak", "calendar"}
     page = page if page in allowed else "dashboard"
-    base = os.getenv("DASHBOARD_PUBLIC_URL", "http://127.0.0.1:8080").rstrip("/")
+    base = get_dashboard_base_url()
     return f"{base}/{page}?token={quote(token or create_token(user_id))}"
 
 
