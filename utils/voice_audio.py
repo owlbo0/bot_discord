@@ -479,6 +479,41 @@ def resolve_female_voice(voice_or_key: str | None) -> str:
     return voice_or_key
 
 
+def sanitize_tts_text(text: str) -> str:
+    """Chuẩn hóa văn bản trước khi đưa vào Edge-TTS để chống lỗi NoAudioReceived."""
+    # 1. Chuẩn hóa các dạng cười dính liền (hahaha, HAHAAA, hehehe, kkkk) thành âm tiết có dấu cách
+    text = re.sub(r"(?i)\b(ha){2,}[a-z]*\b", "ha ha ha", text)
+    text = re.sub(r"(?i)\bha+a{2,}\b", "ha ha ha", text)
+    text = re.sub(r"(?i)\b(he){2,}[a-z]*\b", "hê hê hê", text)
+    text = re.sub(r"(?i)\b(hu){2,}[a-z]*\b", "hu hu hu", text)
+    text = re.sub(r"(?i)\bk{3,}\b", "ha ha", text)
+
+    # 2. Gom các ký tự kéo dài quá 2 lần về mức chuẩn (vd: aloooooo -> aloo, áaaaaa -> áa)
+    text = re.sub(r"([a-zA-Z\u00C0-\u1EF9])\1{2,}", r"\1\1", text)
+
+    # 3. Giới hạn 1 từ không lặp liên tiếp quá 3 lần (chống spam 'ha ha ha ha ha ha...')
+    words = text.split()
+    cleaned_words = []
+    prev_word, repeat_count = None, 0
+    for w in words:
+        w_lower = w.lower()
+        if w_lower == prev_word:
+            repeat_count += 1
+            if repeat_count < 4:
+                cleaned_words.append(w)
+        else:
+            prev_word = w_lower
+            repeat_count = 1
+            cleaned_words.append(w)
+    text = " ".join(cleaned_words)
+
+    # 4. Giới hạn độ dài an toàn tối đa 350 ký tự cho một lượt nói để không bị timeout WebSocket
+    if len(text) > 350:
+        text = text[:350].rsplit(" ", 1)[0] + "..."
+
+    return text.strip()
+
+
 async def synthesize_vietnamese_tts(
     text: str,
     voice: str = DEFAULT_FEMALE_VOICE,
@@ -493,6 +528,7 @@ async def synthesize_vietnamese_tts(
     # Remove unsupported SSML/XML tags and markdown formatting that might break TTS
     clean_text = re.sub(r"<[^>]+>", " ", clean_text)
     clean_text = re.sub(r"[*_~`#|]+", " ", clean_text).strip()
+    clean_text = sanitize_tts_text(clean_text)
 
     # Check if text contains actual pronounceable alphanumeric characters
     has_words = bool(re.search(r"[\w\d\u00C0-\u1EF9]", clean_text, re.UNICODE))
@@ -511,6 +547,16 @@ async def synthesize_vietnamese_tts(
         comm = edge_tts.Communicate(clean_text, voice=real_voice, rate=rate)
         await comm.save(temp_path)
     except Exception as e:
+        # Nếu gặp lỗi NoAudioReceived, thử đơn giản hóa text (chỉ giữ chữ cái và khoảng trắng)
+        try:
+            simple_text = re.sub(r"[^\w\s\u00C0-\u1EF9]", " ", clean_text).strip()
+            if simple_text and simple_text != clean_text:
+                fallback_comm = edge_tts.Communicate(simple_text, voice=real_voice, rate=rate)
+                await fallback_comm.save(temp_path)
+                return temp_path
+        except Exception:
+            pass
+
         if real_voice != DEFAULT_FEMALE_VOICE:
             try:
                 fallback_comm = edge_tts.Communicate(clean_text, voice=DEFAULT_FEMALE_VOICE, rate=rate)

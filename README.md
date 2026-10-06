@@ -8,6 +8,22 @@ A powerful, asynchronous Discord bot designed to manage and track community grow
 
 ## ✨ Core Features
 
+### Tìm sách từ nguồn cộng đồng
+
+`/book add: https://dtv-ebook.com.vn/` đăng ký tên miền làm nguồn tìm sách.
+Thêm link một cuốn sách trên website cũng tự đăng ký tên miền đó; các link đã lưu trước đây vẫn dùng được.
+`/book query: Kỳ án ánh trăng` tìm song song Open Library và chỉ mục web của các tên miền trong kho server.
+Bot trả tối đa 5 link khớp tên, kiểm tra tên miền, và giữ link Open Library nếu có.
+Nguồn của server khác không được đưa vào tìm kiếm; nguồn chung có guild_id `0` được dùng chung.
+
+Để bật tìm sách **chưa lưu link** trên website cộng đồng, đặt `BRAVE_SEARCH_API_KEY` trong `.env`
+và khởi động lại bot. Tạo key tại https://api-dashboard.search.brave.com/.
+Bot dùng Brave Web Search API, không cần website cho phép bot tải trang trực tiếp.
+Không có key thì bot vẫn tìm link đã lưu và Open Library, đồng thời báo chức năng tìm website chưa bật.
+Lỗi hoặc giới hạn dịch vụ được báo là kết quả chưa đầy đủ, không đồng nghĩa sách không tồn tại.
+Kết quả phụ thuộc trang đã được chỉ mục và tên sách khớp truy vấn; chưa tự ánh xạ tên dịch giữa các ngôn ngữ.
+Bot không tự lưu các kết quả tìm được vào kho và không tự tải file sách.
+
 - **📊 Dynamic Stats Cards:** Generates personalized, Statbot-style progress cards using `Pillow`. Includes daily/weekly completion rates, progress bars, and a 7-day trend line chart.
 - **📅 Visual Busy Calendar:** Users can set their busy schedules through an interactive, generated calendar image paired with Discord Dropdown menus.
 - **🎯 Categorized Missions:** Dynamic task management categorized into **Learn (📚)** and **Gym (💪)**.

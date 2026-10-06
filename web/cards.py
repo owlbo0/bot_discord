@@ -9,6 +9,7 @@ from urllib.parse import urlsplit, parse_qs, quote
 import aiohttp
 import discord
 import unicodedata
+from .book_sources import search_community_books, title_matches
 from db.database import (
     get_user_seen_media,
     record_user_seen_media,
@@ -17,6 +18,7 @@ from db.database import (
     search_curated_resources,
     delete_curated_resource_by_id,
     delete_curated_resource_by_url,
+    normalize_resource_search,
 )
 
 
@@ -292,7 +294,69 @@ def book_card(data):
     return card, view
 
 
+def book_title_matches(query, title):
+    return title_matches(query, title)
+
+
+async def book_source_search_links(guild_id, query):
+    """Offer searches on saved domains without claiming a book was found there."""
+    sources = await get_curated_resources(guild_id, kind='book', limit=1000)
+    domains = set()
+    results = []
+    for source in sources:
+        domain = urlsplit(source.get('url', '')).hostname
+        if not domain or domain in domains:
+            continue
+        domains.add(domain)
+        results.append((f'Tìm: {domain}'[:80],
+                        f'https://www.google.com/search?q={quote("site:" + domain + " " + query)}'))
+        if len(results) == 5:
+            break
+    return results
+
+
 async def book(session, query, guild_id=None, is_nsfw=False):
+    if query.startswith(('http://', 'https://')):
+        return await openlibrary_book(session, query, guild_id, is_nsfw)
+    title_query = re.split(r'\s+by\s+', query.strip(), maxsplit=1, flags=re.I)[0]
+    community, library = await asyncio.gather(
+        search_community_books(session, title_query, guild_id),
+        asyncio.wait_for(openlibrary_book(session, query, guild_id, is_nsfw), timeout=10),
+        return_exceptions=True,
+    )
+    if isinstance(library, Exception):
+        card = discord.Embed(title=text(f'Tìm kiếm sách: {query}', 250),
+                             description='Open Library tạm thời không phản hồi.', color=0x5865F2)
+        view = discord.ui.View(timeout=None)
+    else:
+        card, view = library
+    if isinstance(community, Exception):
+        card.add_field(name='Nguồn cộng đồng', value='Tạm thời chưa tra cứu được. Hãy thử lại sau.', inline=False)
+        return card, view
+    results = [r for r in community.results if is_nsfw or not detect_nsfw(r['title'] + ' ' + r['url'])]
+    if results:
+        # Show actual source results, including different editions, rather than guessing one.
+        library_url = next((b.url for b in view.children if b.label == 'Open Library'), None)
+        card = discord.Embed(title=text(f'Kết quả sách: {query}', 250), color=0x57F287)
+        view = discord.ui.View(timeout=None)
+        for index, result in enumerate(results[:5], 1):
+            card.add_field(name=text(f'{index}. {result["title"]}', 250),
+                           value=text(result['domain']), inline=False)
+            link(view, f'{index}. Mở {result["domain"]}'[:80], result['url'])
+        if library_url:
+            link(view, 'Open Library', library_url)
+        card.set_footer(text='Nguồn cộng đồng · Kết quả khớp tên từ link đã lưu và chỉ mục web')
+    if community.status == 'not_configured':
+        card.add_field(name='Nguồn cộng đồng',
+                       value='Đã kiểm tra link lưu sẵn. Tìm sách mới trên các website cộng đồng chưa được bật; quản trị viên cần cấu hình dịch vụ tìm kiếm.', inline=False)
+    elif community.status == 'partial':
+        card.add_field(name='Nguồn cộng đồng', value='Một số nguồn tìm kiếm chưa phản hồi. Kết quả có thể chưa đầy đủ.', inline=False)
+    elif community.domains and not results:
+        card.add_field(name='Nguồn cộng đồng', value='Chưa tìm thấy kết quả khớp tên trong chỉ mục các website đã thêm.', inline=False)
+    return card, view
+
+
+async def openlibrary_book(session, query, guild_id=None, is_nsfw=False):
     if query.startswith(('http://', 'https://')):
         card = discord.Embed(title='Mở link liên kết sách', description=text(query), color=0xD88BAC)
         view = discord.ui.View(timeout=None)
@@ -314,7 +378,7 @@ async def book(session, query, guild_id=None, is_nsfw=False):
     if author_part:
         try:
             data = await fetch(session, url, params={'title': title_part, 'author': author_part, 'limit': 5}, headers=headers)
-            docs = data.get('docs', [])
+            docs = [d for d in data.get('docs', []) if book_title_matches(title_part, d.get('title', ''))]
         except Exception:
             docs = []
 
@@ -322,7 +386,7 @@ async def book(session, query, guild_id=None, is_nsfw=False):
     if not docs:
         try:
             data = await fetch(session, url, params={'q': clean_query, 'limit': 5}, headers=headers)
-            docs = data.get('docs', [])
+            docs = [d for d in data.get('docs', []) if book_title_matches(title_part, d.get('title', ''))]
         except Exception:
             docs = []
 
@@ -330,7 +394,7 @@ async def book(session, query, guild_id=None, is_nsfw=False):
     if not docs and title_part != clean_query:
         try:
             data = await fetch(session, url, params={'q': title_part, 'limit': 5}, headers=headers)
-            docs = data.get('docs', [])
+            docs = [d for d in data.get('docs', []) if book_title_matches(title_part, d.get('title', ''))]
         except Exception:
             docs = []
 
@@ -338,23 +402,25 @@ async def book(session, query, guild_id=None, is_nsfw=False):
         card_color = 0xED4245 if is_nsfw else 0x5865F2
         card = discord.Embed(
             title=text(f"Tìm kiếm sách: {clean_query}", 250),
-            description="Open Library chưa có sẵn cuốn sách này trong cơ sở dữ liệu. Bạn có thể tìm đọc trực tiếp trên Internet Archive, Google Books hoặc Google.",
+            description="Chưa xác nhận được sách khớp tên trong kho server hoặc Open Library. Các nút bên dưới tìm đúng tên bạn nhập trên nguồn đã lưu và các dịch vụ tìm sách.",
             color=card_color
         )
         if is_nsfw:
             card.add_field(name="🔞 Riêng tư", value="`18+ Book` `Chỉ bạn thấy`", inline=True)
-        footer_text = "Nguồn: Google & Internet Archive (Open Library không có dữ liệu)"
+        footer_text = "Liên kết tìm kiếm · Chưa xác nhận kết quả sách"
         if is_nsfw:
             footer_text += " · 🔒 Chế độ riêng tư 18+"
         card.set_footer(text=footer_text)
         view = discord.ui.View(timeout=None)
+        for label, source_url in await book_source_search_links(guild_id, clean_query):
+            link(view, label, source_url)
         link(view, "Internet Archive", f"https://archive.org/search?query={quote(clean_query)}")
         link(view, "Google Books", f"https://www.google.com/search?tbm=bks&q={quote(clean_query)}")
         link(view, "Search", f"https://www.google.com/search?q={quote(clean_query + ' ebook pdf')}")
         return card, view
 
-    # Ưu tiên bản ghi có ảnh bìa
-    b = next((doc for doc in docs if doc.get('cover_i') or doc.get('cover_edition_key') or doc.get('isbn')), docs[0])
+    # Exact title takes precedence over cover availability.
+    b = next((doc for doc in docs if normalize_resource_search(doc.get('title', '')) == normalize_resource_search(title_part)), docs[0])
     title = b.get('title', query)
     authors = ', '.join(b.get('author_name', ["chưa rõ"]))
     year = b.get('first_publish_year', 'N/A')
@@ -388,6 +454,8 @@ async def book(session, query, guild_id=None, is_nsfw=False):
     read_buttons = await resolve_book_read_links(title, authors, b, guild_id)
     for lbl, u in read_buttons:
         link(view, lbl, u)
+    for label, source_url in await book_source_search_links(guild_id, clean_query):
+        link(view, label, source_url)
     link(view, "Search", f"https://www.google.com/search?q={quote(title + ' ' + authors + ' ebook')}")
     return card, view
 
@@ -1249,8 +1317,12 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
     kind_singular = 'movie' if kind == 'movies' else ('manga' if kind in ('stories', 'manga') else 'book')
     kind_label = 'Phim' if kind_singular == 'movie' else ('Truyện/Manga' if kind_singular == 'manga' else 'Sách/Tài liệu')
 
+    # An empty /book opens the community library. Random books require an explicit query.
+    if kind_singular == 'book' and not query and not add_url and not delete_target:
+        query = 'list'
+
     # A. Xem danh sách kho tài nguyên cộng đồng của server: /book list hoặc /manga list
-    if query and query.lower() in ('list', 'ds', 'danhsach', 'danh sach', 'kho'):
+    if query and normalize_resource_search(query) in ('list', 'ds', 'danhsach', 'danh sach', 'kho'):
         resources = await get_curated_resources(guild_id, kind=kind_singular, limit=8)
         if not resources:
             card = discord.Embed(
@@ -1549,7 +1621,7 @@ async def send_links(ctx, query=None, kind='stories', add_url=None, delete_targe
         print(f"[Cards] Defer warning: {e}")
 
     # Trả về kết quả từ Kho Server nếu có
-    if curated_match:
+    if curated_match and kind_singular != 'book':
         card = discord.Embed(
             title=text(f"[Kho Server] {curated_match['title']}", 220),
             description=text(curated_match.get("description") or "Tài nguyên do thành viên server đóng góp.", 350),

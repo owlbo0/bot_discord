@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import base64
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import time
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -17,6 +18,8 @@ from discord.ext import commands
 
 from config import local_now, settings
 from db.database import connection
+from utils.streak_board import update_member_streak_board
+from utils.streak_helper import evaluate_daily_completion, refresh_user_streak
 
 
 WEB_DIR = Path(__file__).parent
@@ -134,6 +137,7 @@ async def dashboard_data(user_id: str) -> dict:
             "key": c, "name": labels.get(c, c.capitalize()), "target": targets[c],
             "progress": percent(c, today_str), "color": colors.get(c, "#b8b0e8"),
             "metric": "Thời gian tích lũy" if c in ("study", "gym") else "Ngày hoàn thành",
+            "doneToday": (c, today_str) in done,
         }
         for c in categories
     ]
@@ -257,6 +261,12 @@ class Dashboard(commands.Cog):
         app.router.add_get("/streak", self.handle_streak)
         app.router.add_get("/calendar", self.handle_calendar)
         app.router.add_get("/theme.css", self.handle_theme)
+        app.router.add_get("/api/dashboard", self.api_dashboard)
+        app.router.add_get("/api/streak", self.api_streak)
+        app.router.add_get("/api/calendar", self.api_calendar)
+        app.router.add_post("/api/complete", self.api_complete)
+        app.router.add_post("/api/calendar/recurring", self.api_calendar_recurring)
+        app.router.add_post("/api/calendar/override", self.api_calendar_override)
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         port = int(os.getenv("DASHBOARD_PORT", "8080"))
@@ -280,6 +290,123 @@ class Dashboard(commands.Cog):
 
     async def handle_theme(self, request: web.Request):
         return web.Response(text=(WEB_DIR / "theme.css").read_text(encoding="utf-8"), content_type="text/css")
+
+    @staticmethod
+    def _request_user(request: web.Request) -> str | None:
+        return verify_token(request.query.get("token", ""))
+
+    @staticmethod
+    def _valid_time(value: object) -> str | None:
+        try:
+            parsed = datetime.strptime(str(value), "%H:%M")
+            return parsed.strftime("%H:%M")
+        except (TypeError, ValueError):
+            return None
+
+    async def api_dashboard(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
+        return web.json_response(await dashboard_data(user_id))
+
+    async def api_calendar(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
+        return web.json_response(await calendar_data(user_id))
+
+    async def api_streak(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
+        return web.json_response(await streak_data(user_id))
+
+    async def api_complete(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
+        try:
+            body = await request.json()
+        except (json.JSONDecodeError, web.HTTPBadRequest):
+            return web.json_response({"error": "Dữ liệu không hợp lệ"}, status=400)
+        category = str(body.get("category", "")).lower()
+        if category not in {"meal", "drink", "sleep"}:
+            return web.json_response(
+                {"error": "Study/Gym chỉ được hoàn thành bằng thời gian trong phòng voice"},
+                status=400,
+            )
+        done_value = bool(body.get("done", True))
+        today = local_now().date().isoformat()
+        async with connection() as db:
+            target = await db.execute_fetchall(
+                "SELECT 1 FROM user_targets WHERE discord_id=? AND category_name=?",
+                (user_id, category),
+            )
+            if not target:
+                return web.json_response({"error": "Bạn chưa thiết lập mục tiêu này"}, status=404)
+            await db.execute(
+                "INSERT OR REPLACE INTO daily_target_completion"
+                "(discord_id, category_name, calendar_date, done, done_at) "
+                "VALUES(?,?,?,?,CASE WHEN ?=1 THEN CURRENT_TIMESTAMP ELSE NULL END)",
+                (user_id, category, today, 1 if done_value else 0, 1 if done_value else 0),
+            )
+            await evaluate_daily_completion(db, user_id, today)
+            await refresh_user_streak(db, user_id, local_now().date())
+            await db.commit()
+        asyncio.create_task(self._sync_streak_cards(user_id))
+        return web.json_response({"ok": True, "done": done_value, "data": await dashboard_data(user_id)})
+
+    async def api_calendar_recurring(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
+        body = await request.json()
+        start = self._valid_time(body.get("start"))
+        end = self._valid_time(body.get("end"))
+        if not start or not end or start >= end:
+            return web.json_response({"error": "Khung giờ không hợp lệ"}, status=400)
+        async with connection() as db:
+            await db.execute(
+                "INSERT OR REPLACE INTO user_busy_schedule"
+                "(discord_id, start_time, end_time, updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP)",
+                (user_id, start, end),
+            )
+            await db.commit()
+        return web.json_response({"ok": True, "data": await calendar_data(user_id)})
+
+    async def api_calendar_override(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
+        body = await request.json()
+        try:
+            busy_date = date.fromisoformat(str(body.get("date", "")))
+        except ValueError:
+            return web.json_response({"error": "Ngày không hợp lệ"}, status=400)
+        if not local_now().date() <= busy_date <= local_now().date() + timedelta(days=180):
+            return web.json_response({"error": "Chỉ chỉnh từ hôm nay đến 180 ngày tới"}, status=400)
+        whole_day = bool(body.get("wholeDay", False))
+        start = None if whole_day else self._valid_time(body.get("start"))
+        end = None if whole_day else self._valid_time(body.get("end"))
+        if not whole_day and (not start or not end or start >= end):
+            return web.json_response({"error": "Khung giờ không hợp lệ"}, status=400)
+        async with connection() as db:
+            await db.execute(
+                "INSERT OR REPLACE INTO busy_date_overrides"
+                "(discord_id, busy_date, start_time, end_time, updated_at) "
+                "VALUES(?,?,?,?,CURRENT_TIMESTAMP)",
+                (user_id, busy_date.isoformat(), start, end),
+            )
+            await db.commit()
+        return web.json_response({"ok": True, "data": await calendar_data(user_id)})
+
+    async def _sync_streak_cards(self, user_id: str):
+        for guild in self.bot.guilds:
+            if guild.get_member(int(user_id)):
+                try:
+                    await update_member_streak_board(self.bot, guild, user_id)
+                except (discord.HTTPException, discord.Forbidden):
+                    pass
 
     async def _render_private(self, request: web.Request, template_name: str, data_loader=None):
         token = request.query.get("token", "")

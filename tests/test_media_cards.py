@@ -1,9 +1,28 @@
 import unittest
 from unittest.mock import AsyncMock, patch
-from web.cards import book_card, movie_card, send_links
+from web.cards import openlibrary_book as book, book_card, movie_card, send_links
 
 
 class CardTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unrelated_openlibrary_book_is_rejected(self):
+        with patch('web.cards.fetch', AsyncMock(return_value={'docs': [
+            {'title': 'Người Thầy Dạy Búp Bê (Tập Truyện)', 'cover_i': 123}
+        ]})), patch('web.cards.get_curated_resources', AsyncMock(return_value=[
+            {'url': 'https://dtv-ebook.com.vn/morisaki_8671.html'}
+        ])):
+            card, view = await book(None, 'Kỳ án ánh trăng', guild_id='1')
+        self.assertIn('Kỳ án ánh trăng', card.title)
+        self.assertFalse(card.image.url)
+        self.assertTrue(any('site%3Adtv-ebook.com.vn' in button.url for button in view.children))
+
+    async def test_matching_title_precedes_unrelated_cover(self):
+        with patch('web.cards.fetch', AsyncMock(return_value={'docs': [
+            {'title': 'Người Thầy Dạy Búp Bê', 'cover_i': 123},
+            {'title': 'Kỳ án ánh trăng', 'author_name': ['Tác giả']}
+        ]})), patch('web.cards.get_curated_resources', AsyncMock(return_value=[])):
+            card, view = await book(None, 'Kỳ án ánh trăng', guild_id='1')
+        self.assertEqual(card.title, 'Kỳ án ánh trăng')
+
     async def test_book_cover_and_direct_link(self):
         card, view = book_card({'volumeInfo': {'title': 'Alice', 'authors': ['Lewis Carroll'],
             'pageCount': 212, 'previewLink': 'https://books.google.com/books?id=123',

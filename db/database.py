@@ -2,6 +2,9 @@
 from pathlib import Path
 from contextlib import asynccontextmanager
 import aiosqlite
+import re
+import unicodedata
+from urllib.parse import unquote
 
 DB_PATH = Path(__file__).resolve().parents[1] / "db.sqlite"
 
@@ -302,15 +305,25 @@ async def get_curated_resources(guild_id: str | int | None, kind: str, limit: in
         return [dict(r) for r in rows]
 
 
+def normalize_resource_search(value: str) -> str:
+    value = unicodedata.normalize('NFKD', unquote(value or '').casefold())
+    value = ''.join(c for c in value if not unicodedata.combining(c)).replace('đ', 'd')
+    return re.sub(r'[^\w]+', ' ', value).strip()
+
+
 async def search_curated_resources(guild_id: str | int | None, kind: str, query: str, limit: int = 5) -> list[dict]:
     """Tìm kiếm tài nguyên trong kho của server theo từ khóa."""
-    pattern = f"%{query}%"
+    normalized_query = normalize_resource_search(query)
+    if not normalized_query:
+        return []
+    pattern = f"%{normalized_query}%"
     async with connection() as db:
+        await db.create_function('resource_search', 1, normalize_resource_search)
         if guild_id:
             rows = await db.execute_fetchall(
                 """
                 SELECT * FROM curated_resources
-                WHERE (guild_id = ? OR guild_id = '0') AND kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ? OR url LIKE ?)
+                WHERE (guild_id = ? OR guild_id = '0') AND kind = ? AND (resource_search(title) LIKE ? OR resource_search(description) LIKE ? OR resource_search(domain) LIKE ? OR resource_search(url) LIKE ?)
                 ORDER BY id DESC LIMIT ?
                 """,
                 (str(guild_id), kind, pattern, pattern, pattern, pattern, limit),
@@ -319,7 +332,7 @@ async def search_curated_resources(guild_id: str | int | None, kind: str, query:
             rows = await db.execute_fetchall(
                 """
                 SELECT * FROM curated_resources
-                WHERE kind = ? AND (title LIKE ? OR description LIKE ? OR domain LIKE ? OR url LIKE ?)
+                WHERE kind = ? AND (resource_search(title) LIKE ? OR resource_search(description) LIKE ? OR resource_search(domain) LIKE ? OR resource_search(url) LIKE ?)
                 ORDER BY id DESC LIMIT ?
                 """,
                 (kind, pattern, pattern, pattern, pattern, limit),
@@ -360,5 +373,4 @@ async def delete_curated_resource_by_url(url: str, guild_id: str | int | None = 
             )
         await db.commit()
         return cursor.rowcount > 0
-
 
