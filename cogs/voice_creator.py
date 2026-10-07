@@ -658,7 +658,18 @@ class VoiceCreator(commands.Cog):
                 )
                 if is_mission:
                     sess = active_sessions.get(after.channel.id)
-                    if sess and member.id not in sess.get("members", {}):
+                    # 1. Phục hồi session nếu bot vừa restart hoặc session bị mất trong RAM
+                    if sess is None:
+                        sess = {
+                            "cat_name": "study",
+                            "guild_id": member.guild.id,
+                            "is_temp": ch_name_lower.startswith("mission -") or ch_name_lower.startswith("✨ mission -"),
+                            "members": {},
+                        }
+                        active_sessions[after.channel.id] = sess
+
+                    # 2. Luôn chào và cấp nút bấm khi thành viên bước vào phòng
+                    if member.id not in sess.get("members", {}):
                         cat = sess.get("cat_name", "study")
                         now = local_now()
                         sess["members"][member.id] = {
@@ -678,8 +689,24 @@ class VoiceCreator(commands.Cog):
                         except Exception as e:
                             print(f"Lỗi gửi tin nhắn voice: {e}")
 
-        # Clean up empty temp rooms when all human members leave
-        if before.channel:
+                        # Chào bằng giọng nói vào phòng thoại
+                        try:
+                            real_voice = resolve_female_voice(await get_user_voice(member.id))
+                            greeting_text = f"Chào {member.display_name}, cùng rèn luyện nào!"
+                            if voice_tts.xyallia_voice_tts:
+                                asyncio.create_task(
+                                    voice_tts.xyallia_voice_tts.speak_message(
+                                        after.channel,
+                                        greeting_text,
+                                        voice=real_voice,
+                                        auto_disconnect=True,
+                                    )
+                                )
+                        except Exception as e:
+                            print(f"Lỗi phát giọng chào: {e}")
+
+        # Dọn dẹp trạng thái khi thành viên rời khỏi phòng mission
+        if before.channel and before.channel != after.channel:
             ch = before.channel
             ch_name_lower = ch.name.lower()
             is_mission = (
@@ -688,6 +715,10 @@ class VoiceCreator(commands.Cog):
                 or ch_name_lower.startswith("✨ mission -")
             )
             if is_mission:
+                sess = active_sessions.get(ch.id)
+                if sess and member.id in sess.get("members", {}):
+                    sess["members"].pop(member.id, None)
+
                 humans = [m for m in ch.members if not m.bot]
                 if len(humans) == 0:
                     try:

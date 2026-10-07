@@ -543,45 +543,32 @@ async def synthesize_vietnamese_tts(
     temp_path = temp_file.name
     temp_file.close()
 
-    # --- Tầng 1: Edge-TTS với retry + exponential backoff (giữ nguyên giọng nữ người dùng chọn) ---
-    simple_text = re.sub(r"[^\w\s\u00C0-\u1EF9]", " ", clean_text).strip() or clean_text
-    attempts: list[tuple[str, str]] = [
-        (clean_text, real_voice),
-        (clean_text, real_voice),
-        (simple_text, real_voice),
-    ]
-    if real_voice != DEFAULT_FEMALE_VOICE:
-        attempts.append((clean_text, DEFAULT_FEMALE_VOICE))
-
-    last_error: Exception | None = None
-    for idx, (attempt_text, attempt_voice) in enumerate(attempts):
-        try:
-            comm = edge_tts.Communicate(attempt_text, voice=attempt_voice, rate=rate)
-            await comm.save(temp_path)
-            if os.path.getsize(temp_path) > 0:
-                return temp_path
-        except Exception as e:
-            last_error = e
-            print(f"[Xyallia TTS] Edge-TTS attempt {idx + 1} failed: {e}")
-            await asyncio.sleep(0.4 * (idx + 1))
-
-    # --- Tầng 2: Google Translate TTS qua HTTP (chạy trong thread để không chặn event loop) ---
+    # --- Tầng 1: Google Translate TTS (Ưu tiên số 1: phản hồi trong 0.2s, siêu ổn định, không dính rate-limit WebSocket) ---
     lang = _voice_to_google_lang(real_voice)
     try:
         audio_bytes = await asyncio.to_thread(_google_tts_bytes, clean_text, lang)
         if audio_bytes:
             with open(temp_path, "wb") as f:
                 f.write(audio_bytes)
-            print("[Xyallia TTS] Edge-TTS kept failing -> used Google TTS fallback.")
-            return temp_path
+            if os.path.exists(temp_path) and os.path.getsize(temp_path) > 0:
+                return temp_path
     except Exception as g_err:
-        print(f"[Xyallia TTS] Google TTS fallback failed: {g_err}")
+        print(f"[Xyallia TTS] Google TTS error: {g_err}")
+
+    # --- Tầng 2: Dự phòng Edge-TTS nếu Google TTS gặp sự cố ---
+    try:
+        comm = edge_tts.Communicate(clean_text, voice=real_voice, rate=rate)
+        await comm.save(temp_path)
+        if os.path.exists(temp_path) and os.path.getsize(temp_path) > 0:
+            return temp_path
+    except Exception as e:
+        print(f"[Xyallia TTS] Edge-TTS fallback failed: {e}")
 
     try:
         os.remove(temp_path)
     except OSError:
         pass
-    raise last_error or RuntimeError("Không thể tạo giọng nói.")
+    raise RuntimeError("Không thể tạo giọng nói từ Google TTS lẫn Edge-TTS.")
 
 
 def _voice_to_google_lang(voice_id: str) -> str:
