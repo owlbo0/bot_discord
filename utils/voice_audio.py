@@ -543,30 +543,83 @@ async def synthesize_vietnamese_tts(
     temp_path = temp_file.name
     temp_file.close()
 
-    try:
-        comm = edge_tts.Communicate(clean_text, voice=real_voice, rate=rate)
-        await comm.save(temp_path)
-    except Exception as e:
-        # Nếu gặp lỗi NoAudioReceived, thử đơn giản hóa text (chỉ giữ chữ cái và khoảng trắng)
+    # --- Tầng 1: Edge-TTS với retry + exponential backoff (giữ nguyên giọng nữ người dùng chọn) ---
+    simple_text = re.sub(r"[^\w\s\u00C0-\u1EF9]", " ", clean_text).strip() or clean_text
+    attempts: list[tuple[str, str]] = [
+        (clean_text, real_voice),
+        (clean_text, real_voice),
+        (simple_text, real_voice),
+    ]
+    if real_voice != DEFAULT_FEMALE_VOICE:
+        attempts.append((clean_text, DEFAULT_FEMALE_VOICE))
+
+    last_error: Exception | None = None
+    for idx, (attempt_text, attempt_voice) in enumerate(attempts):
         try:
-            simple_text = re.sub(r"[^\w\s\u00C0-\u1EF9]", " ", clean_text).strip()
-            if simple_text and simple_text != clean_text:
-                fallback_comm = edge_tts.Communicate(simple_text, voice=real_voice, rate=rate)
-                await fallback_comm.save(temp_path)
+            comm = edge_tts.Communicate(attempt_text, voice=attempt_voice, rate=rate)
+            await comm.save(temp_path)
+            if os.path.getsize(temp_path) > 0:
                 return temp_path
-        except Exception:
-            pass
+        except Exception as e:
+            last_error = e
+            print(f"[Xyallia TTS] Edge-TTS attempt {idx + 1} failed: {e}")
+            await asyncio.sleep(0.4 * (idx + 1))
 
-        if real_voice != DEFAULT_FEMALE_VOICE:
-            try:
-                fallback_comm = edge_tts.Communicate(clean_text, voice=DEFAULT_FEMALE_VOICE, rate=rate)
-                await fallback_comm.save(temp_path)
-            except Exception:
-                raise e
+    # --- Tầng 2: Google Translate TTS qua HTTP (chạy trong thread để không chặn event loop) ---
+    lang = _voice_to_google_lang(real_voice)
+    try:
+        audio_bytes = await asyncio.to_thread(_google_tts_bytes, clean_text, lang)
+        if audio_bytes:
+            with open(temp_path, "wb") as f:
+                f.write(audio_bytes)
+            print("[Xyallia TTS] Edge-TTS kept failing -> used Google TTS fallback.")
+            return temp_path
+    except Exception as g_err:
+        print(f"[Xyallia TTS] Google TTS fallback failed: {g_err}")
+
+    try:
+        os.remove(temp_path)
+    except OSError:
+        pass
+    raise last_error or RuntimeError("Không thể tạo giọng nói.")
+
+
+def _voice_to_google_lang(voice_id: str) -> str:
+    """vi-VN-HoaiMyNeural -> 'vi', ja-JP-NanamiNeural -> 'ja', zh-CN-... -> 'zh-CN'."""
+    parts = voice_id.split("-")
+    if not parts or not parts[0]:
+        return "vi"
+    if parts[0].lower() == "zh" and len(parts) > 1:
+        return f"zh-{parts[1].upper()}"
+    return parts[0].lower()
+
+
+def _google_tts_bytes(text: str, lang: str) -> bytes:
+    """Gọi Google Translate TTS (giới hạn ~200 ký tự/lượt), ghép các đoạn MP3 lại."""
+    import urllib.request
+
+    chunks: list[str] = []
+    current = ""
+    for word in text.split():
+        if len(current) + len(word) + 1 > 190:
+            if current:
+                chunks.append(current)
+            current = word[:190]
         else:
-            raise e
+            current = f"{current} {word}".strip()
+    if current:
+        chunks.append(current)
 
-    return temp_path
+    data = b""
+    for chunk in chunks:
+        url = (
+            "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob"
+            f"&tl={urllib.parse.quote(lang)}&q={urllib.parse.quote(chunk)}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data += resp.read()
+    return data
 
 
 # Alias for generalized TTS synthesis
