@@ -68,6 +68,17 @@ bot = GrowthBot(command_prefix="!", intents=intents)
 @bot.event
 async def on_ready():
     print(f"Logged in as {bot.user}")
+    if not settings.guild_id and not getattr(bot, "_guild_cmds_cleaned", False):
+        bot._guild_cmds_cleaned = True
+        for g in bot.guilds:
+            try:
+                existing = await bot.tree.fetch_commands(guild=g)
+                if existing:
+                    bot.tree.clear_commands(guild=g)
+                    await bot.tree.sync(guild=g)
+                    logging.getLogger(__name__).info("Đã dọn %d guild commands cũ tại server %s", len(existing), g.id)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Không thể dọn guild commands tại %s: %s", g.id, exc)
 
 
 @bot.event
