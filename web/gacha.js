@@ -75,6 +75,15 @@
       muscleWish: 'Hôm nay muốn tập gì?',
       loadFailTitle: 'Không tải được máy Gacha',
       loadFailSub: 'Vui lòng tải lại trang hoặc dùng /db để mở lại.',
+      historyTitle: 'Lịch sử gần đây',
+      historySeeAll: 'Xem tất cả →',
+      historyClear: 'Xoá lịch sử',
+      historyEmpty: 'Chưa có lượt quay nào. Hãy thử quay máy đồ ăn hoặc gym ở trên!',
+      historyModalTitle: 'Lịch sử quay Gacha',
+      justNow: 'Vừa xong',
+      minsAgo: '{n} phút trước',
+      hoursAgo: '{n} giờ trước',
+      daysAgo: '{n} ngày trước',
       slots: { 'Bữa sáng': 'Bữa sáng', 'Bữa trưa': 'Bữa trưa', 'Bữa tối': 'Bữa tối' },
       origins: { 'Quốc tế': 'Quốc tế', 'Ẩm thực thế giới': 'Ẩm thực thế giới' },
       countries: {},
@@ -135,6 +144,15 @@
       muscleWish: 'What to train today?',
       loadFailTitle: 'Failed to load Gacha Studio',
       loadFailSub: 'Please reload the page or reopen via /db.',
+      historyTitle: 'Recent History',
+      historySeeAll: 'View all →',
+      historyClear: 'Clear history',
+      historyEmpty: 'No rolls yet. Try spinning the Food or Gym machine above!',
+      historyModalTitle: 'Gacha Roll History',
+      justNow: 'Just now',
+      minsAgo: '{n}m ago',
+      hoursAgo: '{n}h ago',
+      daysAgo: '{n}d ago',
       slots: { 'Bữa sáng': 'Breakfast', 'Bữa trưa': 'Lunch', 'Bữa tối': 'Dinner' },
       origins: { 'Quốc tế': 'International', 'Ẩm thực thế giới': 'World Cuisine' },
       countries: {
@@ -207,6 +225,15 @@
       muscleWish: '今天想练什么？',
       loadFailTitle: '无法加载扭蛋机',
       loadFailSub: '请刷新页面或使用 /db 重新打开。',
+      historyTitle: '最近抽取记录',
+      historySeeAll: '查看全部 →',
+      historyClear: '清空记录',
+      historyEmpty: '暂无抽取记录，快试试上面的美食或健身扭蛋机吧！',
+      historyModalTitle: '扭蛋抽取记录',
+      justNow: '刚刚',
+      minsAgo: '{n}分钟前',
+      hoursAgo: '{n}小时前',
+      daysAgo: '{n}天前',
       slots: { 'Bữa sáng': '早餐', 'Bữa trưa': '午餐', 'Bữa tối': '晚餐' },
       origins: { 'Quốc tế': '国际风味', 'Ẩm thực thế giới': '世界美食' },
       countries: {
@@ -370,6 +397,7 @@
   }
 
   const STORAGE_KEYS = { food: 'xyallia-gacha-used-food-v2', gym: 'xyallia-gacha-used-gym-v2' };
+  const STORAGE_HISTORY_KEY = 'xyallia-gacha-history-v1';
   const readUsed = (machine) => {
     try {
       const arr = JSON.parse(localStorage.getItem(STORAGE_KEYS[machine]) || '[]');
@@ -383,6 +411,28 @@
       localStorage.setItem(STORAGE_KEYS[machine], JSON.stringify(list.slice(-1500)));
     } catch (_) {}
   };
+  const readHistory = () => {
+    try {
+      const arr = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  };
+  const writeHistory = (list) => {
+    try {
+      localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(list.slice(0, 80)));
+    } catch (_) {}
+  };
+  const formatTimeAgo = (ts) => {
+    const diffSec = Math.max(0, Math.floor((Date.now() - (Number(ts) || Date.now())) / 1000));
+    if (diffSec < 60) return t('justNow');
+    const mins = Math.floor(diffSec / 60);
+    if (mins < 60) return t('minsAgo', { n: mins });
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return t('hoursAgo', { n: hours });
+    return t('daysAgo', { n: Math.floor(hours / 24) });
+  };
 
   const state = {
     meta: null,
@@ -393,6 +443,8 @@
     gymMuscle: 'all',
     usedFood: readUsed('food'),
     usedGym: readUsed('gym'),
+    history: readHistory(),
+    historyBodyEl: null,
     machines3d: { food: null, gym: null },
     statusEls: { food: null, gym: null },
     btnRefs: { food: [], gym: [] }
@@ -526,6 +578,13 @@
       }
     }
     writeUsed(machine, usedArr);
+    if (items.length) {
+      const nowTs = Date.now();
+      const newEntries = items.map((it) => ({ ts: nowTs, item: it }));
+      state.history = [...newEntries, ...state.history].slice(0, 80);
+      writeHistory(state.history);
+      renderHistoryStrip();
+    }
     updateMachineUi(machine);
 
     const dlgTitle = machine === 'food'
@@ -786,6 +845,75 @@
     loadPage();
   }
 
+  function buildHistoryItem(entry) {
+    const item = entry && entry.item ? entry.item : {};
+    const sub = item.machine === 'food'
+      ? tCountry(item.country, item.countryName || '')
+      : (tMuscle(item.bodyPart, item.bodyPartVi) || item.equipment || '');
+    return el('button', {
+      type: 'button',
+      className: 'gacha-history-item',
+      onclick: () => openDetailModal(item)
+    }, [
+      el('div', { className: 'gacha-history-thumb' }, [createItemVisual(item, false)]),
+      el('div', { className: 'gacha-history-meta' }, [
+        el('div', { className: 'gacha-history-name', textContent: item.name || '' }),
+        el('div', { className: 'gacha-history-sub', textContent: (item.rarityName ? '[' + item.rarityName + '] ' : '') + sub }),
+        el('div', { className: 'gacha-history-time', textContent: formatTimeAgo(entry.ts) })
+      ])
+    ]);
+  }
+
+  function renderHistoryStrip() {
+    if (!state.historyBodyEl) return;
+    if (!state.history.length) {
+      state.historyBodyEl.innerHTML = '<div class="gacha-sub">' + t('historyEmpty') + '</div>';
+      return;
+    }
+    const strip = el('div', { className: 'gacha-history-strip' }, state.history.slice(0, 5).map(buildHistoryItem));
+    state.historyBodyEl.replaceChildren(strip);
+  }
+
+  function openHistoryModal() {
+    catalogDialog.innerHTML = '';
+    const clearBtn = el('button', {
+      type: 'button',
+      className: 'gacha-btn',
+      textContent: t('historyClear'),
+      onclick: () => {
+        state.history = [];
+        writeHistory([]);
+        renderHistoryStrip();
+        catalogDialog.close();
+      }
+    });
+    const closeBtn = el('button', { type: 'button', className: 'gacha-btn', textContent: t('close'), onclick: () => catalogDialog.close() });
+    const head = el('div', { className: 'gacha-dialog-head' }, [
+      el('h3', { textContent: t('historyModalTitle') }),
+      el('div', { className: 'gacha-history-actions' }, [clearBtn, closeBtn])
+    ]);
+    const listWrap = state.history.length
+      ? el('div', { className: 'gacha-history-list' }, state.history.map(buildHistoryItem))
+      : el('div', { className: 'gacha-sub', textContent: t('historyEmpty') });
+    const body = el('div', { className: 'gacha-dialog-body' }, [listWrap]);
+    catalogDialog.appendChild(el('div', { className: 'gacha-dialog-inner' }, [head, body]));
+    catalogDialog.showModal();
+  }
+
+  function buildHistoryCard() {
+    const bodyEl = el('div');
+    state.historyBodyEl = bodyEl;
+    return el('section', { className: 'card gacha-history-card' }, [
+      el('div', { className: 'gacha-history-head' }, [
+        el('h3', { textContent: t('historyTitle') }),
+        el('div', { className: 'gacha-history-actions' }, [
+          el('button', { type: 'button', className: 'gacha-history-link', textContent: t('historySeeAll'), onclick: openHistoryModal })
+        ])
+      ]),
+      bodyEl
+    ]);
+  }
+
   function renderStudio() {
     if (!state.meta) {
       root.innerHTML = '<div class="card" style="padding:20px">' + t('init3d') + '</div>';
@@ -889,9 +1017,11 @@
     root.replaceChildren(
       el('div', { className: 'gacha-wrap' }, [
         topbar,
-        el('div', { className: 'gacha-machines' }, [foodPanel, gymPanel])
+        el('div', { className: 'gacha-machines' }, [foodPanel, gymPanel]),
+        buildHistoryCard()
       ])
     );
+    renderHistoryStrip();
     window.xyalliaEnhanceChoices?.(root);
 
     if (typeof window.machine3D === 'function') {

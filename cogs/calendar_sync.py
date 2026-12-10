@@ -16,6 +16,7 @@ from utils.calendar_sync import (
 )
 from utils.channel_resolver import resolve_channel
 from utils.calendar_image import render_month_calendar
+from utils.streak_helper import is_server_admin
 
 
 def _normalize_name(s: str) -> str:
@@ -124,11 +125,11 @@ class CalendarSync(commands.Cog):
     async def before_auto_sync(self):
         await self.bot.wait_until_ready()
 
-    @commands.command(name="calendar_sync", description="Host/Maintainer đồng bộ lịch nhóm Google Calendar ngay lập tức")
+    @commands.hybrid_command(name="calendar_link", aliases=["calendar_sync"], description="Gắn link Google Calendar (.ics) chung cho server và đồng bộ ngay")
     async def calendar_sync(self, ctx, url: str | None = None):
         """Manual trigger to sync calendar and optionally save new ics URL."""
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("Chỉ Host hoặc Maintainer mới có quyền thực hiện thao tác này.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền gắn/đồng bộ lịch chung.", ephemeral=True)
 
         await ctx.defer(ephemeral=True)
 

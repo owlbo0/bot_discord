@@ -1,13 +1,15 @@
 """SQLite helpers with schema supporting 5 core categories, custom targets, mascot URLs, and voice time tracking."""
 from pathlib import Path
 from contextlib import asynccontextmanager
+import os
 import aiosqlite
 import re
 import unicodedata
 from urllib.parse import unquote
 from db.growth_schema import GROWTH_SCHEMA
 
-DB_PATH = Path(__file__).resolve().parents[1] / "db.sqlite"
+_env_db_path = os.getenv("DB_PATH", "").strip()
+DB_PATH = Path(_env_db_path).expanduser() if _env_db_path else (Path(__file__).resolve().parents[1] / "db.sqlite")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -282,8 +284,10 @@ _WAL_INITIALIZED_PATHS: set[str] = set()
 
 
 async def connect():
-    db_key = str(DB_PATH)
-    db = await aiosqlite.connect(DB_PATH, timeout=10.0)
+    db_path = Path(DB_PATH)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    db_key = str(db_path)
+    db = await aiosqlite.connect(db_path, timeout=10.0)
     db.row_factory = aiosqlite.Row
     await db.execute("PRAGMA busy_timeout=10000")
     if db_key not in _WAL_INITIALIZED_PATHS:

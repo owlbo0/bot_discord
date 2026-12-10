@@ -566,7 +566,7 @@ class Dashboard(commands.Cog):
         app = await self.build_app()
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
-        port = int(os.getenv("DASHBOARD_PORT", "8080"))
+        port = int(os.getenv("PORT") or os.getenv("DASHBOARD_PORT", "8080"))
         await web.TCPSite(self.runner, os.getenv("DASHBOARD_HOST", "0.0.0.0"), port).start()
 
     async def cog_unload(self):

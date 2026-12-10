@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import os
 import aiohttp
 import calendar as _cal
 from datetime import date, datetime
@@ -21,7 +22,7 @@ from utils.stats_card import (
     format_display_val,
     generate_progress_bar,
 )
-from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
+from utils.streak_helper import ensure_user_record, is_server_admin, is_user_allowed, refresh_user_streak, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
 from utils.interface_renderer import render_tempvoice_interface_image, get_guide_panel_image
 from utils.github_heatmap_renderer import render_github_heatmap
@@ -591,8 +592,8 @@ async def handle_rule(interaction: discord.Interaction):
 
 
 async def handle_end(interaction: discord.Interaction):
-    if interaction.user.id not in (settings.host_id, settings.maintainer_id):
-        return await interaction.response.send_message("❌ Chỉ Host hoặc Maintainer mới có quyền kết thúc thử thách.", ephemeral=True)
+    if not is_server_admin(interaction.user):
+        return await interaction.response.send_message("❌ Chỉ Chủ server hoặc Quản trị viên mới có quyền kết thúc thử thách.", ephemeral=True)
 
     await interaction.response.defer()
     async with connection() as db:
@@ -919,10 +920,10 @@ class PanelHub(commands.Cog):
         except discord.HTTPException:
             logging.getLogger(__name__).warning("Không thể cập nhật nút mở web trên panel Discord.")
 
-    @commands.command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển tại #huongdan")
+    @commands.hybrid_command(name="setup", aliases=["setup_panel"], description="Tạo hệ thống kênh Xyallia và bảng điều khiển tại #huong-dan")
     async def setup_panel(self, ctx, auto_create_all_channels: bool = True):
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("Chỉ Host hoặc Maintainer mới có quyền tạo bảng điều khiển.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền chạy `/setup`.", ephemeral=True)
 
         guild = ctx.guild
         if not guild:
@@ -930,6 +931,7 @@ class PanelHub(commands.Cog):
 
         await ctx.defer(ephemeral=True)
 
+        created_channels: dict[str, discord.TextChannel] = {}
         if auto_create_all_channels:
             cat_name = "✨ HABIT & MISSION ✨"
             category = discord.utils.get(guild.categories, name=cat_name)
@@ -940,17 +942,22 @@ class PanelHub(commands.Cog):
                     print(f"[SetupCategory] Error: {e}")
                     category = None
 
-            # Dedicated channels: huongdan, calender, deadline, music, movie, manga, book
+            enable_entertainment = os.getenv("ENABLE_ENTERTAINMENT_COGS", "0").strip().lower() in (
+                "1", "true", "yes", "on",
+            )
             required_channels = [
                 ("huongdan", "🧭・huong-dan"),
-                ("calendar", "📅・calender"),
+                ("streak", "🔥・streak"),
+                ("calendar", "📅・calendar"),
                 ("deadline", "🚨・deadline"),
-                ("music", "🎵・music"),
-                ("movie", "🎬・movie"),
-                ("manga", "📖・manga"),
-                ("book", "📚・book"),
             ]
-            created_channels: dict[str, discord.TextChannel] = {}
+            if enable_entertainment:
+                required_channels.extend([
+                    ("music", "🎵・music"),
+                    ("movie", "🎬・movie"),
+                    ("manga", "📖・manga"),
+                    ("book", "📚・book"),
+                ])
 
             for p_key, ch_name in required_channels:
                 target_ch = None
@@ -968,7 +975,6 @@ class PanelHub(commands.Cog):
                     async with connection() as db:
                         await set_setting(db, f"channel_{p_key}_id", str(target_ch.id))
 
-            # Creator Voice Channel inside category
             voice_ch = None
             if category:
                 voice_ch = discord.utils.get(category.voice_channels, name="➕ Creator Channel")
@@ -1014,9 +1020,40 @@ class PanelHub(commands.Cog):
 
         await ctx.send("Đã thực hiện thiết lập hệ thống kênh thành công.", ephemeral=True)
 
+    @commands.hybrid_command(name="join", description="Tham gia giữ Streak cùng mọi người trong server")
+    async def join_streak(self, ctx, member: discord.Member | None = None):
+        target = member or ctx.author
+        if member and member.id != ctx.author.id and not is_server_admin(ctx.author):
+            return await ctx.reply("Bạn chỉ có thể tự dùng `/join` cho chính mình (Admin mới thêm hộ người khác).", ephemeral=True)
+        await ctx.defer(ephemeral=True)
+        async with connection() as db:
+            await ensure_user_record(db, target)
+            await db.execute(
+                "INSERT OR IGNORE INTO allowed_users(discord_id, added_by) VALUES(?,?)",
+                (str(target.id), str(ctx.author.id)),
+            )
+            await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (str(target.id),))
+            await db.commit()
+        if ctx.guild:
+            await update_member_streak_board(self.bot, ctx.guild, target.id)
+        if target.id == ctx.author.id:
+            await ctx.send("Bạn đã tham gia bảng giữ Streak chung! Dùng `/db` để mở web theo dõi tiến độ mỗi ngày.", ephemeral=True)
+        else:
+            await ctx.send(f"Đã thêm **{target.display_name}** vào bảng giữ Streak chung.", ephemeral=True)
+
+    @commands.hybrid_command(name="leave", description="Rời khỏi bảng giữ Streak chung của server")
+    async def leave_streak(self, ctx):
+        await ctx.defer(ephemeral=True)
+        async with connection() as db:
+            await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(ctx.author.id),))
+            await db.commit()
+        if ctx.guild:
+            await remove_member_streak_card(self.bot, ctx.guild, ctx.author.id)
+        await ctx.send("Bạn đã rời khỏi bảng giữ Streak chung. Khi nào muốn quay lại chỉ cần gõ `/join`.", ephemeral=True)
+
     @commands.command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
     async def panel(self, ctx):
-        is_admin = ctx.author.id in (settings.host_id, settings.maintainer_id)
+        is_admin = is_server_admin(ctx.author)
         async with connection() as db:
             ch_row = await db.execute_fetchall("SELECT started_at, ended_at FROM challenge WHERE id=1")
             is_running = bool(ch_row and ch_row[0]["started_at"] and not ch_row[0]["ended_at"])
@@ -1037,10 +1074,10 @@ class PanelHub(commands.Cog):
             )
             await ctx.reply(embed=embed, ephemeral=True)
 
-    @commands.command(name="member_add", description="Host thêm người vào nhóm thử nghiệm (Whitelist)")
+    @commands.command(name="member_add", description="Admin thêm người vào bảng giữ Streak")
     async def member_add(self, ctx, member: discord.Member):
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("Chỉ Host mới có quyền thực hiện thao tác này.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền thực hiện thao tác này.", ephemeral=True)
         async with connection() as db:
             await db.execute(
                 "INSERT OR IGNORE INTO allowed_users(discord_id, added_by) VALUES(?,?)",
@@ -1054,10 +1091,10 @@ class PanelHub(commands.Cog):
 
         await ctx.reply(f"Đã thực hiện thêm {member.display_name} vào danh sách thành công.", ephemeral=True)
 
-    @commands.command(name="member_remove", description="Host xóa người khỏi nhóm thử nghiệm")
+    @commands.command(name="member_remove", description="Admin xóa người khỏi bảng giữ Streak")
     async def member_remove(self, ctx, member: discord.Member):
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("Chỉ Host mới có quyền thực hiện thao tác này.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền thực hiện thao tác này.", ephemeral=True)
         async with connection() as db:
             await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(member.id),))
             await db.commit()
@@ -1068,10 +1105,10 @@ class PanelHub(commands.Cog):
 
         await ctx.reply(f"Đã thực hiện xóa {member.display_name} khỏi danh sách thành công.", ephemeral=True)
 
-    @commands.command(name="member_list", description="Xem danh sách thành viên trong nhóm thử nghiệm")
+    @commands.command(name="member_list", description="Xem danh sách thành viên đang tham gia giữ Streak")
     async def member_list(self, ctx):
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("Chỉ Host mới có quyền xem danh sách này.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền xem danh sách này.", ephemeral=True)
         async with connection() as db:
             rows = await db.execute_fetchall("SELECT discord_id, added_at FROM allowed_users")
         if not rows:
@@ -1080,10 +1117,10 @@ class PanelHub(commands.Cog):
         lines = [f"- <@{r['discord_id']}> ({r['added_at'][:10]})" for r in rows]
         await ctx.reply("Danh sách thành viên thử nghiệm:\n" + "\n".join(lines), ephemeral=True)
 
-    @commands.command(name="challenge_start", description="Host bắt đầu một challenge mới")
+    @commands.command(name="challenge_start", description="Admin bắt đầu một challenge mới")
     async def challenge_start(self, ctx):
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("Chỉ Host mới có quyền bắt đầu challenge mới.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền bắt đầu challenge mới.", ephemeral=True)
         async with connection() as db:
             await db.execute(
                 "INSERT INTO challenge(id, started_at, ended_at) VALUES(1,?,NULL) "
@@ -1094,15 +1131,15 @@ class PanelHub(commands.Cog):
             await db.commit()
         await ctx.reply("Đã thực hiện bắt đầu thử thách mới thành công.", ephemeral=True)
 
-    @commands.command(name="reset_data", description="Host/Maintainer xóa dữ liệu tích luỹ hôm nay hoặc toàn bộ để kiểm thử sạch sẽ")
+    @commands.command(name="reset_data", description="Admin xóa dữ liệu tích luỹ hôm nay hoặc toàn bộ để kiểm thử sạch sẽ")
     async def reset_data(
         self,
         ctx,
         scope: Literal["today", "all"] = "today",
         target_user: discord.Member | None = None,
     ):
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.reply("Chỉ Host hoặc Maintainer mới có quyền dùng lệnh này.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền dùng lệnh này.", ephemeral=True)
 
         today_str = local_now().date().isoformat()
         target_uid = str(target_user.id) if target_user else None

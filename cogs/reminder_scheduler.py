@@ -11,7 +11,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from config import local_now, settings
 from db.database import connection, get_setting
 from utils.stats_card import format_display_val
-from utils.streak_helper import is_user_allowed, evaluate_daily_completion
+from utils.streak_helper import is_server_admin, is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
 from utils.streak_board import schedule_member_streak_board_update
 from cogs.voice_creator import active_sessions
@@ -483,10 +483,10 @@ class ReminderScheduler(commands.Cog):
             except Exception as e:
                 print(f"[DailyReset] calender refresh error: {e}")
 
-    @commands.command(name="daily_reset_now", description="Host: Kích hoạt dọn dẹp và reset tin nhắn các kênh (huong-dan, streak, calender)")
+    @commands.command(name="daily_reset_now", description="Admin: Kích hoạt dọn dẹp và reset tin nhắn các kênh (huong-dan, streak, calendar)")
     async def daily_reset_now(self, ctx):
-        if ctx.author.id not in (settings.host_id, settings.maintainer_id):
-            return await ctx.send("Chỉ Host hoặc Maintainer mới có quyền thực hiện thao tác này.", ephemeral=True)
+        if not is_server_admin(ctx.author):
+            return await ctx.send("Chỉ Chủ server hoặc Quản trị viên mới có quyền thực hiện thao tác này.", ephemeral=True)
         await ctx.defer(ephemeral=True)
         await self.daily_midnight_reset()
         await ctx.send("Đã thực hiện dọn dẹp và làm mới các kênh thành công.", ephemeral=True)

@@ -9,20 +9,24 @@ import discord
 from config import local_now, settings
 
 
-async def is_user_allowed(db, discord_id: str | int) -> bool:
-    """Check if a user is the Host, Maintainer, on the whitelist, or if tester mode is enabled."""
-    uid = int(discord_id)
-    if uid in (settings.host_id, settings.maintainer_id) and uid != 0:
+def is_server_admin(member: discord.User | discord.Member | None) -> bool:
+    """Return True if member is Host/Maintainer, Guild Owner, or has Administrator / Manage Server."""
+    if not member:
+        return False
+    if member.id in (settings.host_id, settings.maintainer_id) and member.id != 0:
         return True
-    row = await db.execute_fetchall(
-        "SELECT 1 FROM allowed_users WHERE discord_id=?", (str(uid),)
-    )
-    if bool(row):
+    guild = getattr(member, "guild", None)
+    if guild is not None and getattr(guild, "owner_id", None) == member.id:
         return True
-    # Mặc định bật chế độ thử nghiệm để mọi người trong server thử nghiệm đều dùng được
-    if os.getenv("ALLOW_ALL_TESTERS", "true").lower() in ("true", "1", "yes"):
+    perms = getattr(member, "guild_permissions", None)
+    if perms is not None and (perms.administrator or perms.manage_guild):
         return True
     return False
+
+
+async def is_user_allowed(db, discord_id: str | int) -> bool:
+    """Allow all server members to use Xyallia freely; opt-in to Streak board is handled via /join."""
+    return True
 
 
 async def ensure_user_record(db, member: discord.User | discord.Member):
