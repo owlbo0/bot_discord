@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import db.database as database
-import music_bot
 from web import music as music_mod
 
 
@@ -202,11 +201,6 @@ class MusicDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("Đã xoá mục", sent[-1][0][0])
             finally:
                 database.DB_PATH = old_db_path
-
-    def test_voice_music_bot_disabled_by_default(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("ENABLE_VOICE_MUSIC_BOT", None)
-            self.assertFalse(music_bot._voice_music_enabled())
 
 
 if __name__ == "__main__":

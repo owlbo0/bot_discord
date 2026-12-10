@@ -59,7 +59,7 @@ Mở `.env` điền tối thiểu:
 - `DISCORD_TOKEN=...`
 - `GUILD_ID=...` (ID server Discord của bạn)
 - `GEMINI_API_KEY=...` (hoặc Groq / OpenRouter / DeepSeek để bật tính năng dịch & AI trợ lý)
-- Giữ `ENABLE_ENTERTAINMENT_COGS=0` và `ENABLE_VOICE_MUSIC_BOT=0` để chạy gọn phần lõi học tập.
+- Giữ `ENABLE_ENTERTAINMENT_COGS=0` để chạy gọn phần lõi học tập.
 
 Chạy bot + web server:
 ```bash
@@ -92,7 +92,6 @@ DASHBOARD_PORT=8080
 DASHBOARD_PUBLIC_URL=https://study.domain.com
 DASHBOARD_SECRET=mot_chuoi_ngau_nhien_dai_it_nhat_32_ky_tu
 ENABLE_ENTERTAINMENT_COGS=0
-ENABLE_VOICE_MUSIC_BOT=0
 ```
 
 ### Bước B: Chạy nền bằng `systemd` (`/etc/systemd/system/xyallia.service`)

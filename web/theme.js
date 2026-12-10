@@ -264,8 +264,6 @@ Hoàn thành các mục tiêu đã đăng ký để duy trì chuỗi ngày. Xem 
 — mở toàn bộ không gian web|— open the web workspace
 — đánh dấu mục tiêu thủ công|— manually mark a goal complete
 — tìm nội dung giải trí và học tập|— find entertainment and learning resources
-/play hoặc !p|/play or !p
-— phát nhạc bằng Kiki|— play music with Kiki
 5 · Đồng bộ lịch bận|5 · Import your busy schedule
 Vào Calendar → Đồng bộ lịch, gửi ảnh/link hoặc tệp iCal. Kiểm tra và xác nhận các khung giờ trước khi thêm vào lịch chung.|Go to Calendar → Import schedule, then submit an image, link, or iCal file. Review and confirm the time slots before adding them to the shared calendar.
 6 · Bằng chứng Gym|6 · Gym evidence

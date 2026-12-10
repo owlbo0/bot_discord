@@ -21,12 +21,6 @@ class GrowthBot(commands.Bot):
             "yes",
             "on",
         )
-        enable_voice_music = os.getenv("ENABLE_VOICE_MUSIC_BOT", "0").strip().lower() in (
-            "1",
-            "true",
-            "yes",
-            "on",
-        )
 
         extensions = [
             "cogs.panel_hub",
@@ -37,9 +31,6 @@ class GrowthBot(commands.Bot):
         ]
         if enable_entertainment:
             extensions.append("cogs.pinterest")
-        # Legacy Discord Voice music playback is disabled by default (ENABLE_VOICE_MUSIC_BOT=0)
-        if enable_voice_music and not settings.music_token:
-            extensions.append("cogs.music_voice")
 
         for extension in extensions:
             await self.load_extension(extension)
@@ -105,21 +96,8 @@ async def on_command_error(ctx, error):
 
 
 async def run_bots():
-    enable_voice_music = os.getenv("ENABLE_VOICE_MUSIC_BOT", "0").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-        "on",
-    )
-    tasks = [bot.start(settings.token)]
-    if enable_voice_music and settings.music_token:
-        from music_bot import bot as music_bot
-        tasks.append(music_bot.start(settings.music_token))
-        logging.getLogger(__name__).info("Khởi động 2 Bot (Xyallia & Kiki)")
-    else:
-        logging.getLogger(__name__).info("Đang khởi động Bot Xyallia (đã tắt bot phát nhạc Voice Kiki)")
-
-    await asyncio.gather(*tasks)
+    logging.getLogger(__name__).info("Đang khởi động Bot Xyallia")
+    await bot.start(settings.token)
 
 
 if __name__ == "__main__":

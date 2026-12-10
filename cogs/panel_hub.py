@@ -566,7 +566,7 @@ async def handle_rule(interaction: discord.Interaction):
             "• **#streak**: Bảng vàng thẻ đóng góp GitHub Heatmap của các thành viên.\n"
             "• **#calender**: Lịch tháng tổng hợp và lịch bận của các thành viên.\n"
             "• **#deadline**: Nơi thông báo tổng kết ngày 23:00 và nhắc nhở nhiệm vụ.\n"
-            "• **#music**: Kênh dành riêng cho Bot Kiki phát nhạc thư giãn và tập trung.\n"
+            "• **#music**: Kênh chia sẻ playlist và nhạc tập trung.\n"
             "• **#movie**: Tìm kiếm phim, trailer và đề xuất điện ảnh.\n"
             "• **#manga**: Khám phá truyện tranh, đọc chương mới và đề xuất manga.\n"
             "• **#book**: Tìm kiếm sách, ebook từ Open Library."
