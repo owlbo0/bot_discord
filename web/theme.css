@@ -1230,10 +1230,13 @@ html[data-theme="dark"]::-webkit-scrollbar-thumb:hover {
   border-radius: 10px 4px 9px 4px / 4px 9px 4px 10px !important;
 }
 
-/* Unified Dual-State Collapsible Sidebar (222px Expanded <-> 72px Icon Rail, Desktop >= 961px) */
+/* Unified Dual-State Collapsible Sidebar (Fluid 222px–276px Expanded <-> 72px Icon Rail, Desktop >= 961px) */
 @media (min-width: 961px) {
+  :root {
+    --xy-sb-w: clamp(222px, 14.5vw, 276px);
+  }
   html:not(.xy-embed):not(.study-cinema-fullscreen):has(.nav) body {
-    padding-left: 222px !important;
+    padding-left: var(--xy-sb-w) !important;
     transition: padding-left 0.22s ease;
   }
   html.xy-sb-collapsed:not(.xy-embed):not(.study-cinema-fullscreen):has(.nav) body {
@@ -1244,7 +1247,7 @@ html[data-theme="dark"]::-webkit-scrollbar-thumb:hover {
     top: 0;
     left: 0;
     bottom: 0;
-    width: 222px;
+    width: var(--xy-sb-w);
     z-index: 50;
     margin: 0 !important;
     padding: 14px 12px 12px !important;
@@ -1327,7 +1330,7 @@ html[data-theme="dark"]::-webkit-scrollbar-thumb:hover {
   .xy-sb-edge-btn {
     position: fixed;
     top: 22px;
-    left: 209px;
+    left: calc(var(--xy-sb-w, 222px) - 13px);
     z-index: 65;
     width: 24px;
     height: 24px;
@@ -2247,5 +2250,26 @@ html[data-style="notebook"] .xy-tour-btn.is-next {
     top: auto;
     bottom: 14px;
     transform: translateX(-50%);
+  }
+}
+
+@media (min-width: 1600px) {
+  html:not(.xy-embed):not(.study-cinema-fullscreen):not(.xy-sb-collapsed) .nav {
+    padding: 16px 14px 14px !important;
+  }
+  .xy-sb-prof-name {
+    font-size: 14.5px;
+  }
+  .xy-sb-group-btn {
+    font-size: 14.5px;
+    padding: 9px 12px;
+  }
+  .xy-sb-sublink {
+    font-size: 13.5px;
+    padding: 7px 10px;
+  }
+  .xy-sb-util-btn {
+    font-size: 13.5px;
+    padding: 8px 11px;
   }
 }
