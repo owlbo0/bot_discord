@@ -225,6 +225,14 @@
   .gacha-btns .gacha-btn {
     width: 100%;
   }
+
+  .gacha-btn.is-gym-multi {
+    display: none;
+  }
+
+  .gacha-btns.is-mobile-3 .gacha-btn.is-main {
+    grid-column: 1 / -1;
+  }
 }
 
 .gacha-btn {
@@ -264,7 +272,7 @@
 .gacha-result-dlg {
   --ink-sketch: #2b2420;
   --accent-sketch: var(--orange, #ff7a2b);
-  width: min(820px, 94vw);
+  width: min(920px, 95vw);
   max-height: 90vh;
   overflow-y: auto;
   color: var(--ink-sketch);
@@ -335,6 +343,17 @@
   gap: 12px;
   margin: 18px 0;
   perspective: 960px;
+}
+
+@media (min-width: 681px) {
+  .gacha-flip-cards {
+    flex-wrap: nowrap;
+  }
+
+  .gacha-flip {
+    width: clamp(122px, 16vw, 152px);
+    flex: 0 0 auto;
+  }
 }
 
 .gacha-flip {

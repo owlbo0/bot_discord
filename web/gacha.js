@@ -526,6 +526,9 @@
   }
 
   async function runRoll(machine, mode) {
+    if (machine === 'gym' && mode === 'multi' && window.innerWidth <= 680) {
+      mode = 'single';
+    }
     const busyKey = machine === 'food' ? 'busyFood' : 'busyGym';
     if (state[busyKey]) return;
     state[busyKey] = true;
@@ -991,7 +994,7 @@
 
     const gymBtns = [
       el('button', { type: 'button', className: 'gacha-btn is-main', textContent: t('roll1'), onclick: () => runRoll('gym', 'single') }),
-      el('button', { type: 'button', className: 'gacha-btn is-main', textContent: t('roll5'), onclick: () => runRoll('gym', 'multi') }),
+      el('button', { type: 'button', className: 'gacha-btn is-main is-gym-multi', textContent: t('roll5'), onclick: () => runRoll('gym', 'multi') }),
       el('button', {
         type: 'button',
         className: 'gacha-btn',
@@ -1011,7 +1014,7 @@
       el('div', { className: 'gacha-wish-box' }, [
         el('label', { className: 'gacha-field' }, [el('span', { textContent: t('muscleWish') }), muscleSel])
       ]),
-      el('div', { className: 'gacha-btns' }, gymBtns)
+      el('div', { className: 'gacha-btns is-mobile-3' }, gymBtns)
     ]);
 
     root.replaceChildren(

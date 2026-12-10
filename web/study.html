@@ -1469,7 +1469,7 @@
     <h2 id="studyYtTitle">Dán link YouTube Study With Me</h2>
     <button type="button" id="studyYoutubeCancel" aria-label="Đóng">✕</button>
   </div>
-  <p class="muted" style="margin:0;font-size:13px">Video phát tắt tiếng và lặp lại làm nền. Nhạc nền và tiếng mưa vẫn điều chỉnh riêng bằng Mini Player ở góc dưới.</p>
+  <p class="muted" style="margin:0;font-size:13px">Video lặp lại làm nền và phát có tiếng. Nhạc nền và tiếng mưa vẫn điều chỉnh riêng bằng Mini Player ở góc dưới.</p>
   <form id="studyYoutubeForm">
     <input type="text" id="studyYoutubeUrl" placeholder="https://www.youtube.com/watch?v=... hoặc youtu.be/..." required autocomplete="off">
     <p id="studyYoutubeErr" class="muted" style="margin:6px 0 0;font-size:12px;color:#ef4444" hidden></p>
@@ -2126,7 +2126,7 @@ function initStudyPage() {
     if (perfBadgeEl) {
       if (reduced) perfBadgeEl.textContent = tr('Tĩnh · Reduced Motion');
       else if (lowGpu) perfBadgeEl.textContent = tr('Low-GPU · 10 FPS');
-      else if (customIsYt) perfBadgeEl.textContent = tr('YouTube · Muted');
+      else if (customIsYt) perfBadgeEl.textContent = tr('YouTube · Audio');
       else if (customIsVideo) perfBadgeEl.textContent = tr('Video của bạn · Muted');
       else if (customIsImage) perfBadgeEl.textContent = tr('Ảnh nền của bạn');
       else perfBadgeEl.textContent = scene.videoUrl ? tr('Video nền · Muted') : tr(`Canvas · ${displayPrefs.fps} FPS`);
@@ -2150,7 +2150,7 @@ function initStudyPage() {
     if (youtubeFrameEl) {
       const showYt = customIsYt && !lowGpu && !document.hidden;
       if (showYt) {
-        const ytSrc = `https://www.youtube-nocookie.com/embed/${customMedia.videoId}?autoplay=1&mute=1&loop=1&playlist=${customMedia.videoId}&controls=0&modestbranding=1&rel=0&playsinline=1`;
+        const ytSrc = `https://www.youtube-nocookie.com/embed/${customMedia.videoId}?autoplay=1&mute=0&loop=1&playlist=${customMedia.videoId}&controls=0&modestbranding=1&rel=0&playsinline=1`;
         if (youtubeFrameEl.getAttribute('src') !== ytSrc) {
           youtubeFrameEl.setAttribute('src', ytSrc);
         }
