@@ -4,12 +4,13 @@ from __future__ import annotations
 import asyncio
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
+from typing import Literal
 import discord
 from discord.ext import commands, tasks
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from config import local_now, settings
-from db.database import connection, get_setting
+from db.database import connection, get_setting, set_setting
 from utils.stats_card import format_display_val
 from utils.streak_helper import is_server_admin, is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
@@ -78,9 +79,19 @@ class ReminderScheduler(commands.Cog):
                     pass
         return None
 
+    async def _is_server_deadline_muted(self, db) -> bool:
+        return (await get_setting(db, "deadline_muted_server") or "0") == "1"
+
+    async def _is_user_deadline_muted(self, db, uid: str | int) -> bool:
+        if await self._is_server_deadline_muted(db):
+            return True
+        return (await get_setting(db, f"deadline_muted_user_{uid}") or "0") == "1"
+
     async def morning_kickoff(self):
         """06:00 AM: Direct individual reminder to each member (only they see their own tasks, no icons)."""
         async with connection() as db:
+            if await self._is_server_deadline_muted(db):
+                return
             active_users = await db.execute_fetchall(
                 "SELECT discord_id, username FROM users WHERE is_active=1"
             )
@@ -89,7 +100,7 @@ class ReminderScheduler(commands.Cog):
 
             for u in active_users:
                 uid = u["discord_id"]
-                if not await is_user_allowed(db, uid):
+                if not await is_user_allowed(db, uid) or await self._is_user_deadline_muted(db, uid):
                     continue
 
                 targets = await db.execute_fetchall(
@@ -144,6 +155,7 @@ class ReminderScheduler(commands.Cog):
         today_str = today.isoformat()
 
         async with connection() as db:
+            server_muted = await self._is_server_deadline_muted(db)
             active_users = await db.execute_fetchall(
                 "SELECT discord_id, username, current_streak, max_streak FROM users WHERE is_active=1"
             )
@@ -206,7 +218,7 @@ class ReminderScheduler(commands.Cog):
 
             await db.commit()
 
-        if lines:
+        if lines and not server_muted:
             embed = discord.Embed(
                 title="TỔNG KẾT MỤC TIÊU TRONG NGÀY (23:00)",
                 description="Dưới đây là kết quả hoàn thành hôm nay của các thành viên:\n\n" + "\n".join(lines),
@@ -216,9 +228,9 @@ class ReminderScheduler(commands.Cog):
             embed.set_footer(text="Kết quả được cập nhật trực tiếp vào bảng Streak.")
             await channel.send(embed=embed)
 
-            if channel and channel.guild:
-                for uid in updated_uids:
-                    schedule_member_streak_board_update(self.bot, channel.guild, uid, delay=0.5)
+        if channel and channel.guild:
+            for uid in updated_uids:
+                schedule_member_streak_board_update(self.bot, channel.guild, uid, delay=0.5)
 
     @tasks.loop(minutes=15)
     async def hourly_free_time_check(self):
@@ -240,13 +252,15 @@ class ReminderScheduler(commands.Cog):
         voice_active_uids = {m.id for vc in guild.voice_channels for m in vc.members}
 
         async with connection() as db:
+            if await self._is_server_deadline_muted(db):
+                return
             active_users = await db.execute_fetchall(
                 "SELECT discord_id FROM users WHERE is_active=1"
             )
 
             for u in active_users:
                 uid = u["discord_id"]
-                if not await is_user_allowed(db, uid):
+                if not await is_user_allowed(db, uid) or await self._is_user_deadline_muted(db, uid):
                     continue
 
                 # If user is currently in voice, skip reminder
@@ -482,6 +496,32 @@ class ReminderScheduler(commands.Cog):
                     await cal_ch.send(embed=c_embed, file=file, view=CalendarBoardView(self.bot))
             except Exception as e:
                 print(f"[DailyReset] calender refresh error: {e}")
+
+    @commands.hybrid_command(name="end", description="Tắt / bật lại thông báo nhắc nhở ở kênh #deadline")
+    async def end_deadline_reminders(self, ctx, scope: Literal["me", "server"] = "me"):
+        if scope == "server" and not is_server_admin(ctx.author):
+            return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có thể tắt thông báo `#deadline` cho cả server. Bạn dùng `/end` (mặc định) để tắt riêng cho mình nhé.", ephemeral=True)
+
+        key = "deadline_muted_server" if scope == "server" else f"deadline_muted_user_{ctx.author.id}"
+        async with connection() as db:
+            currently_muted = (await get_setting(db, key) or "0") == "1"
+            next_val = "0" if currently_muted else "1"
+            await set_setting(db, key, next_val)
+            await db.commit()
+
+        if scope == "server":
+            msg = (
+                "🔔 Đã **bật lại** thông báo nhắc nhở tại kênh `#deadline` cho toàn server."
+                if currently_muted
+                else "🔕 Đã **tắt** toàn bộ thông báo nhắc nhở tại kênh `#deadline` cho cả server (tính Streak ngầm lúc 23:00 vẫn giữ nguyên). Gõ `/end server` lần nữa để bật lại."
+            )
+        else:
+            msg = (
+                "🔔 Đã **bật lại** thông báo nhắc nhở `#deadline` cho bạn."
+                if currently_muted
+                else "🔕 Đã **tắt** thông báo nhắc nhở `#deadline` cho riêng bạn (không còn bị tag nhắc mỗi giờ). Gõ `/end` lần nữa để bật lại."
+            )
+        await ctx.reply(msg, ephemeral=True)
 
     @commands.command(name="daily_reset_now", description="Admin: Kích hoạt dọn dẹp và reset tin nhắn các kênh (huong-dan, streak, calendar)")
     async def daily_reset_now(self, ctx):
