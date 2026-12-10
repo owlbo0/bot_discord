@@ -153,8 +153,13 @@ def get_dashboard_base_url() -> str:
     except Exception:
         pass
 
-    local = f'http://127.0.0.1:{os.getenv("DASHBOARD_PORT", "8080")}'
-    fallback = os.getenv("DASHBOARD_PUBLIC_URL", local).rstrip("/")
+    local = f'http://127.0.0.1:{os.getenv("PORT") or os.getenv("DASHBOARD_PORT", "8080")}'
+    fallback = os.getenv("DASHBOARD_PUBLIC_URL", "").strip().rstrip("/")
+    railway_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip().rstrip("/")
+    if railway_domain and (not fallback or "127.0.0.1" in fallback or "localhost" in fallback or ".trycloudflare.com" in fallback):
+        return f"https://{railway_domain}"
+    if not fallback:
+        return local
     return local if re.fullmatch(r"https://[^/]+\.trycloudflare\.com", fallback) else fallback
 
 
@@ -567,7 +572,10 @@ class Dashboard(commands.Cog):
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         port = int(os.getenv("PORT") or os.getenv("DASHBOARD_PORT", "8080"))
-        await web.TCPSite(self.runner, os.getenv("DASHBOARD_HOST", "0.0.0.0"), port).start()
+        bind_host = os.getenv("DASHBOARD_HOST", "0.0.0.0").strip() or "0.0.0.0"
+        if bind_host in ("127.0.0.1", "localhost") and (os.getenv("RAILWAY_ENVIRONMENT") or os.getenv("RAILWAY_PUBLIC_DOMAIN")):
+            bind_host = "0.0.0.0"
+        await web.TCPSite(self.runner, bind_host, port).start()
 
     async def cog_unload(self):
         if self.runner:
