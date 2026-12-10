@@ -1,79 +1,126 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mission Dashboard</title><link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&display=swap');
-:root{--ink:#151515;--paper:#f5f2e9;--card:#fff;--orange:#ee6b22;--radius:13px}
+:root{--radius:13px}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:600 14px "Nunito",ui-rounded,"Arial Rounded MT Bold",system-ui,sans-serif;letter-spacing:.01em}
 .page{max-width:1420px;margin:auto;padding:13px}.head{display:flex;justify-content:space-between;align-items:end;margin:5px 4px 13px}.head h1{margin:0;font-size:25px}.muted{color:#777;font-weight:500}
 .grid{display:grid;grid-template-columns:1fr 1.4fr;gap:11px}.stack{display:grid;gap:11px}.card{background:var(--card);border:3px solid var(--ink);border-radius:var(--radius);box-shadow:3px 3px 0 var(--ink);padding:13px;min-width:0;animation:rise .45s both}.card:nth-child(2){animation-delay:.06s}.card h2{font-size:15px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.055em}
-.focus{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.focus div{border:2px solid #333;border-radius:10px;padding:12px;background:#fff}.focus b{display:block;font-size:21px;margin-top:5px}
-.goals{display:grid;gap:11px}.goal-head{display:flex;justify-content:space-between;gap:8px}.goal-actions{display:flex;justify-content:flex-end;margin-top:7px}.goal-actions button{font:inherit;border:2px solid #151515;border-radius:7px;background:#fff;padding:5px 9px;cursor:pointer}.goal-actions button.done{background:#151515;color:#fff}.bar{height:14px;border:2px solid #222;border-radius:6px;background:#eee;margin-top:6px;overflow:hidden}.bar i{height:100%;display:block;width:0;border-right:2px solid #111;transition:width .9s cubic-bezier(.2,.8,.2,1)}
-.matrix-card{position:relative;padding-top:14px;padding-bottom:42px}.matrix-wrap{overflow-x:auto;overflow-y:hidden;padding:2px 2px 8px}.matrix{display:grid;gap:4px;min-width:690px}.matrix-row{display:grid;grid-template-columns:125px repeat(30,minmax(13px,1fr));gap:3px;align-items:center}.cell{aspect-ratio:1;border:1px solid #999;border-radius:3px;background:#eee;transition:transform .15s}.cell:hover{transform:scale(1.35);outline:2px solid #111;z-index:2}.p25{background:#ffd6b8}.p50{background:#ffad72}.p75{background:#f47b31}.p100{background:#d94d0b}.label{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.matrix-legend{position:absolute;right:14px;bottom:13px;display:flex;align-items:center;gap:10px;font-size:11px;color:#666}.matrix-legend span{display:flex;align-items:center;gap:4px}.swatch{width:13px;height:13px;border:1px solid #777;border-radius:3px}.swatch.zero{background:#eee}.swatch.p25{background:#ffd6b8}.swatch.p50{background:#ffad72}.swatch.p75{background:#f47b31}.swatch.p100{background:#d94d0b}
-.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin-top:11px}.metric{padding:12px}.metric-head{display:flex;justify-content:space-between;align-items:start;gap:8px}.metric h3{margin:0;font-size:15px}.metric small{color:#777;font-weight:500}.pill{border:2px solid #111;border-radius:7px;padding:3px 8px;background:#fff;white-space:nowrap}.chart-box{position:relative}.mini-chart{display:block;width:100%;height:175px;margin-top:4px}.chart-head{display:flex;justify-content:space-between;gap:8px}.ranges button{font:inherit;background:#fff;border:1.5px solid #222;border-radius:6px;padding:4px 9px;cursor:pointer}.ranges button.active{background:#222;color:#fff}.radar-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:11px;margin-top:11px}.chart{width:100%;height:260px;display:block}.tooltip{position:absolute;display:none;pointer-events:none;z-index:8;background:#111;color:#fff;border-radius:8px;padding:7px 9px;font-size:11px;line-height:1.35;white-space:nowrap;box-shadow:2px 2px 0 rgba(0,0,0,.2)}.empty{display:grid;place-items:center;height:150px;color:#888}.foot{text-align:center;padding:15px;color:#777;font-size:12px;font-weight:500}
+.focus{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.focus div{border:2px solid var(--border,#333);border-radius:10px;padding:12px;background:var(--card-subtle,#fff);color:var(--ink)}.focus b{display:block;font-size:21px;margin-top:5px}
+.goals{display:grid;gap:11px}.goal-head{display:flex;justify-content:space-between;gap:8px}.goal-actions{display:flex;justify-content:flex-end;margin-top:7px}.goal-actions button{font:inherit;border:2px solid var(--border,#151515);border-radius:7px;background:var(--card,#fff);color:var(--ink);padding:5px 9px;cursor:pointer}.goal-actions button.done{background:var(--orange,#151515);color:#fff}.bar{height:14px;border:2px solid var(--border,#222);border-radius:6px;background:var(--card-subtle,#eee);margin-top:6px;overflow:hidden}.bar i{height:100%;display:block;width:0;border-right:2px solid #111;transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.matrix-card{position:relative;display:flex;flex-direction:column;padding-top:14px;padding-bottom:42px}.matrix-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.matrix-head h2{margin:0}.matrix-wrap{overflow-x:auto;overflow-y:hidden;padding:6px 8px 10px}.matrix{display:grid;gap:4px;min-width:690px}.matrix-row{display:grid;grid-template-columns:125px repeat(30,minmax(13px,1fr));gap:3px;align-items:center}.cell{aspect-ratio:1;border:1px solid var(--border,#999);border-radius:3px;background:var(--card-subtle,#eee);transition:transform .15s}.cell:hover{transform:scale(1.25);outline:2px solid var(--border,#111);z-index:2}.p25{background:#ffd6b8}.p50{background:#ffad72}.p75{background:#f47b31}.p100{background:#d94d0b}.label{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}.matrix-legend{position:absolute;right:14px;bottom:13px;display:flex;align-items:center;gap:10px;font-size:11px;color:var(--muted,#666)}.missed-note{position:absolute;left:14px;bottom:13px;font-size:11px;color:var(--muted,#666);font-weight:500}.matrix-legend span{display:flex;align-items:center;gap:4px}.swatch{width:13px;height:13px;border:1px solid var(--border,#777);border-radius:3px}.swatch.zero{background:var(--card-subtle,#eee)}.swatch.p25{background:#ffd6b8}.swatch.p50{background:#ffad72}.swatch.p75{background:#f47b31}.swatch.p100{background:#d94d0b}
+.missed-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;flex:1;padding-top:14px}.missed-box{border:2px solid var(--border,#333);border-radius:12px;padding:18px 20px;background:var(--card-subtle,#fff);display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:112px}.missed-label{font-size:15px;color:var(--ink);font-weight:700;letter-spacing:.03em;line-height:1.35}.missed-bottom{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.missed-val{font-size:28px;font-weight:800;color:var(--tier-color,var(--ink));line-height:1.1}.missed-tier{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:4px 9px;border-radius:999px;border:1.5px solid var(--tier-color,var(--border));background:color-mix(in srgb,var(--tier-color,var(--ink)) 16%,transparent);color:var(--ink)}.missed-tier i{width:10px;height:10px;border-radius:3px;background:var(--tier-color);display:inline-block;flex-shrink:0}
+.metric-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;margin-top:11px}.metric{padding:12px}.metric-head{display:flex;justify-content:space-between;align-items:start;gap:8px}.metric h3{margin:0;font-size:15px;color:var(--ink)}.metric small{color:var(--muted,#777);font-weight:500}.pill{border:2px solid var(--border,#111);border-radius:7px;padding:3px 8px;background:var(--card-subtle,#fff);color:var(--ink);white-space:nowrap}.chart-box{position:relative}.mini-chart{display:block;width:100%;height:175px;margin-top:4px}.chart-head{display:flex;justify-content:space-between;gap:8px}.ranges{display:flex;gap:4px;flex-shrink:0}.ranges button{font:inherit;font-size:12px;background:var(--card,#fff);color:var(--ink);border:1.5px solid var(--border,#222);border-radius:6px;padding:4px 9px;cursor:pointer}.ranges button.active{background:var(--orange,#222);color:#fff}.radar-grid{display:grid;grid-template-columns:1.4fr 1fr;gap:11px;margin-top:11px}.chart{width:100%;height:260px;display:block}.tooltip{position:absolute;display:none;pointer-events:none;z-index:8;background:#111;color:#fff;border-radius:8px;padding:7px 9px;font-size:11px;line-height:1.35;white-space:nowrap;box-shadow:2px 2px 0 rgba(0,0,0,.2)}.empty{display:grid;place-items:center;height:150px;color:#888}.foot{text-align:center;padding:15px;color:#777;font-size:12px;font-weight:500}
+.stats-card{display:flex;flex-direction:column;justify-content:space-between;gap:14px;padding:22px 24px}.stat-line{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:17px;color:var(--ink)}.stat-line span{color:var(--ink);opacity:.85;font-weight:700}.stat-line b{font-size:20px;font-weight:800;color:var(--ink)}.rank-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding-top:14px;border-top:1.5px solid var(--border,#333);flex-wrap:wrap}.rank-num{font-size:21px;font-weight:800;color:var(--ink)}.rank-meta{display:inline-flex;align-items:center;gap:10px}.rank-hd{font-size:17px;font-weight:800;color:var(--ink);white-space:nowrap}.rank-badge{display:inline-flex;align-items:center;gap:9px;padding:6px 14px 6px 8px;border:2px solid var(--border,#333);border-radius:999px;background:var(--card-subtle,#fff);color:var(--ink);font-size:15px;font-weight:700;max-width:185px}.rank-badge img,.rank-badge .rank-avatar-fb{width:28px;height:28px;border-radius:50%;object-fit:cover;flex-shrink:0}.rank-badge .rank-avatar-fb{display:grid;place-items:center;background:var(--orange,#ef6c22);color:#fff;font-size:13px;font-weight:800;text-transform:uppercase}.rank-badge-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .data-warning{margin:0 0 11px;padding:11px 13px;border:2px solid #151515;border-radius:10px;background:#ffd6b8}.data-warning[hidden]{display:none}
 @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 @media(max-width:1050px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:760px){.grid,.radar-grid,.metric-grid{grid-template-columns:1fr}.focus{grid-template-columns:1fr}.page{padding:8px}.head{align-items:start;gap:8px}.head h1{font-size:20px}.matrix-card{padding-bottom:14px}.matrix-legend{position:static;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}}
+@media(max-width:760px){.grid,.radar-grid,.metric-grid,.missed-grid{grid-template-columns:1fr}.focus{grid-template-columns:1fr}.page{padding:8px}.head{align-items:start;gap:8px}.head h1{font-size:20px}.matrix-card{padding-bottom:14px}.missed-note{position:static;display:block;margin-top:8px}.matrix-legend{position:static;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main class="page">
-<nav class="nav"><a class="active" href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a></nav>
+<nav class="nav"><a class="active" href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a href="/record?token=__TOKEN__">Ghi nhận</a><a href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
 <div class="data-warning" id="dataWarning" hidden></div>
-<div class="head"><div><h1 id="user"></h1><div class="muted">Dashboard cá nhân · UTC+7</div></div><b id="today"></b></div>
+<div class="head"><div><h1 id="user">Dashboard</h1><div class="muted">Dashboard cá nhân · UTC+7</div></div><b id="today"></b></div>
 <section class="grid"><div class="stack">
  <article class="card"><h2>Focus</h2><div class="focus"><div>Chuỗi hiện tại<b id="streak">0</b></div><div>Kỷ lục<b id="maxStreak">0</b></div><div>Mục tiêu hôm nay<b id="goalCount">0</b></div></div></article>
  <article class="card"><h2>Mục tiêu hôm nay</h2><div class="goals" id="goals"></div></article>
-</div><article class="card matrix-card"><h2>Ma trận kỷ luật · 30 ngày</h2><div class="matrix-legend"><span><i class="swatch zero"></i>0%</span><span><i class="swatch p25"></i>25%</span><span><i class="swatch p50"></i>50%</span><span><i class="swatch p75"></i>75%</span><span><i class="swatch p100"></i>100%</span></div><div class="matrix-wrap"><div class="matrix" id="matrix"></div></div></article></section>
+</div><article class="card matrix-card"><div class="matrix-head"><h2>Ma trận kỷ luật · 30 ngày</h2><div class="ranges"><button data-days="7">7D</button><button class="active" data-days="30">30D</button><button data-days="90">90D</button></div></div><span class="missed-note" id="missedNote"></span><div class="matrix-legend"><span><i class="swatch zero"></i>0%</span><span><i class="swatch p25"></i>25%</span><span><i class="swatch p50"></i>50%</span><span><i class="swatch p75"></i>75%</span><span><i class="swatch p100"></i>100%</span></div><div class="matrix-wrap"><div class="matrix" id="matrix"></div></div><div class="missed-grid" id="missedGrid"></div></article></section>
 <section class="metric-grid" id="metricGrid"></section>
 <section class="radar-grid"><article class="card"><div class="chart-head"><h2>Tổng quan tiến độ</h2><div class="ranges"><button data-days="7">7D</button><button class="active" data-days="30">30D</button><button data-days="90">90D</button></div></div><div class="chart-box"><canvas class="chart" id="overview"></canvas><div class="tooltip" id="overview-tip"></div></div></article>
 <article class="card"><h2>Cân bằng mục tiêu · 30 ngày</h2><canvas class="chart" id="radar"></canvas></article></section>
-<div class="foot">Study/Gym dùng thời gian tích lũy. Meal, Drink, Sleep và các mục khác dùng trạng thái hoàn thành mỗi ngày.</div></main>
+<div class="foot">Study/Gym dùng thời gian tích lũy. Meal, Drink, Sleep và các mục khác dùng trạng thái hoàn thành mỗi ngày.</div></main><div class="tooltip" id="matrix-tip" style="position:fixed;z-index:150"></div>
 <script>
+window.xyalliaLocalizeTemplate();
+const tr=window.xyalliaTranslate,countLabel=window.xyalliaCount;
 const raw=__DASHBOARD_DATA__,$=id=>document.getElementById(id),empty={found:false,username:'Không nhận được dữ liệu',today:'',streak:0,maxStreak:0,goals:[],dates:[],series:{},categorySeries:{},matrix:[],radar:[]};let D=raw&&Array.isArray(raw.goals)?raw:empty;const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),cls=p=>p>=100?'p100':p>=75?'p75':p>=50?'p50':p>=25?'p25':'';
-function renderStatic(){const warning=$('dataWarning');warning.hidden=D.found!==false;if(!warning.hidden)warning.textContent='Không tìm thấy hồ sơ Discord cho liên kết này. Hãy quay lại Discord và dùng /db để tạo liên kết cá nhân mới.';$('user').textContent=D.username;$('today').textContent=D.today;$('streak').textContent=D.streak+' ngày';$('maxStreak').textContent=D.maxStreak+' ngày';$('goalCount').textContent=D.goals.length;$('goals').innerHTML=D.goals.length?D.goals.map(g=>`<div><div class="goal-head"><b>${esc(g.name)}</b><span>${g.progress}% · ${esc(g.target)}</span></div><div class="bar"><i data-width="${g.progress}" style="background:${g.color}"></i></div>${['meal','drink','sleep'].includes(g.key)?`<div class="goal-actions"><button class="${g.doneToday?'done':''}" data-complete="${g.key}" data-done="${g.doneToday?'0':'1'}">${g.doneToday?'Hoàn tác':'Đánh dấu xong'}</button></div>`:''}</div>`).join(''):'<div class="empty">Chưa thiết lập mục tiêu</div>';requestAnimationFrame(()=>document.querySelectorAll('[data-width]').forEach(x=>x.style.width=x.dataset.width+'%'));$('matrix').innerHTML=D.matrix.length?D.matrix.map(r=>`<div class="matrix-row"><b class="label">${esc(r.name)}</b>${r.values.map(v=>`<span class="cell ${cls(v)}" title="${v}%"></span>`).join('')}</div>`).join(''):'<div class="empty">Chưa có dữ liệu</div>';document.querySelectorAll('[data-complete]').forEach(b=>b.onclick=()=>toggleComplete(b))}
-async function toggleComplete(button){button.disabled=true;const response=await fetch('/api/complete'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:button.dataset.complete,done:button.dataset.done==='1'})}),payload=await response.json();if(!response.ok){button.disabled=false;alert(payload.error||'Không thể cập nhật');return}D=payload.data;renderStatic();render()}
+function targetLabel(goal){
+  const value=String(goal.target),mealCount=value.match(/^(\d+)\s*bữa$/i);
+  return goal.key==='meal'&&mealCount?countLabel(Number(mealCount[1]),'bữa'):value;
+}
+function paletteHex(i=0){const cs=getComputedStyle(document.documentElement),vars=['--heat-4','--heat-3','--heat-2','--heat-1'],v=(cs.getPropertyValue(vars[i%vars.length])||'').trim();return /^#[0-9a-f]{6}$/i.test(v)?v:'#ef6c22'}
+function renderStatic(){const warning=$('dataWarning');warning.hidden=D.found!==false;if(!warning.hidden)warning.textContent=tr('Không tìm thấy hồ sơ Discord cho liên kết này. Hãy quay lại Discord và dùng /db để tạo liên kết cá nhân mới.');$('user').textContent='Dashboard';$('today').textContent=D.today;$('streak').textContent=countLabel(D.streak,'ngày');$('maxStreak').textContent=countLabel(D.maxStreak,'ngày');$('goalCount').textContent=D.goals.length;$('goals').innerHTML=D.goals.length?D.goals.map((g,i)=>`<div><div class="goal-head"><b>${esc(tr(g.name))}</b><span>${g.progress}% · ${esc(targetLabel(g))}</span></div><div class="bar"><i data-width="${g.progress}" style="background:var(--heat-${4-(i%3)})"></i></div>${['meal','drink','sleep'].includes(g.key)?`<div class="goal-actions"><button class="${g.doneToday?'done':''}" data-complete="${g.key}" data-done="${g.doneToday?'0':'1'}">${g.doneToday?tr('Hoàn tác'):tr('Đánh dấu xong')}</button></div>`:''}</div>`).join(''):'<div class="empty">'+tr('Chưa thiết lập mục tiêu')+'</div>';requestAnimationFrame(()=>document.querySelectorAll('[data-width]').forEach(x=>x.style.width=x.dataset.width+'%'));$('matrix').innerHTML=D.matrix.length?D.matrix.map((r,ri)=>`<div class="matrix-row"><b class="label">${esc(tr(r.name))}</b>${r.values.map((v,ci)=>`<span class="cell ${v===null?'unknown':cls(v)}" data-ri="${ri}" data-ci="${ci}"></span>`).join('')}</div>`).join(''):'<div class="empty">'+tr('Chưa có dữ liệu')+'</div>';
+const mtip=$('matrix-tip');
+if(mtip){
+  const fmtSec=s=>{const v=Math.max(0,Number(s)||0);if(!v)return '0 phút';const m=Math.round(v/60);if(m<60)return m+' phút';const h=Math.floor(m/60),rm=m%60;return rm?(h+' giờ '+rm+' phút'):(h+' giờ')};
+  const showTip=(cell,ev)=>{
+    const r=D.matrix[Number(cell.dataset.ri)],ci=Number(cell.dataset.ci);if(!r)return;
+    const v=r.values[ci],sec=(r.seconds&&r.seconds[ci])||0,dstr=(D.matrixDates&&D.matrixDates[ci])||'';
+    const dPretty=dstr?dstr.split('-').reverse().join('/'):'';
+    const timeLine=(r.key==='study'||r.key==='gym'||sec>0)?`<div>Hoạt động: <b style="color:var(--heat-4)">${fmtSec(sec)}</b></div>`:'';
+    mtip.innerHTML=`<div><b>${esc(tr(r.name))}</b>${dPretty?' · '+dPretty:''}</div>${timeLine}<div>Tiến độ: ${v===null?tr('Chưa rõ mục tiêu ngày này'):v+'%'}</div>`;
+    mtip.style.left='0px';
+    mtip.style.top='0px';
+    mtip.style.display='block';
+    const vw=document.documentElement.clientWidth||innerWidth;
+    const tw=mtip.offsetWidth,th=mtip.offsetHeight;
+    let tx=ev.clientX+12;
+    if(tx+tw+10>vw)tx=ev.clientX-tw-12;
+    mtip.style.left=Math.max(10,Math.min(vw-tw-10,tx))+'px';
+    mtip.style.top=Math.max(10,ev.clientY-th-12)+'px';
+  };
+  $('matrix').querySelectorAll('.cell').forEach(c=>{
+    c.onmouseenter=ev=>showTip(c,ev);
+    c.onmousemove=ev=>showTip(c,ev);
+    c.onmouseleave=()=>{mtip.style.display='none'};
+  });
+}
+document.querySelectorAll('[data-complete]').forEach(b=>b.onclick=()=>toggleComplete(b))}
+async function toggleComplete(button){button.disabled=true;const response=await fetch('/api/complete'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:button.dataset.complete,done:button.dataset.done==='1'})}),payload=await response.json();if(!response.ok){button.disabled=false;alert(payload.error||tr('Không thể cập nhật'));return}D=payload.data;renderStatic();render()}
 async function pull(){try{const response=await fetch('/api/dashboard'+location.search,{cache:'no-store'});if(!response.ok)return;const next=await response.json();if(JSON.stringify(next)!==JSON.stringify(D)){D=next;renderStatic();render()}}catch(_){}}
 function fit(c){const ratio=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*ratio;c.height=h*ratio;const x=c.getContext('2d');x.scale(ratio,ratio);return{x,w,h}}
 function curve(x,pts){if(!pts.length)return;x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++){const p=pts[i-1],q=pts[i],mx=(p[0]+q[0])/2;x.bezierCurveTo(mx,p[1],mx,q[1],q[0],q[1])}}
+function isDarkTheme(){return document.documentElement.getAttribute('data-theme')==='dark'}
 function shortDate(value){const p=String(value||'').split('-');return p.length===3?`${p[2]}/${p[1]}`:value}
 function drawLine(canvas,values,color,progress=1,maxValue=100,hover=-1,dates=[]){
+  const isDark=isDarkTheme();
+  const gridColor=isDark?'#343842':'#ddd';
+  const strokeColor=isDark?'#f0ede6':'#111';
+  const textColor=isDark?'#9fa5b0':'#777';
+  const guideLineColor=isDark?'rgba(255,255,255,.28)':'rgba(0,0,0,.28)';
+  const hoverDotBg=isDark?'#202227':'#fff';
   const{x,w,h}=fit(canvas),left=28,right=18,top=20,bottom=34,base=h-bottom,
        count=Math.min(values.length,Math.max(2,Math.ceil(values.length*progress))),
        a=values.slice(0,count),max=Math.max(maxValue,...a),
-       pts=a.map((v,i)=>[left+(w-left-right)*i/Math.max(1,values.length-1),base-v/max*(base-top)]);
+       pts=a.map((v,i)=>v===null?null:[left+(w-left-right)*i/Math.max(1,values.length-1),base-v/max*(base-top)]);
   
   x.clearRect(0,0,w,h);
-  x.strokeStyle='#ddd';x.lineWidth=1;
+  x.strokeStyle=gridColor;x.lineWidth=1;
   for(let i=0;i<5;i++){
     let y=top+(base-top)*i/4;
     x.beginPath();x.moveTo(left,y);x.lineTo(w-right,y);x.stroke();
   }
   
-  if(pts.length){
-    curve(x,pts);x.lineTo(pts.at(-1)[0],base);x.lineTo(pts[0][0],base);x.closePath();
+  const runs=[];let run=[];
+  for(const p of [...pts,null]){if(p)run.push(p);else if(run.length){runs.push(run);run=[]}}
+  for(const group of runs){
+    curve(x,group);x.lineTo(group.at(-1)[0],base);x.lineTo(group[0][0],base);x.closePath();
     const g=x.createLinearGradient(0,top,0,base);
     g.addColorStop(0,color+'b5');g.addColorStop(1,color+'08');
     x.fillStyle=g;x.fill();
-    curve(x,pts);
-    x.strokeStyle='#111';x.lineWidth=2.6;x.lineCap='round';x.lineJoin='round';x.stroke();
+    curve(x,group);
+    x.strokeStyle=strokeColor;x.lineWidth=2.6;x.lineCap='round';x.lineJoin='round';x.stroke();
+    if(group.length===1){x.fillStyle=strokeColor;x.beginPath();x.arc(...group[0],2.5,0,Math.PI*2);x.fill()}
+  }
+  if(runs.length){
     
     // Nhận tọa độ liên tục {x, y} từ chuột thay vì chỉ nhận chỉ số ngày cứng
     const hx = typeof hover==='object'&&hover ? hover.x : (hover>=0&&pts[hover] ? pts[hover][0] : null);
     const hy = typeof hover==='object'&&hover ? hover.y : (hover>=0&&pts[hover] ? pts[hover][1] : null);
     
     if(hx!==null && hy!==null){
-      x.strokeStyle='rgba(0,0,0,.28)';x.lineWidth=1;
+      x.strokeStyle=guideLineColor;x.lineWidth=1;
       x.beginPath();x.moveTo(hx,top);x.lineTo(hx,base);x.stroke();
-      x.fillStyle='#fff';x.strokeStyle='#111';x.lineWidth=2.5;
+      x.fillStyle=hoverDotBg;x.strokeStyle=strokeColor;x.lineWidth=2.5;
       x.beginPath();x.arc(hx,hy,5,0,Math.PI*2);x.fill();x.stroke();
     } else {
-      const p=pts.at(-1);x.fillStyle='#111';x.beginPath();x.arc(p[0],p[1],3.2,0,Math.PI*2);x.fill();
+      const p=pts.at(-1);if(p){x.fillStyle=strokeColor;x.beginPath();x.arc(p[0],p[1],3.2,0,Math.PI*2);x.fill()}
     }
   }
   
   if(dates.length){
     const marks=[0,.25,.5,.75,1].map(n=>Math.round((dates.length-1)*n)).filter((v,i,a)=>a.indexOf(v)===i);
-    x.fillStyle='#777';x.font='500 10px Nunito, ui-rounded, system-ui';
+    x.fillStyle=textColor;x.font='500 10px Nunito, ui-rounded, system-ui';
     marks.forEach((idx,pos)=>{
       const px=left+(w-left-right)*idx/Math.max(1,dates.length-1);
       x.textAlign=pos===0?'left':pos===marks.length-1?'right':'center';
@@ -103,23 +150,56 @@ function hoverLine(canvas,tip,values,dates,color,formatter,max=100){
           base=r.height-bottom,
           peak=Math.max(max,...values),
           pointY=base-(v0+(v1-v0)*s)/peak*(base-top),
-          below=pointY<62;
+          below=pointY<62,
+          unknown=values[Math.round(pos)]===null;
           
     // 4. Truyền {x: pointX, y: pointY} để chấm tròn trượt dọc sườn dốc
-    drawLine(canvas,values,color,1,max,{x:pointX,y:pointY},dates);
+    drawLine(canvas,values,color,1,max,unknown?-1:{x:pointX,y:pointY},dates);
     tip.style.display='block';
     tip.style.left=pointX+'px';
     tip.style.top=(pointY+(below?12:-12))+'px';
     tip.style.transform=below?'translate(-50%,0)':'translate(-50%,-100%)';
-    tip.innerHTML=`<b>${esc(dates[Math.round(pos)]||'')}</b><br>${formatter(v,Math.round(pos))}`;
+    tip.innerHTML=`<b>${esc(dates[Math.round(pos)]||'')}</b><br>${unknown?tr('Chưa rõ mục tiêu ngày này'):formatter(values[Math.round(pos)]??v,Math.round(pos))}`;
   };
   canvas.onmouseleave=()=>{
     tip.style.display='none';
     drawLine(canvas,values,color,1,max,-1,dates);
   };
 }
-function buildMetrics(days){const dates=D.dates.slice(-days);$('metricGrid').innerHTML=D.goals.map((g,i)=>`<article class="card metric"><div class="metric-head"><div><h3>${esc(g.name)}</h3><small>${esc(g.metric)}</small></div><span class="pill">${g.progress}%</span></div><div class="chart-box"><canvas class="mini-chart" id="metric-${i}"></canvas><div class="tooltip" id="metric-tip-${i}"></div></div></article>`).join('');D.goals.forEach((g,i)=>{const canvas=$('metric-'+i),tip=$('metric-tip-'+i),values=(D.categorySeries[g.key]||[]).slice(-days),hours=(D.series[g.key]||[]).slice(-days);animateLine(canvas,values,g.color,100,dates);hoverLine(canvas,tip,values,dates,g.color,(v,n)=>hours.length?`${Number(hours[n]||0).toFixed(2)} giờ · ${v}%`:`${v}% hoàn thành`,100)})}
-function overview(days){const goals=D.goals,canvas=$('overview'),tip=$('overview-tip');if(!goals.length){fit(canvas).x.fillText('Chưa có dữ liệu',20,40);return}const dates=D.dates.slice(-days),avg=Array.from({length:days},(_,i)=>Math.round(goals.reduce((s,g)=>s+((D.categorySeries[g.key]||[]).slice(-days)[i]||0),0)/goals.length));drawLine(canvas,avg,'#ef6c22',1,100,-1,dates);hoverLine(canvas,tip,avg,dates,'#ef6c22',v=>`${v}% trung bình`,100)}
-function radar(){const{x,w,h}=fit($('radar')),last30=key=>(D.categorySeries[key]||[]).slice(-30),average=key=>{const a=last30(key);return a.length?Math.round(a.reduce((s,v)=>s+v,0)/30):0},a=[{name:'Learn',value:average('study')},{name:'Gym',value:average('gym')},{name:'Meal',value:average('meal')},{name:'Drink',value:average('drink')},{name:'Sleep',value:average('sleep')},{name:'Streak',value:Math.min(100,Math.round((D.streak||0)*100/30))}];x.clearRect(0,0,w,h);const cx=w/2,cy=h/2+7,r=Math.min(w,h)*.33,n=a.length;x.strokeStyle='#c7c7c7';x.lineWidth=1.2;x.lineJoin='miter';for(let j=1;j<=5;j++){x.beginPath();a.forEach((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*j/5,px=cx+Math.cos(z)*rr,py=cy+Math.sin(z)*rr;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();x.stroke()}a.forEach((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(z)*r,cy+Math.sin(z)*r);x.stroke()});x.beginPath();a.forEach((q,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*q.value/100,px=cx+Math.cos(z)*rr,py=cy+Math.sin(z)*rr;i?x.lineTo(px,py):x.moveTo(px,py)});x.closePath();x.fillStyle='rgba(220,157,200,.42)';x.fill();x.strokeStyle='#111';x.lineWidth=2.5;x.stroke();x.fillStyle='#333';x.font='600 12px Nunito, ui-rounded, system-ui';a.forEach((q,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,px=cx+Math.cos(z)*(r+22),py=cy+Math.sin(z)*(r+22);x.textAlign=px<cx-2?'right':px>cx+2?'left':'center';x.fillText(q.name+' '+(q.value/10).toFixed(1)+'/10',px,py)})}
-let days=30;function render(){buildMetrics(days);overview(days);radar()}document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{days=+b.dataset.days;document.querySelectorAll('[data-days]').forEach(x=>x.classList.toggle('active',x===b));render()});renderStatic();render();setInterval(pull,10000);let timer;addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(render,120)});
+function userAvatarInfo(){try{const m=document.querySelector('meta[name="xyallia-user"]');return m?JSON.parse(m.content||'{}'):{}}catch(_){return{}}}
+function effortTier(hd){const v=Number(hd)||0;if(v>=5)return{label:'Chăm chỉ',color:'var(--heat-1)'};if(v>=3)return{label:'Tốt',color:'var(--heat-2)'};if(v>=1+50/60)return{label:'Trung bình',color:'var(--heat-3)'};return{label:'Ít',color:'var(--heat-4)'}}
+function fmtJoinDayMonth(iso){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}`:''}
+function renderMissed(rangeDays){const box=$('missedGrid');if(!box)return;const m=(D.missed&&D.missed[String(rangeDays)])||{study:0,gym:0},hd=Number(D.stats?.avgHoursPerDay||0),tier=effortTier(hd),badge=`<span class="missed-tier" title="${hd.toFixed(2)} h/d"><i></i>${esc(tr(tier.label))}</span>`;box.innerHTML=`<div class="missed-box" style="--tier-color:${tier.color}"><span class="missed-label">${esc(tr('Số ngày học tập chưa làm'))}</span><div class="missed-bottom"><b class="missed-val">${esc(countLabel(m.study||0,'ngày'))}</b>${badge}</div></div><div class="missed-box" style="--tier-color:${tier.color}"><span class="missed-label">${esc(tr('Số ngày luyện tập chưa làm'))}</span><div class="missed-bottom"><b class="missed-val">${esc(countLabel(m.gym||0,'ngày'))}</b>${badge}</div></div>`;const note=$('missedNote'),dm=fmtJoinDayMonth(D.joinedDate);if(note){note.textContent=dm?`${tr('Tính từ lúc tham gia')} (${dm})`:'';note.hidden=!dm}}
+function buildStatsCardHtml(){const st=D.stats||{studyHours:0,gymHours:0,avgHoursPerDay:0,rank:1},u=userAvatarInfo(),uname=D.found===false?tr(D.username):(u.username||D.username||'User'),hdText=`${Number(st.avgHoursPerDay||0).toFixed(2)} h/d`,av=u.avatarUrl?`<img src="${esc(u.avatarUrl)}" alt="${esc(uname)}" onerror="this.outerHTML='<span class=\\'rank-avatar-fb\\'>${esc(uname.slice(0,1))}</span>'">`:`<span class="rank-avatar-fb">${esc(uname.slice(0,1))}</span>`;return `<article class="card metric stats-card"><div class="stat-line"><span>${esc(tr('Tổng giờ học'))}:</span><b>${Number(st.studyHours||0).toFixed(1)}h</b></div><div class="stat-line"><span>${esc(tr('Tổng giờ luyện tập'))}:</span><b>${Number(st.gymHours||0).toFixed(1)}h</b></div><div class="stat-line"><span>${esc(tr('Trung bình giờ/ngày'))}:</span><b>${hdText}</b></div><div class="rank-row"><span class="rank-num">Rank: #${Number(st.rank||1)}</span><span class="rank-meta"><span class="rank-badge" title="${esc(uname)}">${av}<span class="rank-badge-name">${esc(uname)}</span></span><b class="rank-hd">${hdText}</b></span></div></article>`}
+function buildMetrics(days){const dates=D.dates.slice(-days);$('metricGrid').innerHTML=D.goals.map((g,i)=>`<article class="card metric"><div class="metric-head"><div><h3>${esc(tr(g.name))}</h3><small>${esc(tr(g.metric))}</small></div><span class="pill">${g.progress}%</span></div><div class="chart-box"><canvas class="mini-chart" id="metric-${i}"></canvas><div class="tooltip" id="metric-tip-${i}"></div></div></article>`).join('')+buildStatsCardHtml();D.goals.forEach((g,i)=>{const canvas=$('metric-'+i),tip=$('metric-tip-'+i),values=(D.categorySeries[g.key]||[]).slice(-days),hours=(D.series[g.key]||[]).slice(-days),col=paletteHex(i%3);animateLine(canvas,values,col,100,dates);hoverLine(canvas,tip,values,dates,col,(v,n)=>hours.length?`${Number(hours[n]||0).toFixed(2)} ${tr('giờ')} · ${v}%`:`${v}% ${tr('hoàn thành')}`,100)})}
+function overview(days){const goals=D.goals,canvas=$('overview'),tip=$('overview-tip');if(!goals.length){fit(canvas).x.fillText(tr('Chưa có dữ liệu'),20,40);return}const dates=D.dates.slice(-days),col=paletteHex(0),avg=Array.from({length:days},(_,i)=>{const known=goals.map(g=>D.categorySeries[g.key]?.slice(-days)[i]).filter(Number.isFinite);return known.length?Math.round(known.reduce((s,v)=>s+v,0)/known.length):null});drawLine(canvas,avg,col,1,100,-1,dates);hoverLine(canvas,tip,avg,dates,col,v=>`${v}% ${tr('trung bình')}`,100)}
+function radar(){
+  const isDark=isDarkTheme();
+  const netStroke=isDark?'#3d424e':'#c7c7c7';
+  const labelFill=isDark?'#f0ede6':'#333';
+  const borderStroke=isDark?'#f0ede6':'#111';
+  const{x,w,h}=fit($('radar')),last30=key=>(D.categorySeries[key]||[]).slice(-30).filter(Number.isFinite),average=key=>{const a=last30(key);return a.length?Math.round(a.reduce((s,v)=>s+v,0)/a.length):0},a=[{name:'Learn',value:average('study')},{name:'Gym',value:average('gym')},{name:'Meal',value:average('meal')},{name:'Drink',value:average('drink')},{name:'Sleep',value:average('sleep')},{name:'Streak',value:Math.min(100,Math.round((D.streak||0)*100/30))}];
+  x.clearRect(0,0,w,h);
+  const cx=w/2,cy=h/2+7,r=Math.min(w,h)*.33,n=a.length;
+  x.strokeStyle=netStroke;x.lineWidth=1.2;x.lineJoin='miter';
+  for(let j=1;j<=5;j++){
+    x.beginPath();
+    a.forEach((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*j/5,px=cx+Math.cos(z)*rr,py=cy+Math.sin(z)*rr;i?x.lineTo(px,py):x.moveTo(px,py)});
+    x.closePath();x.stroke();
+  }
+  a.forEach((_,i)=>{const z=-Math.PI/2+i*2*Math.PI/n;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(z)*r,cy+Math.sin(z)*r);x.stroke()});
+  x.beginPath();
+  a.forEach((q,i)=>{const z=-Math.PI/2+i*2*Math.PI/n,rr=r*q.value/100,px=cx+Math.cos(z)*rr,py=cy+Math.sin(z)*rr;i?x.lineTo(px,py):x.moveTo(px,py)});
+  x.closePath();
+  x.fillStyle=paletteHex(0)+(isDark?'55':'66');x.fill();
+  x.strokeStyle=borderStroke;x.lineWidth=2.5;x.stroke();
+  x.fillStyle=labelFill;x.font='600 12px Nunito, ui-rounded, system-ui';
+  a.forEach((q,i)=>{
+    const z=-Math.PI/2+i*2*Math.PI/n,px=cx+Math.cos(z)*(r+22),py=cy+Math.sin(z)*(r+22);
+    x.textAlign=px<cx-2?'right':px>cx+2?'left':'center';
+    x.fillText(q.name+' '+(q.value/10).toFixed(1)+'/10',px,py);
+  });
+}
+let days=30;function render(){renderMissed(days);buildMetrics(days);overview(days);radar()}document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{days=+b.dataset.days;document.querySelectorAll('[data-days]').forEach(x=>x.classList.toggle('active',+x.dataset.days===days));render()});renderStatic();render();setInterval(pull,10000);let timer;addEventListener('resize',()=>{clearTimeout(timer);timer=setTimeout(render,120)});window.addEventListener('themechanged',()=>render());
+window.addEventListener('xyallia-languagechanged',()=>{renderStatic();render()});
 </script></body></html>

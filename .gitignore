@@ -1,6 +1,7 @@
 # Environment & Secrets (CRITICAL)
 .env
 *.env
+.dashboard_secret
 cookies.txt
 *cookie*.txt
 *.cookies
@@ -33,10 +34,20 @@ env/
 .DS_Store
 Thumbs.db
 
-# Executables & Audio Cache
+# Executables, Caches & Local Dev Artifacts (not for public release)
 *.exe
 *.mp3
 *.m4a
 *.webm
 audio_cache/
 scratch/
+backups/
+reports/
+samples/
+graphify-out/
+*.tar
+AI_CHATBOT_SPEC.md
+PET_GAMIFICATION_PLAN.md
+handover.md
+GEMINI.md
+.agents/

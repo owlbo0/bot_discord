@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Lên thực đơn · Xyallia</title><link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
+<style>
+.page{max-width:1120px}.head{align-items:center;gap:12px}.head .muted{margin-top:4px}.intro{margin:0 3px 18px;max-width:760px;line-height:1.6}
+.card h2{font-size:16px;margin:0 0 6px}.eyebrow{font-size:11px;letter-spacing:.12em;color:#777;text-transform:uppercase;margin-bottom:4px}.hint{font-size:12px;color:#777;line-height:1.55;margin:5px 0 10px}
+.form{display:grid;gap:11px}label{display:grid;gap:5px;font-size:13px}input,textarea,select,button{font:inherit;min-width:0}
+input,textarea,select{border:1.5px solid var(--border,#333);border-radius:8px;padding:9px 10px;background:var(--input-bg,#fff);color:var(--input-color,#151515);width:100%}
+/* Custom wheel picker wrapper */
+.wheel-wrap{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.wheel-group{position:relative}
+.wheel-group select{
+  appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml;charset=US-ASCII,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%22292.4%22%20height%3D%22292.4%22%3E%3Cpath%20fill%3D%22%23777777%22%20d%3D%22M287%2069.4a17.6%2017.6%200%200%200-13-5.4H18.4c-5%200-9.3%201.8-12.9%205.4A17.6%2017.6%200%200%200%200%2082.2c0%205%201.8%209.3%205.4%2012.9l128%20127.9c3.6%203.6%207.8%205.4%2012.8%205.4s9.2-1.8%2012.8-5.4L287%2095c3.5-3.5%205.4-7.8%205.4-12.8%200-5-1.9-9.2-5.5-12.8z%22%2F%3E%3C%2Fsvg%3E");
+  background-repeat:no-repeat;background-position:right 12px top 50%;background-size:10px auto;
+  cursor:pointer;font-weight:600;padding-right:32px;
+}
+.wheel-group select:focus{outline:3px solid var(--orange,#ef6c22);outline-offset:2px}
+/* Shared accessible pickers: gender, activity and number of meals. */
+.gender-picker{display:grid;gap:6px}.gender-control{position:relative;min-width:0}
+.gender-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;text-align:left;border:1.5px solid var(--border,#333);border-radius:8px;padding:9px 10px;background:var(--card,#fff);color:var(--ink);font-weight:600}
+.gender-trigger:hover{background:var(--hover-bg,#faf8f5)}.gender-chevron{width:12px;height:12px;flex-shrink:0;transition:transform .15s ease}.gender-trigger[aria-expanded=true] .gender-chevron{transform:rotate(180deg)}
+.gender-options{position:absolute;inset-inline:0;top:calc(100% + 6px);z-index:50;border:1.5px solid var(--border,#333);border-radius:8px;background:var(--card,#fff);overflow:hidden;box-shadow:2px 2px 0 var(--shadow,#151515);animation:gender-open .12s ease-out;transform-origin:top}
+.gender-control.opens-up .gender-options{top:auto;bottom:calc(100% + 6px);transform-origin:bottom}
+.gender-option{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;min-height:40px;font-size:13px;cursor:pointer;color:var(--ink,#151515);background:var(--card,#fff)}
+.gender-option.is-active,.gender-option:hover{background:var(--hover-bg,#f3efe6)}.gender-option[aria-selected=true]{background:var(--orange,#151515);color:#fff}.gender-check{visibility:hidden;font-size:13px}.gender-option[aria-selected=true] .gender-check{visibility:visible}
+@keyframes gender-open{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.gender-options{animation:none}.gender-chevron{transition:none}}
+button{cursor:pointer;border:1.5px solid var(--border,#151515);border-radius:8px;padding:9px 14px;background:var(--card,#fff);color:var(--ink,#151515);font-weight:600}
+button:hover{background:var(--hover-bg,#f3efe6)}.primary{background:var(--orange,#151515);color:#fff;border-color:var(--orange,#151515)}.primary:hover{background:#e65a12}.danger{color:#aa3030;border-color:#aa3030}
+button:disabled{opacity:.5;cursor:wait}:focus-visible{outline:3px solid var(--orange,#ef6c22);outline-offset:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.goal-container{border:1.5px solid var(--border,#333);border-radius:9px;padding:10px 12px;background:var(--card-subtle,#faf8f5)}
+.goal-buttons{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:6px}
+.goal-tab{
+  padding:10px 8px;font-size:13px;font-weight:600;border:1.5px solid var(--border,#333);
+  border-radius:8px;background:var(--card,#fff);color:var(--ink,#151515);cursor:pointer;
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  transition:all .15s ease;text-align:center;
+}
+.goal-tab:hover{background:var(--hover-bg,#f3efe6)}
+.goal-tab.active{background:var(--orange,#151515);color:#fff;border-color:var(--orange,#151515);box-shadow:2px 2px 0 var(--shadow,#333)}
+@media(max-width:600px){.goal-buttons{grid-template-columns:1fr}}
+.status{font-size:13px;white-space:pre-wrap;line-height:1.5;margin-top:4px}.status:empty{display:none!important}.status.error{color:#ac2929}
+.plan-card{border:2px solid var(--border,#151515);background:var(--card,#fffdfa);border-radius:10px;padding:16px;margin-top:16px;box-shadow:3px 3px 0 var(--shadow,#151515);color:var(--ink)}
+.plan-meal{border:1.5px solid var(--border,#151515);border-left:4px solid var(--orange,#ef6c22);border-radius:11px;background:var(--card,#fff);padding:12px 14px;margin:13px 0;box-shadow:2px 2px 0 var(--shadow,#151515);color:var(--ink)}
+.plan-meal .meal-row:first-child{border-bottom:1.5px dashed var(--border-subtle,#e5e2da);padding-bottom:7px;margin-bottom:6px;font-size:14.5px}
+.plan-meal .meal-row:first-child b{color:var(--ink,#151515);font-size:15px}
+.plan-meal .meal-row:first-child .muted{font-weight:700;color:var(--orange,#df4b0b);background:var(--card-subtle,#faf7f0);padding:2px 7px;border-radius:6px;border:1px solid var(--border-subtle,#e0ddd5);font-size:12px}
+.plan-meal .meal-row{padding:4px 0}
+.plan-item{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;margin:5px 0}
+.plan-item-left{flex:1;min-width:0;line-height:1.5}
+.plan-item-right{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;white-space:nowrap}
+.recipe-toggle-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border-radius:7px;border:1px solid var(--border-subtle,rgba(128,128,128,.35));background:var(--card-subtle,rgba(255,255,255,.04));color:var(--muted,#888);transition:transform .16s ease,background .15s ease,color .15s ease,border-color .15s ease;flex-shrink:0}
+.recipe-toggle-btn svg{width:12px;height:12px;transition:transform .18s ease}
+.recipe-toggle-btn:hover{border-color:var(--orange,#ef6c22);color:var(--orange,#ef6c22);background:color-mix(in srgb,var(--orange,#ef6c22) 12%,transparent)}
+.recipe-toggle-btn.is-open{border-color:var(--orange,#ef6c22);color:var(--orange,#ef6c22);background:color-mix(in srgb,var(--orange,#ef6c22) 14%,transparent)}
+.recipe-toggle-btn.is-open svg{transform:rotate(90deg)}
+.recipe-panel{margin:6px 0 10px 4px;padding:11px 13px;border-radius:10px;border:1px solid var(--border-subtle,rgba(128,128,128,.28));border-left:3px solid var(--orange,#ef6c22);background:var(--card-subtle,rgba(255,255,255,.035));font-size:12.5px;line-height:1.58;color:var(--ink)}
+.recipe-panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:9px;padding-bottom:7px;border-bottom:1px dashed var(--border-subtle,rgba(128,128,128,.28))}
+.recipe-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.recipe-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--card,rgba(255,255,255,.06));border:1px solid var(--border-subtle,rgba(128,128,128,.3));color:var(--ink)}
+.recipe-refresh-btn{font-size:11px;padding:3px 8px;border-radius:6px;border:1px solid var(--border-subtle,rgba(128,128,128,.35));background:transparent;color:var(--muted,#888);font-weight:600}
+.recipe-refresh-btn:hover{color:var(--orange,#ef6c22);border-color:var(--orange,#ef6c22)}
+.recipe-section{margin-top:9px}
+.recipe-section:first-of-type{margin-top:0}
+.recipe-section-title{font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--orange,#ef6c22);margin:0 0 5px}
+.recipe-ingredients{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}
+.recipe-ingredients li{padding:3px 9px;border-radius:7px;background:var(--card,rgba(255,255,255,.05));border:1px solid var(--border-subtle,rgba(128,128,128,.25));font-size:12px}
+.recipe-ingredients li b{font-weight:600}
+.recipe-steps{margin:0;padding-left:18px;display:grid;gap:4px}
+.recipe-subs{display:grid;gap:6px;margin:0;padding:0;list-style:none}
+.recipe-sub-row{padding:7px 10px;border-radius:8px;background:var(--card,rgba(255,255,255,.04));border:1px solid var(--border-subtle,rgba(128,128,128,.24))}
+.recipe-sub-swap{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;font-size:12.5px}
+.recipe-sub-orig{font-weight:600;color:var(--ink)}
+.recipe-sub-arrow{color:var(--orange,#ef6c22);font-weight:700}
+.recipe-sub-alts{font-weight:600;color:var(--orange,#ef6c22)}
+.recipe-sub-note{font-size:11.5px;color:var(--muted,#888);margin-top:3px}
+.recipe-tip{margin-top:9px;padding:7px 10px;border-radius:8px;background:color-mix(in srgb,var(--orange,#ef6c22) 9%,transparent);font-size:12px;color:var(--ink)}
+.recipe-loading{display:flex;align-items:center;gap:8px;color:var(--muted,#888);font-size:12.5px}
+.recipe-error{color:#d9534f;font-size:12.5px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){.recipe-toggle-btn,.recipe-toggle-btn svg{transition:none}}
+.plan-macro-badge{background:var(--card,#fff);border:1.5px solid var(--border,#151515);border-radius:9px;padding:7px 12px;font-weight:700;font-size:13px;color:var(--ink);box-shadow:2px 2px 0 var(--shadow,#151515);white-space:nowrap}
+.plan-advice-box{background:var(--card-subtle,#f5f2e9);border:1.5px solid var(--border-subtle,#dedad2);border-left:4px solid var(--orange,#ef6c22);border-radius:8px;padding:10px 14px;font-size:13px;line-height:1.6;color:var(--ink);margin:10px 0 14px}
+.maintain-notice{background:var(--card-subtle,#f5f2e9);border:1.5px solid var(--border-subtle,#dedad2);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--ink);line-height:1.5}
+.delta-box{background:var(--card-subtle,#f5f2e9);border:1.5px solid var(--border-subtle,#dedad2);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--ink);line-height:1.5}
+.plan-saved-item{border:1.5px solid var(--border,#333);border-radius:9px;padding:13px;margin-bottom:12px;background:var(--card-subtle,#fff);color:var(--ink)}
+.plan-macros{display:flex;gap:10px;font-size:12px;color:var(--muted,#444);margin:6px 0;flex-wrap:wrap}
+.tdee-box{margin:0;padding:11px 14px;background:var(--card-subtle,#f5f2e9);border-radius:8px;border:1.5px solid var(--border,#333);color:var(--ink,#151515);line-height:1.6}
+.subheading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:22px;color:var(--ink)}.subheading h3{font-size:16px;margin:0}
+[hidden]{display:none!important}
+.meal-layout{display:grid;grid-template-columns:1.2fr 1fr;gap:16px;align-items:start}.profile-summary{line-height:1.8;padding:12px;background:var(--card-subtle,#f5f2e9);border:1.5px solid var(--border,#333);border-radius:9px;margin:12px 0 8px;color:var(--ink)}.small-button{font-size:12px;padding:5px 9px}.today-button{width:100%;padding:14px;margin-top:16px;font-size:16px}.food-link{border:0;background:var(--card-subtle,rgba(255,255,255,.06));padding:3px 10px;border-radius:9px;text-align:left;text-decoration:underline;text-decoration-style:dotted;text-underline-offset:4px;font-weight:600;line-height:1.5;color:var(--orange);transition:background .15s,color .15s}.food-link:hover{background:color-mix(in srgb,var(--orange) 16%,transparent);color:#e65a12}.meal-row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.meal-row>span:first-child{flex:1;min-width:0}.food-popover{position:fixed;z-index:2000;width:min(360px,calc(100vw - 24px));padding:15px;border:1.5px solid var(--border,#222);border-radius:12px;background:var(--card,rgba(255,255,255,.96));backdrop-filter:blur(10px);box-shadow:3px 3px 0 var(--shadow,#222);font-size:13px;line-height:1.6;max-height:70vh;overflow:auto;color:var(--ink)}.food-popover h3,.food-detail h3{font-size:17px;margin:0 0 8px;overflow-wrap:anywhere}.food-detail p{overflow-wrap:anywhere}.food-numbers{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:10px}.food-numbers span{border:1px solid var(--border,#ccc);border-radius:8px;padding:8px;background:var(--card-subtle)}.food-detail small{display:block;color:var(--muted,#777);margin-top:10px}.meal-dialog{width:min(480px,calc(100% - 24px));max-height:85dvh;overflow:auto;padding:20px;border:2px solid var(--border,#151515);border-radius:13px;background:var(--card,#fff);color:var(--ink,#151515);box-shadow:5px 5px 0 var(--shadow,#151515)}.meal-dialog::backdrop{background:rgba(0,0,0,.5);backdrop-filter:blur(3px)}.meal-dialog header{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:15px}.meal-dialog header h2{font-size:18px;margin:0}.meal-dialog label{margin-bottom:12px}.meal-dialog .actions{display:flex;gap:8px;flex-wrap:wrap}.sheet-handle{display:none}.food-sheet{margin:auto auto 0;bottom:0;top:auto;width:min(560px,100%);max-width:100%;border-radius:18px 18px 0 0;padding-bottom:max(22px,env(safe-area-inset-bottom));background:var(--card);color:var(--ink)}.food-sheet .sheet-handle{display:block;width:42px;height:5px;border-radius:5px;background:#bbb;margin:0 auto 14px;touch-action:none}.item-edit-summary{border:1px solid var(--border,#ccc);border-radius:8px;padding:10px;margin:10px 0;font-size:13px;line-height:1.6;background:var(--card-subtle)}.draft-hint{font-size:12px;color:var(--muted,#777);line-height:1.6}
+@media(max-width:900px){.meal-layout{grid-template-columns:1fr}.plan-card{padding:12px}#planMacroBox{min-width:0!important;width:100%}#planPreview>div:first-child>div{min-width:0!important}.plan-item{flex-wrap:wrap}}
+@media(max-width:760px){.two,.wheel-wrap{grid-template-columns:1fr}.page{padding:8px}.head h1{font-size:22px}}
+</style></head><body><main class="page">
+<nav class="nav"><a href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a href="/record?token=__TOKEN__">Ghi nhận</a><a class="active" href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
+<header class="head"><div><h1>Lên thực đơn dinh dưỡng</h1><div class="muted"><span id="username"></span> · AI Sports Nutritionist · BMR & TDEE</div></div><span class="tag" id="today"></span></header>
+<p class="intro">Nhập hồ sơ một lần, tạo thực đơn bằng một chạm. Bạn có thể sửa món và khẩu phần trước khi chốt. Các số liệu dinh dưỡng là ước tính, không thay thế tư vấn chuyên môn.</p>
+
+<div class="meal-layout">
+<article class="card">
+  <div class="eyebrow">Cá nhân hóa theo thể trạng</div>
+  <h2>Hồ sơ & thực đơn hôm nay</h2>
+  <section id="profileSummary" hidden><div class="profile-summary" id="profileSummaryText"></div><button type="button" class="small-button" id="editProfile">Sửa thông số</button></section>
+  <button type="button" class="primary today-button" id="btnTodayPlan" hidden>AI Tạo thực đơn hôm nay</button>
+  <div id="dailyStatus" class="status" role="status" aria-live="polite"></div>
+  <section id="profileEditor" hidden>
+  <p class="hint">Thông số được lưu trong hồ sơ riêng của tài khoản Discord, dùng lại ở lần truy cập sau.</p>
+  <form id="mealPlanForm" class="form">
+    <div class="two">
+      <div class="wheel-group gender-picker" id="genderPicker">
+        <label id="pGenderLabel" for="pGender">Giới tính</label>
+        <div class="gender-control" id="genderControl">
+          <select id="pGender">
+            <option value="male">Nam</option>
+            <option value="female">Nữ</option>
+          </select>
+          <button type="button" class="gender-trigger" id="pGenderTrigger" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="pGenderOptions" aria-labelledby="pGenderLabel pGenderValue" hidden>
+            <span id="pGenderValue">Nam</span>
+            <svg class="gender-chevron" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="m2 4 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="gender-options" id="pGenderOptions" role="listbox" aria-labelledby="pGenderLabel" hidden></div>
+        </div>
+      </div>
+      <label class="wheel-group">Tuổi (năm)
+        <input id="pAge" type="text" inputmode="numeric" value="20" required maxlength="3">
+      </label>
+    </div>
+
+    <div class="two">
+      <label class="wheel-group">Chiều cao (cm)
+        <input id="pHeight" type="text" inputmode="decimal" value="170" required maxlength="7">
+      </label>
+      <label class="wheel-group">Cân nặng (kg)
+        <input id="pWeight" type="text" inputmode="decimal" value="55" required maxlength="7">
+      </label>
+    </div>
+
+    <div class="wheel-group gender-picker" id="pActivityPicker">
+      <label id="pActivityLabel" for="pActivity">Mức độ vận động hàng ngày</label>
+      <select id="pActivity">
+        <option value="1.2">Ít vận động (ngồi học / làm việc văn phòng)</option>
+        <option value="1.375" selected>Vận động nhẹ (tập luyện 1-3 buổi/tuần)</option>
+        <option value="1.55">Vận động vừa (tập thể thao 3-5 buổi/tuần)</option>
+        <option value="1.725">Vận động nhiều (tập cường độ cao 6-7 buổi/tuần)</option>
+      </select>
+    </div>
+
+    <div class="goal-container">
+      <div style="font-size:13px;font-weight:600;display:flex;justify-content:space-between;align-items:center">
+        <span>Mục tiêu thể trạng của bạn</span>
+        <span id="goalSelectedBadge" style="font-size:11px;font-weight:bold;color:#ef6c22;text-transform:uppercase">Duy trì vóc dáng</span>
+      </div>
+      <div class="goal-buttons" id="goalButtonGroup">
+        <button type="button" class="goal-tab active" data-goal="maintain">Duy trì cân nặng</button>
+        <button type="button" class="goal-tab" data-goal="lose">Giảm cân</button>
+        <button type="button" class="goal-tab" data-goal="gain">Tăng cân</button>
+      </div>
+
+      <div id="goalContentArea" style="margin-top:10px">
+        <div id="pMaintainNotice" class="maintain-notice">
+          <b>Duy trì cân nặng:</b> Thực đơn giữ mức năng lượng nạp vào tương đương năng lượng tiêu thụ (TDEE). Giúp bạn giữ vững vóc dáng săn chắc, dẻo dai và không bị thay đổi cân nặng.
+        </div>
+
+        <div id="pDeltaBox" class="delta-box" style="display:none">
+          <label id="pDeltaLabel" style="font-size:13px;font-weight:600">Số kg muốn thay đổi</label>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:6px">
+              <input type="number" id="pDeltaKg" min="0.5" max="30" step="0.5" value="3" style="width:110px;font-size:16px;font-weight:700;text-align:center" placeholder="3">
+              <span style="font-weight:700;font-size:14px">kg</span>
+            </div>
+            <span id="pDeltaHint" style="font-size:12px;color:#666"></span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="two">
+      <div class="wheel-group gender-picker" id="pMealsCountPicker">
+        <label id="pMealsCountLabel" for="pMealsCount">Số bữa ăn trong ngày</label>
+        <select id="pMealsCount">
+          <option value="2">2 bữa (Nhịn ăn gián đoạn 16:8)</option>
+          <option value="3" selected>3 bữa (Sáng, Trưa, Tối - Cơ bản)</option>
+          <option value="4">4 bữa (3 chính + 1 phụ xế chiều · Giảm tải cơm)</option>
+          <option value="5">5 bữa (3 chính + 2 phụ: sáng, chiều · Đa dạng món)</option>
+          <option value="6">6 bữa (3 chính + 3 phụ: sáng, chiều, tối)</option>
+        </select>
+      </div>
+      <label>Ghi chú làm rõ (sở thích, dị ứng, khẩu vị...)
+        <input id="pPref" maxlength="400" placeholder="VD: thích ăn vặt, không cay, thích cơm tấm, ít dầu mỡ...">
+      </label>
+    </div>
+
+    <div id="tdeeBox" class="tdee-box"></div>
+
+    <button class="primary" id="btnGenPlan" type="submit" style="padding:11px">Lưu hồ sơ & tạo thực đơn</button>
+    <div id="pStatus" class="status" role="status"></div>
+  </form>
+  <button type="button" id="cancelProfile" class="small-button" hidden>Hủy chỉnh sửa</button>
+  </section>
+
+  <section id="planPreview" class="plan-card" hidden>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+      <div style="flex:1;min-width:240px">
+        <h3 id="planTitle" style="margin:0 0 6px;font-size:17px"></h3>
+        <div id="planMacros" class="plan-macros"></div>
+      </div>
+      <div id="planMacroBox" class="plan-macro-badge"></div>
+    </div>
+    <p class="hint plan-advice-box" id="planAdvice"></p>
+    <div id="planMeals"></div>
+    <div style="margin-top:14px;display:flex;gap:9px">
+      <button class="primary" id="confirmSavePlan">Chốt & tính lại thông số</button>
+      <button id="cancelPlan">Hủy xem</button>
+    </div>
+  </section>
+  <section id="todayPlan" class="plan-card" hidden><div class="subheading" style="margin-top:0"><h3>Đã chốt hôm nay</h3><button type="button" class="small-button" id="editTodayPlan">Sửa thực đơn</button></div><p id="todayPlanTotals" class="plan-macros"></p><div id="todayPlanMeals"></div><p class="hint" id="todayPlanNote">Lưu thực đơn không tự ghi nhận rằng bạn đã ăn các món này.</p></section>
+</article>
+
+<article class="card">
+  <div class="eyebrow">Đã lưu trữ</div>
+  <h2>Thực đơn đã chốt</h2>
+  <p class="hint">Danh sách các thực đơn bạn đã chốt lưu. Bạn có thể mở chi tiết từng món bất cứ lúc nào hoặc xóa khi không còn áp dụng.</p>
+  <div id="savedPlansList"></div>
+</article>
+</div>
+
+<footer class="footer" style="margin-top:28px">Xyallia · Hệ thống thực đơn cá nhân hóa · Không chia sẻ công khai</footer>
+</main>
+<div id="foodPopover" class="food-popover" role="tooltip" hidden></div>
+<dialog id="foodSheet" class="meal-dialog food-sheet" aria-labelledby="foodSheetTitle"><div id="sheetHandle" class="sheet-handle" aria-hidden="true"></div><header><h2 id="foodSheetTitle">Phân tích món ăn</h2><button type="button" id="closeFoodSheet" aria-label="Đóng chi tiết món">Đóng</button></header><div id="foodSheetBody" class="food-detail"></div></dialog>
+<dialog id="foodEditor" class="meal-dialog" aria-labelledby="foodEditorTitle"><header><h2 id="foodEditorTitle">Chỉnh món & khẩu phần</h2><button type="button" id="closeFoodEditor">Đóng</button></header><form id="foodEditorForm"><label>Tên món<input id="editFoodName" maxlength="150" required></label><label>Khẩu phần gốc (mô tả)<input id="editFoodPortion" maxlength="200" required></label><label>Lượng ăn so với phần trên<input id="editFoodFactor" type="text" inputmode="decimal" value="1" required><span class="hint">0,5 = nửa phần · 1 = một phần · 1,5 = một phần rưỡi.</span></label><button type="button" id="estimateFoodItem">AI ước tính lại món này</button><p class="draft-hint">Đổi tên món hoặc mô tả khẩu phần cần AI ước tính lại. Chỉ đổi hệ số lượng ăn thì tính lại ngay, không gọi AI.</p><div id="editFoodSummary" class="item-edit-summary"></div><div id="foodEditorStatus" class="status" role="status"></div><div class="actions"><button class="primary" id="applyFoodEdit">Áp dụng vào bản nháp</button><button type="button" id="removeFoodItem" class="danger">Bỏ món</button></div></form></dialog>
+
+<script>
+window.xyalliaLocalizeTemplate();
+const tr=window.xyalliaTranslate,countLabel=window.xyalliaCount;
+let data = __DASHBOARD_DATA__;
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const token = params.get('token') || '';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = v => Number(v).toLocaleString(document.documentElement.lang, {maximumFractionDigits:1});
+const url = path => path + '?' + new URLSearchParams({token});
+const pretty = d => d.split('-').reverse().join('/');
+
+function status(id, msg, err=false){ $(id).textContent = tr(msg); $(id).classList.toggle('error', err); }
+async function readMealResponse(response){
+  const raw=await response.text();let payload;
+  try{payload=JSON.parse(raw)}catch(_){
+    if(response.status===404)throw Error(tr('Máy chủ chưa nạp API Thực đơn mới (HTTP 404). Hãy khởi động lại tiến trình bot hiện tại một lần rồi tải lại trang.'));
+    if(response.status===403)throw Error(tr('Liên kết đã hết hạn hoặc không được phép truy cập. Dùng /db trong Discord để mở lại.'));
+    if([502,503,504].includes(response.status))throw Error(`Không kết nối được dịch vụ qua đường hầm web (HTTP ${response.status}). Hãy kiểm tra bot và đường hầm rồi thử lại.`);
+    throw Error(`Máy chủ trả về phản hồi không hợp lệ (HTTP ${response.status}). Hãy thử tải lại; nếu còn lỗi, kiểm tra log bot.`);
+  }
+  if(!response.ok)throw Error(typeof payload?.error==='string'?payload.error:`Không thể xử lý (HTTP ${response.status}).`);
+  if(!payload||typeof payload!=='object'||Array.isArray(payload))throw Error(tr('Phản hồi Thực đơn không đúng định dạng. Hãy tải lại trang.'));
+  return payload;
+}
+async function api(path, body){
+  const r = await fetch(url(path), {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  return readMealResponse(r);
+}
+
+// Populate wheel selects (100-220 cm, 30-150 kg, 12-90 tuổi)
+function buildOptions(id, min, max, step, def, unit=''){
+  const el = $(id); el.innerHTML = '';
+  for(let v = min; v <= max; v += step){
+    const opt = document.createElement('option');
+    opt.value = v;
+    opt.textContent = `${v} ${unit}`.trim();
+    if(v === def) opt.selected = true;
+    el.appendChild(opt);
+  }
+}
+function bodyValue(id, minimum, maximum, integer=false){
+  const input=$(id), raw=input.value.trim();
+  const syntax=integer?/^\d+$/:/^\d+(?:[.,]\d+)?$/;
+  const value=syntax.test(raw)?Number(raw.replace(',','.')):NaN;
+  const valid=Number.isFinite(value)&&value>=minimum&&value<=maximum&&(!integer||Number.isInteger(value));
+  const message=valid?'':`${integer?tr('Nhập số nguyên'):tr('Nhập số')} từ ${minimum} đến ${maximum}${id==='pHeight'?' '+tr('cm (không phải mét)'):id==='pWeight'?' kg':''}.`;
+  input.setCustomValidity(message);
+  input.setAttribute('aria-invalid',String(!valid));
+  return valid?value:null;
+}
+function bodyValues(){return {age:bodyValue('pAge',10,100,true),height:bodyValue('pHeight',100,230),weight:bodyValue('pWeight',25,250)}}
+['pAge','pHeight','pWeight'].forEach(id=>{
+  $(id).addEventListener('input',calcPreview);
+  $(id).addEventListener('blur',()=>{bodyValues();if(!$(id).checkValidity())$(id).reportValidity()});
+});
+
+let currentGoalType = 'maintain';
+
+function setGoalType(type){
+  currentGoalType = type;
+  document.querySelectorAll('.goal-tab').forEach(b => {
+    b.classList.toggle('active', b.dataset.goal === type);
+  });
+  const badge = $('goalSelectedBadge');
+  const maintainBox = $('pMaintainNotice');
+  const deltaBox = $('pDeltaBox');
+  const deltaLabel = $('pDeltaLabel');
+  const deltaHint = $('pDeltaHint');
+  const deltaInp = $('pDeltaKg');
+
+  if(type === 'maintain'){
+    badge.textContent = tr('Duy trì vóc dáng');
+    badge.style.color = '#555';
+    maintainBox.style.display = 'block';
+    deltaBox.style.display = 'none';
+  } else if(type === 'lose'){
+    badge.textContent = tr('Giảm cân / Giảm mỡ');
+    badge.style.color = '#2563eb';
+    maintainBox.style.display = 'none';
+    deltaBox.style.display = 'block';
+    deltaLabel.textContent = tr('Mục tiêu: Bạn muốn giảm bao nhiêu kg?');
+    deltaHint.textContent = tr('(Gợi ý: giảm từ 1 đến 5 kg an toàn trong 1-2 tháng)');
+    if(!deltaInp.value || Number(deltaInp.value) <= 0) deltaInp.value = '3';
+  } else if(type === 'gain'){
+    badge.textContent = tr('Tăng cân / Tăng cơ');
+    badge.style.color = '#ef6c22';
+    maintainBox.style.display = 'none';
+    deltaBox.style.display = 'block';
+    deltaLabel.textContent = tr('Mục tiêu: Bạn muốn tăng bao nhiêu kg?');
+    deltaHint.textContent = tr('(Gợi ý: tăng từ 1 đến 3 kg cơ nạc trong 1-2 tháng)');
+    if(!deltaInp.value || Number(deltaInp.value) <= 0) deltaInp.value = '3';
+  }
+  calcPreview();
+}
+
+document.querySelectorAll('.goal-tab').forEach(btn => {
+  btn.onclick = () => setGoalType(btn.dataset.goal);
+});
+
+function calcPreview(){
+  const g = $('pGender').value;
+  const values=bodyValues(),age=values.age,h=values.height,w=values.weight;
+  if(age===null||h===null||w===null){$('tdeeBox').textContent=tr('Kiểm tra các ô thông số: đang thiếu hoặc sai định dạng/đơn vị. Chưa tính năng lượng.');return}
+  const act = Number($('pActivity').value) || 1.375;
+  const deltaKg = currentGoalType === 'maintain' ? 0 : Math.max(0.1, Number($('pDeltaKg').value) || 0);
+
+  const bmr = Math.round(10 * w + 6.25 * h - 5 * age + (g === 'male' ? 5 : -161));
+  const tdee = Math.round(bmr * act);
+
+  let deltaCal = 0;
+  let statusNote = tr('(Giữ nguyên cân nặng)');
+  if(currentGoalType === 'lose'){
+    deltaCal = -Math.min(600, Math.max(200, Math.round(deltaKg * 100)));
+    statusNote = tr('({calories} kcal để giảm {kg}kg an toàn)').replace('{calories}',deltaCal).replace('{kg}',deltaKg);
+  } else if(currentGoalType === 'gain'){
+    deltaCal = Math.min(600, Math.max(200, Math.round(deltaKg * 100)));
+    statusNote = tr('(+{calories} kcal để tăng {kg}kg khoa học)').replace('{calories}',deltaCal).replace('{kg}',deltaKg);
+  }
+  const target = Math.max(1100, Math.min(4500, tdee + deltaCal));
+
+  $('tdeeBox').innerHTML = `
+    <div>${tr('Chuyển hóa cơ bản (BMR):')} <b>${fmt(bmr)} ${tr('kcal/ngày')}</b></div>
+    <div>${tr('Tổng tiêu hao vận động (TDEE):')} <b>${fmt(tdee)} ${tr('kcal/ngày')}</b></div>
+    <div style="margin-top:4px;font-size:14px;color:#ef6c22">→ ${tr('Năng lượng mục tiêu:')} <b>${fmt(target)} ${tr('kcal/ngày')}</b> <span style="font-size:12px;color:#555">${statusNote}</span></div>
+  `;
+}
+
+// Events for selects and inputs
+['pGender','pAge','pHeight','pWeight','pActivity','pMealsCount'].forEach(id => {
+  $(id).onchange = calcPreview;
+});
+$('pDeltaKg').oninput = calcPreview;
+$('pDeltaKg').onchange = calcPreview;
+
+// Progressive enhancement: retain each native select as the backend value and JS-off fallback.
+function initSelectPicker(id, pickerId=id+'Picker', controlId=id+'Control'){
+  const picker = $(pickerId), select = $(id);
+  let control = $(controlId), trigger = $(id+'Trigger'), list = $(id+'Options'), value = $(id+'Value');
+  if(!control){
+    control=document.createElement('div');control.id=controlId;control.className='gender-control';
+    select.before(control);control.appendChild(select);
+    trigger=document.createElement('button');trigger.type='button';trigger.id=id+'Trigger';trigger.className='gender-trigger';trigger.hidden=true;
+    trigger.setAttribute('role','combobox');trigger.setAttribute('aria-haspopup','listbox');trigger.setAttribute('aria-expanded','false');
+    trigger.setAttribute('aria-controls',id+'Options');trigger.setAttribute('aria-labelledby',id+'Label '+id+'Value');
+    value=document.createElement('span');value.id=id+'Value';
+    trigger.append(value,$('pGenderTrigger').querySelector('svg').cloneNode(true));
+    list=document.createElement('div');list.id=id+'Options';list.className='gender-options';list.hidden=true;
+    list.setAttribute('role','listbox');list.setAttribute('aria-labelledby',id+'Label');
+    control.append(trigger,list);
+  }
+  const options = Array.from(select.options);
+  if(!options.length) return;
+  let active = select.selectedIndex, typed = '', lastTyped = 0;
+  const nodes = options.map((option, index) => {
+    const node = document.createElement('div');
+    node.id = `${id}Option${index}`;
+    node.className = 'gender-option';
+    node.setAttribute('role', 'option');
+    const text = document.createElement('span');
+    text.textContent = option.textContent;
+    const check = document.createElement('span');
+    check.className = 'gender-check';
+    check.textContent = '✓';
+    check.setAttribute('aria-hidden', 'true');
+    node.append(text, check);
+    node.addEventListener('pointerdown', e => e.preventDefault()); // Keep keyboard/SR focus on combobox.
+    node.addEventListener('pointermove', () => { if(!list.hidden) activate(index); });
+    node.addEventListener('click', () => { activate(index); commit(); trigger.focus(); });
+    list.appendChild(node);
+    return node;
+  });
+  function sync(){
+    active = Math.max(0, select.selectedIndex);
+    value.textContent = options[active].textContent;
+    nodes.forEach((node, index) => node.setAttribute('aria-selected', String(index === select.selectedIndex)));
+    if(!list.hidden) activate(active);
+  }
+  function activate(index){
+    active = Math.max(0, Math.min(options.length - 1, index));
+    nodes.forEach((node, i) => node.classList.toggle('is-active', i === active));
+    trigger.setAttribute('aria-activedescendant', nodes[active].id);
+  }
+  function open(){
+    list.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    activate(Math.max(0, select.selectedIndex));
+    positionPopup();
+  }
+  function positionPopup(){
+    if(list.hidden) return;
+    const rect = control.getBoundingClientRect(), height = list.offsetHeight + 12;
+    control.classList.toggle('opens-up', innerHeight - rect.bottom < height && rect.top > innerHeight - rect.bottom);
+  }
+  function close(){
+    list.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.removeAttribute('aria-activedescendant');
+    nodes.forEach(node => node.classList.remove('is-active'));
+    typed = '';
+  }
+  function commit(){
+    const changed = select.selectedIndex !== active;
+    select.selectedIndex = active;
+    sync();
+    close();
+    if(changed) select.dispatchEvent(new Event('change', {bubbles:true}));
+  }
+  trigger.addEventListener('click', () => list.hidden ? open() : close());
+  trigger.addEventListener('keydown', e => {
+    if(e.key === 'Tab'){
+      if(!list.hidden) commit();
+      return; // Native tab order is preserved.
+    }
+    if(e.key === 'Escape'){
+      if(!list.hidden){ e.preventDefault(); e.stopPropagation(); close(); }
+      return;
+    }
+    if(e.key === 'Enter' || e.key === ' '){
+      e.preventDefault();
+      list.hidden ? open() : commit();
+      return;
+    }
+    if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+      e.preventDefault();
+      const wasClosed = list.hidden;
+      if(wasClosed) open();
+      if(e.key === 'Home') activate(0);
+      else if(e.key === 'End') activate(options.length - 1);
+      else if(!wasClosed) activate(active + (e.key === 'ArrowDown' ? 1 : -1));
+      return;
+    }
+    if(e.key.length === 1 && !e.altKey && !e.ctrlKey && !e.metaKey){
+      e.preventDefault();
+      const normalize = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+      const now = performance.now(), key = normalize(e.key);
+      const previous = typed;
+      if(list.hidden) open();
+      typed = now - lastTyped > 700 ? key : previous + key;
+      lastTyped = now;
+      const query = [...typed].every(c => c === typed[0]) ? typed[0] : typed;
+      for(let step = 1; step <= options.length; step++){
+        const index = (active + step) % options.length;
+        if(normalize(options[index].textContent).startsWith(query)){ activate(index); break; }
+      }
+    }
+  });
+  document.addEventListener('pointerdown', e => { if(!picker.contains(e.target)) close(); });
+  picker.addEventListener('focusout', e => { if(!picker.contains(e.relatedTarget)) close(); });
+  window.addEventListener('resize', positionPopup);
+  document.addEventListener('scroll', positionPopup, {capture:true,passive:true});
+  select.addEventListener('change', () => { sync(); close(); });
+  window.addEventListener('xyallia-languagechanged',()=>{nodes.forEach((node,index)=>node.firstChild.textContent=options[index].textContent);sync()});
+  select.form?.addEventListener('reset', () => queueMicrotask(() => {
+    sync(); close(); select.dispatchEvent(new Event('change', {bubbles:true}));
+  }));
+  sync();
+  select.hidden = true;
+  trigger.hidden = false;
+  $(id+'Label').htmlFor = trigger.id;
+}
+initSelectPicker('pGender','genderPicker','genderControl');
+initSelectPicker('pActivity');
+initSelectPicker('pMealsCount');
+
+function renderSavedPlans(){
+  $('username').textContent = data.username;
+  $('today').textContent = pretty(data.today);
+  $('savedPlansList').innerHTML = (data.savedPlans || []).map(p => `
+    <div class="plan-saved-item">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b>${esc(p.plan_name)}</b>
+        <button class="danger" data-del-plan="${p.id}" style="padding:3px 7px;font-size:11px">${tr('Xóa')}</button>
+      </div>
+      <div class="plan-macros">
+        <span><b>${fmt(p.target_calories)} kcal</b></span> · 
+        <span>C:P:L:F = <b>${fmt(p.carbs_g)}g : ${fmt(p.protein_g)}g : ${fmt(p.fat_g)}g : ${fmt(p.fiber_g ?? 0)}g</b></span>
+      </div>
+      <details style="margin-top:8px">
+        <summary style="cursor:pointer;color:#555;font-size:12px">${tr('Xem chi tiết các bữa ăn')}</summary>
+        <div style="margin-top:8px">
+          ${(p.meals || []).map(m => `
+            <div class="plan-meal">
+              <b>${esc(m.meal_type)} ${m.time_hint ? `(${esc(m.time_hint)})` : ''}</b> 
+              <span class="muted" style="font-size:11px">~ ${fmt(m.calories)} kcal</span>
+              <div>
+                ${(m.items || []).map(i => `
+                  <div class="plan-dish-wrap">
+                    <div class="plan-item">
+                      <span class="plan-item-left">${foodButton(i)} (${esc(i.portion)})</span>
+                      <span class="plan-item-right">
+                        <span class="muted">${fmt(i.calories)} kcal</span>
+                        ${recipeToggleButton(i, m.meal_type, p.id)}
+                      </span>
+                    </div>
+                    <div class="recipe-panel" hidden></div>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </details>
+    </div>
+  `).join('') || '<p class="hint">'+tr('Chưa có thực đơn nào được chốt lưu.')+'</p>';
+
+  document.querySelectorAll('[data-del-plan]').forEach(b => b.onclick = async () => {
+    if(!confirm(tr('Xóa thực đơn đã chốt này?'))) return;
+    b.disabled = true;
+    try {
+      const p = await api('/api/meal/delete', {id: Number(b.dataset.delPlan)});
+      data = p.data;
+      renderSavedPlans();
+      renderTodayPlan();
+    } catch(e) {
+      status('pStatus', e.message, true);
+      b.disabled = false;
+    }
+  });
+}
+
+let currentPlanDraft = null;
+</script>
+<script src="/meal-experience.js?v=6"></script>
+</body></html>

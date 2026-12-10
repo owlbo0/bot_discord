@@ -1,0 +1,436 @@
+/* Xyallia Floating Notifications Widget — positioned directly above the AI Chatbot button */
+.xy-notif-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 120px;
+  z-index: 122;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: rgba(34, 30, 30, 0.92);
+  color: #fff6f2;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.xy-notif-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  border-color: var(--accent, #ff8c42);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
+}
+
+.xy-notif-fab[aria-expanded="true"] {
+  background: rgba(58, 52, 50, 0.96);
+  border-color: rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+}
+
+.xy-notif-fab svg {
+  width: 21px;
+  height: 21px;
+  display: block;
+}
+
+.xy-notif-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent, #ff6b35);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  border: 2px solid #1e1b1b;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.xy-notif-badge[hidden] {
+  display: none !important;
+}
+
+.xy-notif-panel {
+  position: fixed;
+  right: 16px;
+  bottom: 172px;
+  z-index: 126;
+  width: min(400px, calc(100vw - 24px));
+  max-height: min(470px, calc(100vh - 196px));
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(24, 22, 22, 0.94);
+  color: #f4f6fb;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: var(--app-font, 'Nunito', system-ui, sans-serif);
+}
+
+.xy-notif-panel[hidden] {
+  display: none !important;
+}
+
+.xy-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 13px 15px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.xy-notif-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.xy-notif-title-wrap svg {
+  width: 19px;
+  height: 19px;
+  color: #fff6f2;
+  flex-shrink: 0;
+}
+
+.xy-notif-title {
+  font-size: 14.5px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.xy-notif-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.xy-notif-action-btn {
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: #d1d5db;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.xy-notif-action-btn:hover {
+  border-color: var(--accent, #ff8c42);
+  color: #ffffff;
+}
+
+.xy-notif-close-btn {
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: transparent;
+  color: #d1d5db;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.xy-notif-close-btn:hover {
+  border-color: var(--accent, #ff8c42);
+  color: #ffffff;
+}
+
+.xy-notif-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px 4px;
+}
+
+.xy-notif-tab {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: #a3a3a3;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.xy-notif-tab.active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.xy-notif-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.xy-notif-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 32px 11px 12px;
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.055);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  position: relative;
+}
+
+.xy-notif-card-del {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.42);
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.xy-notif-card-del:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.xy-notif-card:hover {
+  background: rgba(255, 255, 255, 0.085);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.xy-notif-card.is-unread {
+  border-color: color-mix(in srgb, var(--accent, #ff8c42) 45%, rgba(255, 255, 255, 0.12));
+  background: color-mix(in srgb, var(--accent, #ff8c42) 8%, rgba(255, 255, 255, 0.06));
+}
+
+.xy-notif-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.09);
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.xy-notif-card-icon svg {
+  width: 20px;
+  height: 20px;
+}
+
+.xy-notif-card-icon.kind-streak {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+.xy-notif-card-icon.kind-goal {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+
+.xy-notif-card-icon.kind-pomo,
+.xy-notif-card-icon.kind-study {
+  background: rgba(96, 165, 250, 0.18);
+  color: #60a5fa;
+}
+
+.xy-notif-card-icon.kind-note {
+  background: rgba(167, 139, 250, 0.18);
+  color: #c4b5fd;
+}
+
+.xy-notif-card-icon.kind-record {
+  background: rgba(251, 146, 60, 0.18);
+  color: #fb923c;
+}
+
+.xy-notif-card-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.xy-notif-card-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.xy-notif-card-sub {
+  font-size: 12px;
+  color: #b6bcc8;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.xy-notif-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+}
+
+.xy-notif-card-time {
+  font-size: 11px;
+  color: #8f96a3;
+}
+
+.xy-notif-card-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f1f5f9;
+  white-space: nowrap;
+}
+
+.xy-notif-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* Light Theme Adaptation */
+[data-theme="light"] .xy-notif-fab {
+  background: rgba(255, 255, 255, 0.94);
+  color: #1f2937;
+  border-color: rgba(15, 23, 42, 0.18);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
+}
+
+[data-theme="light"] .xy-notif-fab[aria-expanded="true"] {
+  background: #1f2937;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+[data-theme="light"] .xy-notif-badge {
+  border-color: #ffffff;
+}
+
+[data-theme="light"] .xy-notif-panel {
+  background: rgba(255, 255, 255, 0.96);
+  color: #111827;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.18);
+}
+
+[data-theme="light"] .xy-notif-head {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+  background: rgba(15, 23, 42, 0.02);
+}
+
+[data-theme="light"] .xy-notif-title-wrap svg {
+  color: #111827;
+}
+
+[data-theme="light"] .xy-notif-action-btn,
+[data-theme="light"] .xy-notif-close-btn {
+  border-color: rgba(15, 23, 42, 0.14);
+  color: #374151;
+}
+
+[data-theme="light"] .xy-notif-action-btn:hover,
+[data-theme="light"] .xy-notif-close-btn:hover {
+  color: #111827;
+}
+
+[data-theme="light"] .xy-notif-tab {
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #6b7280;
+}
+
+[data-theme="light"] .xy-notif-tab.active {
+  background: rgba(15, 23, 42, 0.08);
+  border-color: rgba(15, 23, 42, 0.22);
+  color: #111827;
+}
+
+[data-theme="light"] .xy-notif-card {
+  background: rgba(15, 23, 42, 0.035);
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="light"] .xy-notif-card:hover {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+[data-theme="light"] .xy-notif-card-del {
+  color: rgba(15, 23, 42, 0.4);
+}
+
+[data-theme="light"] .xy-notif-card-del:hover {
+  background: rgba(15, 23, 42, 0.09);
+  color: #111827;
+}
+
+[data-theme="light"] .xy-notif-card-title {
+  color: #111827;
+}
+
+[data-theme="light"] .xy-notif-card-sub {
+  color: #4b5563;
+}
+
+[data-theme="light"] .xy-notif-card-time {
+  color: #6b7280;
+}
+
+[data-theme="light"] .xy-notif-card-badge {
+  color: #1f2937;
+}
+
+[data-theme="light"] .xy-notif-card-icon {
+  background: rgba(15, 23, 42, 0.07);
+  color: #1f2937;
+}

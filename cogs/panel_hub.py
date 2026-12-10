@@ -3,10 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import io
+import logging
 import aiohttp
 import calendar as _cal
 from datetime import date, datetime
 import re
+import time
 from typing import Literal
 
 import discord
@@ -24,12 +26,14 @@ from utils.channel_resolver import resolve_channel
 from utils.interface_renderer import render_tempvoice_interface_image, get_guide_panel_image
 from utils.github_heatmap_renderer import render_github_heatmap
 from utils.streak_board import (
+    schedule_member_streak_board_update,
     update_member_streak_board,
     sync_all_streak_cards,
     remove_member_streak_card,
 )
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
-from web.dashboard import create_page_view
+from web.dashboard import async_create_page_view
+from utils.calendar_image import render_month_calendar
 
 CATEGORY_INFO = {
     "meal": {"label": "Meal", "emoji": "🍲", "hint": "VD: 2 (tự hiểu 2 bữa)", "unit": "bữa"},
@@ -312,7 +316,7 @@ class TargetActionSubView(discord.ui.View):
             await db.commit()
 
         if interaction.guild:
-            asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, interaction.user.id))
+            schedule_member_streak_board_update(interaction.client, interaction.guild, interaction.user.id)
 
         await interaction.response.send_message(
             f"Đã ghi nhận hoàn thành **{self.cfg['label']}** ({t_row[0]['target_value']}) hôm nay!",
@@ -339,7 +343,7 @@ async def handle_start(interaction: discord.Interaction):
         await db.commit()
 
     if interaction.guild:
-        asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, interaction.user.id))
+        schedule_member_streak_board_update(interaction.client, interaction.guild, interaction.user.id)
 
     await interaction.response.send_message(
         "**Bạn đã kích hoạt tham gia thử thách thành công!**\n\n"
@@ -393,7 +397,8 @@ async def handle_streak(interaction: discord.Interaction):
         str(interaction.client.user.display_avatar.url) if interaction.client.user else None
     )
 
-    buf = render_github_heatmap(
+    buf = await asyncio.to_thread(
+        render_github_heatmap,
         username=interaction.user.display_name,
         daily_done_counts=daily_scores,
         current_streak=curr_streak,
@@ -419,7 +424,7 @@ async def handle_streak(interaction: discord.Interaction):
     await interaction.followup.send(
         embed=embed,
         file=file,
-        view=create_page_view(interaction.user.id, only="streak"),
+        view=await async_create_page_view(interaction.user.id, only="streak"),
         ephemeral=True,
     )
 
@@ -473,7 +478,7 @@ async def handle_calendar(interaction: discord.Interaction):
     await interaction.followup.send(
         embed=embed,
         file=file,
-        view=create_page_view(interaction.user.id, only="calendar"),
+        view=await async_create_page_view(interaction.user.id, only="calendar"),
         ephemeral=True,
     )
 
@@ -491,7 +496,7 @@ async def handle_reset(interaction: discord.Interaction):
         await db.commit()
 
     if interaction.guild:
-        asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, interaction.user.id))
+        schedule_member_streak_board_update(interaction.client, interaction.guild, interaction.user.id)
 
     await interaction.response.send_message(
         "🔄 **Đã đặt lại toàn bộ mục tiêu & tiến độ hôm nay của bạn.**\n"
@@ -549,7 +554,7 @@ async def handle_rule(interaction: discord.Interaction):
             "• **Tạo phòng tự động**: Vào kênh Creator Channel, bot sẽ tự tạo phòng riêng và bắt đầu tính giờ rèn luyện.\n"
             "• **Tính giờ độc lập**: Mỗi thành viên trong phòng đều được tích lũy thời gian riêng theo mục tiêu Study hoặc Gym.\n"
             "• **Điều khiển linh hoạt**: Sử dụng 3 nút bấm trong phòng voice (Xem thời gian, Tính giờ Study, Tính giờ Gym) để kiểm tra tiến độ hoặc chuyển đổi mục tiêu bất cứ lúc nào.\n"
-            "• **Lời nhắc nghỉ ngơi**: Cứ sau mỗi 1 tiếng học/tập liên tục, bot sẽ nhắc bạn tạm nghỉ 5 phút để giữ gìn sức khỏe.\n"
+            "• **Chốt mục tiêu & Pomodoro**: Dùng lệnh `/done` để xác nhận hoàn thành mục tiêu và chuyển mục tiêu tiếp theo; dùng bộ đếm **Pomodoro** trên web `/study` nếu muốn chia nhịp học/nghỉ cá nhân.\n"
             "• **Đồng bộ tự động**: Thời gian tự động lưu mỗi 30 giây. Khi đạt đủ chỉ tiêu, hệ thống sẽ tự động ghi nhận hoàn thành mục tiêu trong ngày."
         ),
         inline=False,
@@ -580,7 +585,7 @@ async def handle_rule(interaction: discord.Interaction):
     embed.set_footer(text="Mọi thao tác cá nhân là phản hồi riêng tư · Dữ liệu đồng bộ với web")
     await interaction.response.send_message(
         embed=embed,
-        view=create_page_view(interaction.user.id, only="guide"),
+        view=await async_create_page_view(interaction.user.id, only="guide"),
         ephemeral=True,
     )
 
@@ -858,6 +863,19 @@ class DashboardPanelView(discord.ui.View):
     async def btn_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
         await handle_reset(interaction)
 
+    @discord.ui.button(label="Mở web cá nhân", emoji="🌐", style=discord.ButtonStyle.primary, custom_id="panel_open_web", row=2)
+    async def btn_open_web(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        async with connection() as db:
+            await db.execute(
+                "INSERT INTO users(discord_id, username, joined_at) VALUES(?,?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(discord_id) DO UPDATE SET username=excluded.username",
+                (str(interaction.user.id), interaction.user.name),
+            )
+            await db.commit()
+        view = await async_create_page_view(interaction.user.id)
+        await interaction.followup.send("Link cá nhân có 15 phút để mở. Đừng chia sẻ link này.", view=view, ephemeral=True)
+
 
 # ── Cog Definition & Slash Commands ────────────────────────────────────
 
@@ -865,6 +883,41 @@ class DashboardPanelView(discord.ui.View):
 class PanelHub(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
+        self._panel_checked = False
+
+    @commands.Cog.listener()
+    async def on_ready(self):
+        if self._panel_checked:
+            return
+        self._panel_checked = True
+        async with connection() as db:
+            channel_id = await get_setting(db, "channel_huongdan_id") or await get_setting(db, "mission_channel_id")
+            message_id = await get_setting(db, "panel_message_id")
+        if not channel_id or not channel_id.isdecimal():
+            return
+        channel = self.bot.get_channel(int(channel_id))
+        if not isinstance(channel, discord.TextChannel):
+            return
+
+        def panel_buttons(message):
+            if message.author.id != self.bot.user.id:
+                return set()
+            return {getattr(item, "custom_id", None) for row in message.components for item in getattr(row, "children", ())}
+
+        try:
+            message = None
+            if message_id and message_id.isdecimal():
+                try:
+                    message = await channel.fetch_message(int(message_id))
+                except discord.NotFound:
+                    pass
+            if not message or not {"panel_start", "panel_reset"} <= panel_buttons(message):
+                message = next((m for m in [m async for m in channel.history(limit=50)]
+                                if {"panel_start", "panel_reset"} <= panel_buttons(m)), None)
+            if message and "panel_open_web" not in panel_buttons(message):
+                await message.edit(view=DashboardPanelView(is_admin=True))
+        except discord.HTTPException:
+            logging.getLogger(__name__).warning("Không thể cập nhật nút mở web trên panel Discord.")
 
     @commands.command(name="setup_panel", description="Host tạo khu vực thử thách và bảng điều khiển tại #huongdan")
     async def setup_panel(self, ctx, auto_create_all_channels: bool = True):
@@ -957,6 +1010,7 @@ class PanelHub(commands.Cog):
         new_msg = await target_channel.send(embed=embed, file=file, view=view)
         async with connection() as db:
             await set_setting(db, "panel_message_id", str(new_msg.id))
+            await db.commit()
 
         await ctx.send("Đã thực hiện thiết lập hệ thống kênh thành công.", ephemeral=True)
 

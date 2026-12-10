@@ -9,14 +9,12 @@ from discord.ext import commands, tasks
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from config import local_now, settings
-from db.database import connection, get_setting, get_user_voice
-from utils.voice_audio import resolve_female_voice, DEFAULT_FEMALE_VOICE
+from db.database import connection, get_setting
 from utils.stats_card import format_display_val
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
-from utils.streak_board import update_member_streak_board
+from utils.streak_board import schedule_member_streak_board_update
 from cogs.voice_creator import active_sessions
-from cogs import music_voice, voice_tts
 
 CATEGORY_EMOJIS = {
     "meal": "🍲",
@@ -44,10 +42,12 @@ class ReminderScheduler(commands.Cog):
         # In-memory timestamp tracker: {user_id: datetime of last voice room reminder}
         self.last_voice_reminded: dict[str, datetime] = {}
         self.hourly_free_time_check.start()
+        self.upcoming_schedule_reminder_check.start()
 
     def cog_unload(self):
         self.scheduler.shutdown(wait=False)
         self.hourly_free_time_check.cancel()
+        self.upcoming_schedule_reminder_check.cancel()
 
     async def _get_target_channel(self, guild: discord.Guild | None = None) -> discord.TextChannel | None:
         """Find the designated #deadline channel (fallback to config or db)."""
@@ -151,6 +151,7 @@ class ReminderScheduler(commands.Cog):
                 return
 
             lines = []
+            updated_uids: list[str] = []
             for u in active_users:
                 uid = u["discord_id"]
                 if not await is_user_allowed(db, uid):
@@ -162,6 +163,8 @@ class ReminderScheduler(commands.Cog):
                 )
                 if not targets:
                     continue
+
+                updated_uids.append(uid)
 
                 comp_rows = await db.execute_fetchall(
                     "SELECT category_name FROM daily_target_completion "
@@ -214,8 +217,8 @@ class ReminderScheduler(commands.Cog):
             await channel.send(embed=embed)
 
             if channel and channel.guild:
-                for u in active_users:
-                    asyncio.create_task(update_member_streak_board(self.bot, channel.guild, u["discord_id"]))
+                for uid in updated_uids:
+                    schedule_member_streak_board_update(self.bot, channel.guild, uid, delay=0.5)
 
     @tasks.loop(minutes=15)
     async def hourly_free_time_check(self):
@@ -293,7 +296,13 @@ class ReminderScheduler(commands.Cog):
                         if sh <= current_time_str <= eh:
                             is_busy = True
 
-                if is_busy:
+                # Imported schedules can contain several separate busy slots in a day.
+                imported_busy = await db.execute_fetchall(
+                    'SELECT 1 FROM imported_busy_events WHERE discord_id=? AND busy_date=? '
+                    'AND start_time<=? AND end_time>=? LIMIT 1',
+                    (uid, today_str, current_time_str, current_time_str),
+                )
+                if is_busy or imported_busy:
                     continue  # User is in busy slot, do not disturb
 
                 # User is FREE and has unfinished tasks!
@@ -312,71 +321,125 @@ class ReminderScheduler(commands.Cog):
                 except Exception:
                     pass
 
-            # Voice Room TTS Reminder: Check members who ARE currently sitting in voice rooms after 21:00 with unfinished tasks
-            if now.hour >= 21 and (voice_tts.xyallia_voice_tts or music_voice.voice_player_mgr):
-                for vc in guild.voice_channels:
-                    for m in vc.members:
-                        if m.bot:
-                            continue
-                        m_uid = str(m.id)
-                        if not await is_user_allowed(db, m_uid):
-                            continue
-
-                        # Rate limit: remind each user via voice at most once per 60 minutes
-                        last_v_remind = self.last_voice_reminded.get(m_uid)
-                        if last_v_remind and (now - last_v_remind) < timedelta(minutes=60):
-                            continue
-
-                        # Check if user has incomplete goals today
-                        unfin = []
-                        for cat in ("study", "gym"):
-                            target_row = await db.execute_fetchall(
-                                "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
-                                (m_uid, cat),
-                            )
-                            if not target_row:
-                                continue
-                            done_row = await db.execute_fetchall(
-                                "SELECT 1 FROM daily_target_completion WHERE discord_id=? AND category_name=? AND calendar_date=? AND done=1",
-                                (m_uid, cat, today_str),
-                            )
-                            if not done_row:
-                                unfin.append(cat)
-
-                        if unfin:
-                            self.last_voice_reminded[m_uid] = now
-                            unfin_str = " và ".join([c.capitalize() for c in unfin])
-                            voice_msg = (
-                                f"A lô {m.display_name} ơi! Đã quá chín giờ tối rồi mà bạn vẫn chưa hoàn thành xong mục tiêu {unfin_str} hôm nay đấy nhé. "
-                                f"Hãy tranh thủ hoàn thành trước mười một giờ đêm để bảo vệ chuỗi ngày liên tục nha!"
-                            )
-                            # Bot Xyallia joins room, speaks reminder (Kiki ducks music), and auto disconnects
-                            user_voice_key = await get_user_voice(m.id)
-                            real_voice = resolve_female_voice(user_voice_key)
-                            if voice_tts.xyallia_voice_tts:
-                                asyncio.create_task(
-                                    voice_tts.xyallia_voice_tts.speak_message(
-                                        vc,
-                                        voice_msg,
-                                        voice=real_voice,
-                                        auto_disconnect=True,
-                                    )
-                                )
-                            elif music_voice.voice_player_mgr:
-                                asyncio.create_task(
-                                    music_voice.voice_player_mgr.announce_tts(
-                                        vc,
-                                        voice_msg,
-                                        voice=real_voice,
-                                        auto_disconnect=True,
-                                    )
-                                )
-                            # Only visit one voice channel at a time per check cycle
-                            break
-
     @hourly_free_time_check.before_loop
     async def before_hourly_check(self):
         await self.bot.wait_until_ready()
+
+    @tasks.loop(minutes=1)
+    async def upcoming_schedule_reminder_check(self):
+        await self.send_upcoming_schedule_reminders()
+
+    @upcoming_schedule_reminder_check.before_loop
+    async def before_schedule_reminder_check(self):
+        await self.bot.wait_until_ready()
+
+    async def _send_private_dm(self, uid: str, text: str) -> bool:
+        try:
+            uid_int = int(uid)
+        except (ValueError, TypeError):
+            return False
+        user = self.bot.get_user(uid_int)
+        if not user:
+            try:
+                user = await self.bot.fetch_user(uid_int)
+            except Exception:
+                return False
+        try:
+            await user.send(text)
+            return True
+        except Exception:
+            return False
+
+    async def send_upcoming_schedule_reminders(self, now: datetime | None = None, lead_minutes: int = 60) -> int:
+        now = now or local_now()
+        today = now.date()
+        today_str = today.isoformat()
+        tomorrow_str = (today + timedelta(days=1)).isoformat()
+        lead = timedelta(minutes=lead_minutes)
+
+        async with connection() as db:
+            await db.execute(
+                "CREATE TABLE IF NOT EXISTS schedule_reminders_sent ("
+                "reminder_key TEXT PRIMARY KEY, discord_id TEXT NOT NULL, "
+                "event_date TEXT NOT NULL, sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)"
+            )
+            imported = await db.execute_fetchall(
+                "SELECT id, discord_id, busy_date, start_time, end_time, title, reason "
+                "FROM imported_busy_events WHERE busy_date IN (?, ?)",
+                (today_str, tomorrow_str),
+            )
+            overrides = await db.execute_fetchall(
+                "SELECT discord_id, busy_date, start_time, end_time, title, reason "
+                "FROM busy_date_overrides WHERE busy_date IN (?, ?) AND start_time IS NOT NULL",
+                (today_str, tomorrow_str),
+            )
+            candidates = []
+            for row in imported:
+                candidates.append((
+                    f"imported:{row['id']}:{row['busy_date']}:{row['start_time']}",
+                    str(row['discord_id']),
+                    str(row['busy_date']),
+                    str(row['start_time']),
+                    str(row['end_time'] or ''),
+                    str(row['title'] or 'Lịch đã đăng ký').strip() or 'Lịch đã đăng ký',
+                    str(row['reason'] or '').strip(),
+                ))
+            for row in overrides:
+                st = str(row['start_time'] or '')
+                et = str(row['end_time'] or '')
+                if st == '00:00' and et == '23:59':
+                    continue
+                candidates.append((
+                    f"override:{row['discord_id']}:{row['busy_date']}:{st}",
+                    str(row['discord_id']),
+                    str(row['busy_date']),
+                    st,
+                    et,
+                    str(row['title'] or 'Lịch bận đã đăng ký').strip() or 'Lịch bận đã đăng ký',
+                    str(row['reason'] or '').strip(),
+                ))
+
+            sent_count = 0
+            for key, uid, day_str, start_str, end_str, title, reason in candidates:
+                try:
+                    ev_date = date.fromisoformat(day_str)
+                    hh, mm = map(int, start_str.split(':'))
+                    event_start = datetime(ev_date.year, ev_date.month, ev_date.day, hh, mm, tzinfo=now.tzinfo)
+                except (ValueError, TypeError):
+                    continue
+
+                remind_at = event_start - lead
+                if not (remind_at <= now < event_start):
+                    continue
+
+                already = await db.execute_fetchall(
+                    "SELECT 1 FROM schedule_reminders_sent WHERE reminder_key=?",
+                    (key,),
+                )
+                if already:
+                    continue
+
+                mins_left = max(1, round((event_start - now).total_seconds() / 60))
+                countdown = "1 giờ nữa" if 55 <= mins_left <= 65 else f"{mins_left} phút nữa"
+                date_vn = ev_date.strftime("%d/%m/%Y")
+                time_range = f"{start_str} – {end_str}" if end_str else start_str
+                dm_text = (
+                    f"Hôm nay bạn <@{uid}> có lịch **{title}**\n"
+                    f"• Thời gian: **{time_range}** ({date_vn}) · còn **{countdown}** hãy chuẩn bị"
+                )
+
+                if await self._send_private_dm(uid, dm_text):
+                    await db.execute(
+                        "INSERT OR IGNORE INTO schedule_reminders_sent(reminder_key, discord_id, event_date) VALUES(?,?,?)",
+                        (key, uid, day_str),
+                    )
+                    sent_count += 1
+
+            if sent_count:
+                cutoff = (today - timedelta(days=30)).isoformat()
+                await db.execute("DELETE FROM schedule_reminders_sent WHERE event_date < ?", (cutoff,))
+                await db.commit()
+            return sent_count
 
     async def daily_midnight_reset(self):
         """00:00 AM: Reset messages and refresh status across #huong-dan, #streak, and #calender."""

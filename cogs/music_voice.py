@@ -4,8 +4,11 @@ Styled with Jockie Music minimalist English embed layout.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import re
+
+logger = logging.getLogger(__name__)
 from datetime import timedelta
 from typing import Literal
 import discord
@@ -98,7 +101,7 @@ class VoicePlayerManager:
                     self.is_ducked[guild_id] = current_vol
                 base_vol = self.is_ducked[guild_id]
                 vc.source.volume = base_vol * duck_ratio
-                print(f"[Music] Ducked volume for guild {guild_id}: {base_vol} -> {vc.source.volume}")
+                logger.info("[Music] Ducked volume for guild %s: %s -> %s", guild_id, base_vol, vc.source.volume)
                 return True
         return False
 
@@ -113,7 +116,7 @@ class VoicePlayerManager:
             base_vol = self.is_ducked.pop(guild_id)
             if vc and vc.is_connected() and vc.source and isinstance(vc.source, discord.PCMVolumeTransformer):
                 vc.source.volume = base_vol
-                print(f"[Music] Restored volume for guild {guild_id} back to {base_vol}")
+                logger.info("[Music] Restored volume for guild %s back to %s", guild_id, base_vol)
 
     def get_queue(self, guild_id: int) -> list[SongItem]:
         if guild_id not in self.queues:
@@ -145,7 +148,7 @@ class VoicePlayerManager:
                             await ch.send(embed=embed)
                         except Exception:
                             pass
-                    print(f"[Music] Auto-disconnected from {guild.name} voice after 5 minutes idle.")
+                    logger.info("[Music] Auto-disconnected from %s voice after 5 minutes idle.", guild.name)
             except asyncio.CancelledError:
                 pass
             finally:
@@ -153,7 +156,7 @@ class VoicePlayerManager:
 
         self.idle_tasks[guild.id] = self.bot.loop.create_task(_idle_disconnect())
 
-    async def play_next(self, guild: discord.Guild, ctx: commands.Context | None = None):
+    async def play_next(self, guild: discord.Guild, ctx: commands.Context | None = None, *, _failures: int = 0):
         vc = guild.voice_client
         if not vc or not vc.is_connected():
             return
@@ -229,7 +232,7 @@ class VoicePlayerManager:
                                 is_autoplay=True,
                             )
                     except Exception as e:
-                        print(f"[Autoplay] Error getting recommendations: {e}")
+                        logger.warning("[Autoplay] Error getting recommendations: %s", e)
 
                 if not next_song:
                     self.current_song.pop(guild.id, None)
@@ -256,7 +259,7 @@ class VoicePlayerManager:
 
             def after_play(error):
                 if error:
-                    print(f"[Music] Play error: {error}")
+                    logger.warning("[Music] Play error: %s", error)
                 fut = asyncio.run_coroutine_threadsafe(self.play_next(guild), self.bot.loop)
                 try:
                     fut.result()
@@ -295,10 +298,15 @@ class VoicePlayerManager:
                         except Exception:
                             pass
         except Exception as e:
-            print(f"[Music] Error loading track: {e}")
-            if ctx:
-                await ctx.send(embed=jockie_error(f"Failed to play track: `{e}`"))
-            await self.play_next(guild)
+            logger.warning("[Music] Error loading track: %s", e)
+            target_ch = ctx or self.text_channels.get(guild.id)
+            if target_ch:
+                try:
+                    await target_ch.send(embed=jockie_error(f"Failed to play track: `{e}`"))
+                except Exception:
+                    pass
+            if _failures < 2 and self.get_queue(guild.id):
+                await self.play_next(guild, _failures=_failures + 1)
 
     async def announce_tts(
         self,
@@ -318,13 +326,13 @@ class VoicePlayerManager:
             try:
                 vc = await voice_channel.connect(reconnect=True, timeout=10)
             except Exception as e:
-                print(f"[TTS] Voice connection error: {e}")
+                logger.warning("[TTS] Voice connection error: %s", e)
                 return
         elif vc.channel.id != voice_channel.id:
             try:
                 await vc.move_to(voice_channel)
             except Exception as e:
-                print(f"[TTS] Voice move error: {e}")
+                logger.warning("[TTS] Voice move error: %s", e)
                 return
 
         was_playing_music = vc.is_playing()
@@ -341,7 +349,7 @@ class VoicePlayerManager:
 
             def after_tts(err):
                 if err:
-                    print(f"[TTS] Playback error: {err}")
+                    logger.warning("[TTS] Playback error: %s", err)
                 self.bot.loop.call_soon_threadsafe(tts_done_event.set)
                 try:
                     if os.path.exists(mp3_path):
@@ -352,7 +360,7 @@ class VoicePlayerManager:
             vc.play(source, after=after_tts)
             await tts_done_event.wait()
         except Exception as e:
-            print(f"[TTS] TTS Error: {e}")
+            logger.warning("[TTS] TTS Error: %s", e)
         finally:
             self.is_playing_tts[guild.id] = False
 
@@ -684,7 +692,7 @@ class MusicVoice(commands.Cog):
                     vc.stop()
                     await vc.disconnect(force=True)
                 except Exception as e:
-                    print(f"[Music] Error disconnecting from empty channel: {e}")
+                    logger.warning("[Music] Error disconnecting from empty channel: %s", e)
 
 
 async def setup(bot: commands.Bot):

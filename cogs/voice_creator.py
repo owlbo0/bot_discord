@@ -1,31 +1,26 @@
-"""Voice Channel Creator & Multi-User Voice Tracker with Pomodoro Health Breaks, Celebrations & Late Completion."""
+"""Voice Channel Creator & Multi-User Voice Tracker with Late Completion."""
 from __future__ import annotations
 
-import asyncio
 import logging
-from datetime import date, datetime, timedelta
 import re
 from typing import Literal
-from uuid import uuid4
 
 import discord
 from discord.ext import commands, tasks
 
-from config import local_now, settings
-from db.database import connection, get_user_voice
-from utils.voice_audio import resolve_female_voice, DEFAULT_FEMALE_VOICE
+from config import local_now
+from db.database import connection
 from utils.streak_helper import is_user_allowed, evaluate_daily_completion
-from cogs import music_voice, voice_tts
 
 # active_sessions: {
 #     channel_id: {
 #         "cat_name": str,
 #         "guild_id": int,
 #         "is_temp": bool,
+#         "controls_sent": bool,
 #         "members": {
 #             user_id: {
 #                 "session_seconds": int,
-#                 "last_break_reminded_hour": int,
 #                 "completed_notified": bool,
 #                 "target_date_str": str,   # YYYY-MM-DD that this user's session targets
 #                 "joined_at_str": str,     # ISO timestamp when user joined
@@ -36,10 +31,6 @@ from cogs import music_voice, voice_tts
 # }
 active_sessions: dict[int, dict] = {}
 pending_voice_intents: dict[int, dict] = {}
-pending_activity_transitions: dict[int, dict] = {}
-
-TRANSITION_RESPONSE_SECONDS = 30
-REST_SECONDS = 10 * 60
 
 
 def parse_time_to_seconds(val_str: str) -> int:
@@ -82,13 +73,27 @@ class VoiceSessionControlView(discord.ui.View):
         self.cat_name = cat_name
         self.target_sec = target_sec
 
+    @staticmethod
+    def _resolve_session_channel_id(interaction: discord.Interaction) -> int | None:
+        ch_id = interaction.channel.id if interaction.channel else None
+        if ch_id and ch_id in active_sessions:
+            return ch_id
+        voice_state = getattr(interaction.user, "voice", None)
+        v_ch = getattr(voice_state, "channel", None) if voice_state else None
+        if v_ch and v_ch.id in active_sessions:
+            return v_ch.id
+        for sid, sess in active_sessions.items():
+            if interaction.user.id in sess.get("members", {}):
+                return sid
+        return ch_id
+
     @discord.ui.button(label="Xem thời gian", style=discord.ButtonStyle.primary, custom_id="voice_check_progress", row=0)
     async def check_progress(self, interaction: discord.Interaction, button: discord.ui.Button):
         uid = str(interaction.user.id)
         today_str = local_now().date().isoformat()
 
         # Find which activity this user is currently tracking
-        ch_id = interaction.channel.id if interaction.channel else None
+        ch_id = self._resolve_session_channel_id(interaction)
         current_act = "study"
         if ch_id and ch_id in active_sessions:
             member_data = active_sessions[ch_id].get("members", {}).get(interaction.user.id)
@@ -105,6 +110,10 @@ class VoiceSessionControlView(discord.ui.View):
                 "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
                 (uid, current_act),
             )
+            completed_row = await db.execute_fetchall(
+                'SELECT 1 FROM daily_target_completion WHERE discord_id=? AND category_name=? AND calendar_date=? AND done=1',
+                (uid, current_act, today_str),
+            )
             spent = row[0]["seconds_spent"] if row else 0
             if tgt_row:
                 tgt = parse_time_to_seconds(tgt_row[0]["target_value"])
@@ -115,8 +124,10 @@ class VoiceSessionControlView(discord.ui.View):
         tgt_str = format_seconds_to_hm(tgt)
         pct = min(100, int((spent / tgt) * 100)) if tgt > 0 else 100
 
-        status_text = "Đã hoàn thành mục tiêu" if pct >= 100 else "Đang tiếp tục tính giờ"
-        if pct < 100:
+        status_text = "Đã hoàn thành mục tiêu" if completed_row or pct >= 100 else "Đang tiếp tục tính giờ"
+        if completed_row and pct < 100:
+            status_text += " (đã được công nhận; giờ voice là thời gian thực tế)"
+        if pct < 100 and not completed_row:
             cog = interaction.client.get_cog("VoiceCreator")
             tracked = active_sessions.get(ch_id, {}).get("members", {}).get(interaction.user.id)
             if not cog or not cog.track_voice_timer.is_running() or not tracked:
@@ -140,7 +151,7 @@ class VoiceSessionControlView(discord.ui.View):
         await self._switch_activity(interaction, "gym")
 
     async def _switch_activity(self, interaction: discord.Interaction, new_act: str):
-        ch_id = interaction.channel.id if interaction.channel else None
+        ch_id = self._resolve_session_channel_id(interaction)
         if not ch_id or ch_id not in active_sessions:
             return await interaction.response.send_message(
                 "Bạn cần ở trong phòng voice rèn luyện để thực hiện thao tác này.",
@@ -155,9 +166,7 @@ class VoiceSessionControlView(discord.ui.View):
             )
 
         member_data = sess["members"][interaction.user.id]
-        pending_activity_transitions.pop(interaction.user.id, None)
         member_data["is_resting"] = False
-        member_data["rest_token"] = None
         member_data["activity"] = new_act
         await interaction.response.send_message(
             f"Đã chuyển chế độ tính giờ của bạn sang: {new_act.capitalize()}.",
@@ -172,113 +181,6 @@ class VoiceCreator(commands.Cog):
 
     def cog_unload(self):
         self.track_voice_timer.cancel()
-
-    async def _offer_activity_transition(
-        self,
-        channel: discord.VoiceChannel,
-        member: discord.Member,
-        member_data: dict,
-        completed_activity: str,
-        target_date_str: str,
-    ) -> None:
-        """Ask whether to rest, then automatically switch to the other unfinished activity."""
-        if target_date_str != local_now().date().isoformat():
-            return
-
-        other_activity = "gym" if completed_activity == "study" else "study"
-        uid = str(member.id)
-        async with connection() as db:
-            target_rows = await db.execute_fetchall(
-                "SELECT 1 FROM user_targets WHERE discord_id=? AND category_name=?",
-                (uid, other_activity),
-            )
-            done_rows = await db.execute_fetchall(
-                "SELECT 1 FROM daily_target_completion "
-                "WHERE discord_id=? AND category_name=? AND calendar_date=? AND done=1",
-                (uid, other_activity, target_date_str),
-            )
-
-        if not target_rows or done_rows:
-            return
-
-        token = uuid4().hex
-        pending_activity_transitions[member.id] = {
-            "token": token,
-            "channel_id": channel.id,
-            "from_activity": completed_activity,
-            "to_activity": other_activity,
-        }
-        await channel.send(
-            f"{member.mention} đã hoàn thành {completed_activity.capitalize()}. "
-            f"Hãy nghỉ ngơi 10 phút. Bạn có muốn tự động chuyển sang "
-            f"{other_activity.capitalize()} không? Gõ `*y` hoặc `*n` trong "
-            f"{TRANSITION_RESPONSE_SECONDS} giây. Không trả lời sẽ tự chọn Yes."
-        )
-        asyncio.create_task(self._use_default_transition(member.id, token))
-
-    async def _use_default_transition(self, user_id: int, token: str) -> None:
-        await asyncio.sleep(TRANSITION_RESPONSE_SECONDS)
-        transition = pending_activity_transitions.get(user_id)
-        if transition and transition["token"] == token:
-            await self._start_rest_then_switch(user_id, transition, automatic=True)
-
-    async def _start_rest_then_switch(
-        self, user_id: int, transition: dict, *, automatic: bool
-    ) -> None:
-        current = pending_activity_transitions.get(user_id)
-        if not current or current["token"] != transition["token"]:
-            return
-        pending_activity_transitions.pop(user_id, None)
-
-        session = active_sessions.get(transition["channel_id"])
-        if not session:
-            return
-        member_data = session.get("members", {}).get(user_id)
-        if not member_data or member_data.get("activity") != transition["from_activity"]:
-            return
-
-        token = transition["token"]
-        member_data["is_resting"] = True
-        member_data["rest_token"] = token
-        channel = self.bot.get_channel(transition["channel_id"])
-        if isinstance(channel, discord.VoiceChannel):
-            suffix = "Bot tự chọn Yes vì bạn chưa phản hồi." if automatic else "Đã nhận Yes."
-            await channel.send(
-                f"<@{user_id}> {suffix} Nghỉ 10 phút — thời gian nghỉ không tính vào mục tiêu."
-            )
-
-        await asyncio.sleep(REST_SECONDS)
-        session = active_sessions.get(transition["channel_id"])
-        member_data = session.get("members", {}).get(user_id) if session else None
-        if not member_data or member_data.get("rest_token") != token:
-            return
-
-        member_data["is_resting"] = False
-        member_data["rest_token"] = None
-        member_data["activity"] = transition["to_activity"]
-        if isinstance(channel, discord.VoiceChannel):
-            await channel.send(
-                f"<@{user_id}> đã nghỉ xong. Bot bắt đầu tính {transition['to_activity'].capitalize()}."
-            )
-
-    @commands.Cog.listener()
-    async def on_message(self, message: discord.Message) -> None:
-        """Consume the short Yes/No reply for a pending activity transition."""
-        if message.author.bot:
-            return
-        transition = pending_activity_transitions.get(message.author.id)
-        if not transition or message.channel.id != transition["channel_id"]:
-            return
-
-        answer = message.content.strip().lower()
-        if answer in {"*y", "y", "yes", "*yes"}:
-            await self._start_rest_then_switch(message.author.id, transition, automatic=False)
-        elif answer in {"*n", "n", "no", "*no"}:
-            pending_activity_transitions.pop(message.author.id, None)
-            await message.channel.send(
-                f"{message.author.mention} đã chọn không chuyển tự động. "
-                "Bạn có thể đổi mục tiêu bằng nút trong room khi sẵn sàng."
-            )
 
     @tasks.loop(seconds=30)
     async def track_voice_timer(self):
@@ -384,13 +286,15 @@ class VoiceCreator(commands.Cog):
                 m_data = sess["members"][member.id]
                 if m_data.get("is_resting", False):
                     continue
+                voice_state = getattr(member, "voice", None)
+                if voice_state and (getattr(voice_state, "self_deaf", False) or getattr(voice_state, "deaf", False)):
+                    continue
                 cat = m_data.get("activity", "study")
                 m_data["session_seconds"] += 30
                 current_session_sec = m_data["session_seconds"]
 
                 # Target date calculation for Late Completion
                 target_date_str = m_data.get("target_date_str", current_today_str)
-                transition_to_offer: tuple[str, str] | None = None
 
                 async with connection() as db:
                     # Skip tracking if user is not in whitelist
@@ -503,15 +407,6 @@ class VoiceCreator(commands.Cog):
                                 except Exception:
                                     pass
 
-                                # Voice TTS Announcement for 100% goal completion (Bot Xyallia speaks, Kiki ducks music)
-                                tts_done_msg = f"Chúc mừng {member.display_name} đã hoàn thành mục tiêu {cat} của ngày hôm nay!"
-                                user_voice_key = await get_user_voice(member.id)
-                                real_voice = resolve_female_voice(user_voice_key)
-                                if voice_tts.xyallia_voice_tts:
-                                    asyncio.create_task(voice_tts.xyallia_voice_tts.speak_message(channel, tts_done_msg, voice=real_voice, auto_disconnect=True))
-                                elif music_voice.voice_player_mgr:
-                                    asyncio.create_task(music_voice.voice_player_mgr.announce_tts(channel, tts_done_msg, voice=real_voice))
-
                                 completed_rows = await db.execute_fetchall(
                                     "SELECT category_name FROM daily_target_completion "
                                     "WHERE discord_id=? AND calendar_date=? AND done=1 "
@@ -534,14 +429,7 @@ class VoiceCreator(commands.Cog):
                                     except Exception:
                                         pass
 
-                                transition_to_offer = (cat, target_date_str)
-
                     await db.commit()
-
-                if transition_to_offer:
-                    await self._offer_activity_transition(
-                        channel, member, m_data, *transition_to_offer
-                    )
 
     @commands.Cog.listener()
     async def on_voice_state_update(self, member: discord.Member, before: discord.VoiceState, after: discord.VoiceState):
@@ -591,64 +479,61 @@ class VoiceCreator(commands.Cog):
                 bot_member = guild.me
                 perms = after.channel.permissions_for(bot_member) if after.channel else None
 
+                now = local_now()
+                is_late_ok = now.hour < 23
+
+                def _make_session(temp_flag: bool) -> dict:
+                    return {
+                        "cat_name": cat,
+                        "guild_id": guild.id,
+                        "is_temp": temp_flag,
+                        "members": {
+                            member.id: {
+                                "activity": cat,
+                                "session_seconds": 0,
+                                "last_break_reminded_hour": 0,
+                                "completed_categories": set(),
+                                "is_resting": False,
+                                "rest_token": None,
+                                "target_date_str": now.date().isoformat(),
+                                "joined_at_str": now.isoformat(),
+                                "is_late_eligible": is_late_ok,
+                            }
+                        },
+                    }
+
                 if perms and perms.manage_channels and perms.move_members:
+                    created_channel = None
                     try:
-                        new_channel = await guild.create_voice_channel(
+                        created_channel = await guild.create_voice_channel(
                             name=channel_name,
                             category=category,
                             user_limit=0,  # Unlimited members
                             reason=f"Tạo phòng Mission tự động cho {member.display_name}",
                         )
-                        await member.move_to(new_channel)
-                        target_voice_channel = new_channel
+                        # Register session BEFORE move_to so the subsequent on_voice_state_update
+                        # sees member.id already enrolled and does not send a duplicate greeting.
+                        active_sessions[created_channel.id] = _make_session(True)
+                        await member.move_to(created_channel)
+                        target_voice_channel = created_channel
                         is_temp = True
                     except Exception as e:
+                        if created_channel is not None:
+                            active_sessions.pop(created_channel.id, None)
                         print(f"Lỗi tạo voice room: {e}")
 
-                now = local_now()
-                is_late_ok = now.hour < 23
-                active_sessions[target_voice_channel.id] = {
-                    "cat_name": cat,
-                    "guild_id": guild.id,
-                    "is_temp": is_temp,
-                    "members": {
-                        member.id: {
-                            "activity": cat,
-                            "session_seconds": 0,
-                            "last_break_reminded_hour": 0,
-                            "completed_categories": set(),
-                            "is_resting": False,
-                            "rest_token": None,
-                            "target_date_str": now.date().isoformat(),
-                            "joined_at_str": now.isoformat(),
-                            "is_late_eligible": is_late_ok,
-                        }
-                    },
-                }
+                if target_voice_channel.id not in active_sessions:
+                    active_sessions[target_voice_channel.id] = _make_session(is_temp)
 
-                # Send welcome message and 3 buttons into the Voice Channel's text chat
-                try:
-                    view = VoiceSessionControlView(cat_name=cat, target_sec=target_sec)
-                    await target_voice_channel.send(content=f"chào {member.mention} cùng học nào", view=view)
-                except Exception as e:
-                    print(f"Lỗi gửi tin nhắn voice: {e}")
-
-                # Voice greeting in user's selected female voice
-                try:
-                    user_voice_key = await get_user_voice(member.id)
-                    real_voice = resolve_female_voice(user_voice_key)
-                    greeting_text = f"Chào {member.display_name}, cùng rèn luyện nào!"
-                    if voice_tts.xyallia_voice_tts:
-                        asyncio.create_task(
-                            voice_tts.xyallia_voice_tts.speak_message(
-                                target_voice_channel,
-                                greeting_text,
-                                voice=real_voice,
-                                auto_disconnect=True,
-                            )
-                        )
-                except Exception as e:
-                    print(f"Lỗi phát giọng chào: {e}")
+                # Send ONLY the 3 control buttons into the Voice Channel's text chat (no greeting, no TTS)
+                sess = active_sessions.get(target_voice_channel.id)
+                if sess is not None and not sess.get("controls_sent"):
+                    sess["controls_sent"] = True
+                    try:
+                        view = VoiceSessionControlView(cat_name=cat, target_sec=target_sec)
+                        await target_voice_channel.send(content="\u200b", view=view)
+                    except Exception as e:
+                        print(f"Lỗi gửi nút điều khiển voice: {e}")
 
             elif before.channel != after.channel:
                 is_mission = (
@@ -664,46 +549,31 @@ class VoiceCreator(commands.Cog):
                             "cat_name": "study",
                             "guild_id": member.guild.id,
                             "is_temp": ch_name_lower.startswith("mission -") or ch_name_lower.startswith("✨ mission -"),
+                            "controls_sent": False,
                             "members": {},
                         }
                         active_sessions[after.channel.id] = sess
 
-                    # 2. Luôn chào và cấp nút bấm khi thành viên bước vào phòng
+                    # 2. Ghi nhận thành viên vào phòng, chỉ gửi 3 nút nếu phòng chưa có (không chào, không TTS)
                     if member.id not in sess.get("members", {}):
                         cat = sess.get("cat_name", "study")
                         now = local_now()
                         sess["members"][member.id] = {
                             "activity": cat,
                             "session_seconds": 0,
-                            "last_break_reminded_hour": 0,
                             "completed_categories": set(),
                             "is_resting": False,
-                            "rest_token": None,
                             "target_date_str": now.date().isoformat(),
                             "joined_at_str": now.isoformat(),
                             "is_late_eligible": now.hour < 23,
                         }
-                        try:
-                            view = VoiceSessionControlView(cat_name=cat)
-                            await after.channel.send(content=f"chào {member.mention} cùng học nào", view=view)
-                        except Exception as e:
-                            print(f"Lỗi gửi tin nhắn voice: {e}")
-
-                        # Chào bằng giọng nói vào phòng thoại
-                        try:
-                            real_voice = resolve_female_voice(await get_user_voice(member.id))
-                            greeting_text = f"Chào {member.display_name}, cùng rèn luyện nào!"
-                            if voice_tts.xyallia_voice_tts:
-                                asyncio.create_task(
-                                    voice_tts.xyallia_voice_tts.speak_message(
-                                        after.channel,
-                                        greeting_text,
-                                        voice=real_voice,
-                                        auto_disconnect=True,
-                                    )
-                                )
-                        except Exception as e:
-                            print(f"Lỗi phát giọng chào: {e}")
+                        if not sess.get("controls_sent"):
+                            sess["controls_sent"] = True
+                            try:
+                                view = VoiceSessionControlView(cat_name=cat)
+                                await after.channel.send(content="\u200b", view=view)
+                            except Exception as e:
+                                print(f"Lỗi gửi nút điều khiển voice: {e}")
 
         # Dọn dẹp trạng thái khi thành viên rời khỏi phòng mission
         if before.channel and before.channel != after.channel:

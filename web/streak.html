@@ -1,7 +1,43 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Streak Xyallia</title><link rel="stylesheet" href="/theme.css"><style>.heat{display:grid;grid-template-rows:repeat(7,14px);grid-auto-flow:column;grid-auto-columns:14px;gap:3px;overflow-x:auto;padding:8px 2px 12px}.day{width:14px;height:14px;border:1px solid #aaa;border-radius:3px;background:#eee}.l1{background:#ffd6b8}.l2{background:#ffad72}.l3{background:#f47b31}.l4{background:#d94d0b}.legend{display:flex;justify-content:flex-end;gap:8px;align-items:center;font-size:11px;color:#777}.rank{display:grid;grid-template-columns:35px 1fr auto;align-items:center;gap:8px}</style></head><body><main class="page">
-<nav class="nav"><a href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a><a class="active" href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a></nav>
-<div class="head"><div><h1 id="user"></h1><div class="muted">Streak · 24 tuần gần nhất</div></div><b id="today"></b></div>
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Streak Xyallia</title><link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script><style>
+.heat{display:grid;grid-template-rows:repeat(7,auto);grid-template-columns:repeat(24,minmax(0,1fr));grid-auto-flow:column;gap:clamp(2px,.4vw,5px);width:100%;padding:8px 0 14px}
+.day{width:14px;height:14px;border:1px solid #aaa;border-radius:3px;background:#eee}
+.heat .day{display:block;width:100%;height:auto;aspect-ratio:1;border-radius:clamp(2px,.4vw,6px);cursor:pointer;transition:transform .14s ease,outline-color .14s ease}
+.heat .day:hover{transform:scale(1.24);outline:2px solid var(--ink,#fff);z-index:2;position:relative}
+.heat-tip{position:fixed;z-index:150;pointer-events:none;display:none;background:#111318;color:#fff;border:1px solid rgba(255,255,255,.18);border-radius:9px;padding:8px 11px;font-size:12px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.4);white-space:nowrap}
+.heat-tip b{color:#ff944d}
+.l1{background:#ffd6b8}.l2{background:#ffad72}.l3{background:#f47b31}.l4{background:#d94d0b}.legend{display:flex;justify-content:flex-end;gap:8px;align-items:center;font-size:11px;color:#777}.rank{display:grid;grid-template-columns:35px 1fr auto;align-items:center;gap:8px}
+</style></head><body><main class="page">
+<nav class="nav"><a href="/dashboard?token=__TOKEN__">Dashboard</a><a class="active" href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a href="/record?token=__TOKEN__">Ghi nhận</a><a href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
+<div class="head"><div><h1 id="user">Streak</h1><div class="muted">Streak · 24 tuần gần nhất</div></div><b id="today"></b></div>
 <section class="grid"><article class="card wide"><div class="stats"><div class="stat">Chuỗi hiện tại<b id="current"></b></div><div class="stat">Kỷ lục<b id="best"></b></div><div class="stat">Freeze còn lại<b id="freeze"></b></div></div></article>
 <article class="card wide"><h2>Lịch hoàn thành</h2><div class="heat" id="heat"></div><div class="legend"><span>Ít</span><i class="day"></i><i class="day l1"></i><i class="day l2"></i><i class="day l3"></i><i class="day l4"></i><span>Nhiều</span></div></article>
 <article class="card"><h2>Hôm nay</h2><div class="stat">Mục tiêu đã xong<b id="todayDone"></b></div></article><article class="card"><h2>Bảng xếp hạng</h2><div class="list" id="leaders"></div></article></section>
-<div class="footer">Streak tự cập nhật từ thao tác trên Discord và web.</div></main><script>let D=__DASHBOARD_DATA__;const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),level=p=>p>=100?'l4':p>=75?'l3':p>=50?'l2':p>=25?'l1':'';function render(){$('user').textContent=D.username;$('today').textContent=D.today;$('current').textContent=D.streak+' ngày';$('best').textContent=D.maxStreak+' ngày';$('freeze').textContent=D.freeze;$('todayDone').textContent=D.todayDone+' / '+D.targetCount;$('heat').innerHTML=D.days.map(d=>`<i class="day ${level(d.percent)}" title="${d.date} · ${d.count} mục · ${d.percent}%"></i>`).join('');$('leaders').innerHTML=D.leaderboard.length?D.leaderboard.map((u,i)=>`<div class="row rank"><b>#${i+1}</b><span>${esc(u.username||'Thành viên')}</span><b>${u.current_streak} ngày</b></div>`).join(''):'<div class="empty">Chưa có dữ liệu</div>'}setInterval(async()=>{try{const r=await fetch('/api/streak'+location.search,{cache:'no-store'});if(r.ok){const next=await r.json();if(JSON.stringify(next)!==JSON.stringify(D)){D=next;render()}}}catch(_){}},10000);render();</script></body></html>
+<div class="footer">Streak tự cập nhật từ thao tác trên Discord và web.</div></main><div id="heatTip" class="heat-tip" role="tooltip"></div><script>
+window.xyalliaLocalizeTemplate();
+const tr=window.xyalliaTranslate,countLabel=window.xyalliaCount;
+let D=__DASHBOARD_DATA__;const $=id=>document.getElementById(id),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),level=p=>p>=100?'l4':p>=75?'l3':p>=50?'l2':p>=25?'l1':'';
+function fmtSec(sec){const s=Math.max(0,Number(sec)||0);if(!s)return '0 phút';const m=Math.round(s/60);if(m<60)return m+' phút';const h=Math.floor(m/60),r=m%60;return r?(h+' giờ '+r+' phút'):(h+' giờ')}
+function prettyDate(d){return String(d||'').split('-').reverse().join('/')}
+function bindHeatTips(){
+  const tip=$('heatTip');if(!tip)return;
+  const show=(el,ev)=>{
+    const idx=Number(el.dataset.idx),d=D.days[idx];if(!d)return;
+    const parts=[];
+    if(d.studySeconds>0)parts.push('Học tập: '+fmtSec(d.studySeconds));
+    if(d.gymSeconds>0)parts.push('Tập luyện: '+fmtSec(d.gymSeconds));
+    const actLine=d.totalSeconds>0?`<div>Hoạt động: <b>${fmtSec(d.totalSeconds)}</b>${parts.length?' ('+parts.join(' · ')+')':''}</div>`:'<div>Hoạt động: <b>0 phút</b></div>';
+    tip.innerHTML=`<div><b>${prettyDate(d.date)}</b> · ${d.percent}% (${countLabel(d.count,'mục')})</div>${actLine}`;
+    tip.style.display='block';
+    const x=Math.min(innerWidth-tip.offsetWidth-10,Math.max(10,ev.clientX+12));
+    const y=Math.max(10,ev.clientY-tip.offsetHeight-12);
+    tip.style.left=x+'px';tip.style.top=y+'px';
+  };
+  $('heat').querySelectorAll('.day').forEach(el=>{
+    el.onmouseenter=ev=>show(el,ev);
+    el.onmousemove=ev=>show(el,ev);
+    el.onmouseleave=()=>{tip.style.display='none'};
+  });
+}
+function render(){$('user').textContent='Streak';$('today').textContent=D.today;$('current').textContent=countLabel(D.streak,'ngày');$('best').textContent=countLabel(D.maxStreak,'ngày');$('freeze').textContent=D.freeze;$('todayDone').textContent=D.todayDone+' / '+D.targetCount;$('heat').innerHTML=D.days.map((d,i)=>`<i class="day ${level(d.percent)}" data-idx="${i}"></i>`).join('');bindHeatTips();$('leaders').innerHTML=D.leaderboard.length?D.leaderboard.map((u,i)=>`<div class="row rank"><b>#${i+1}</b><span>${esc(u.username||tr('Thành viên'))}</span><b>${countLabel(u.current_streak,'ngày')}</b></div>`).join(''):'<div class="empty">'+tr('Chưa có dữ liệu')+'</div>'}setInterval(async()=>{try{const r=await fetch('/api/streak'+location.search,{cache:'no-store'});if(r.ok){const next=await r.json();if(JSON.stringify(next)!==JSON.stringify(D)){D=next;render()}}}catch(_){}},10000);render();window.addEventListener('xyallia-languagechanged',render);
+</script></body></html>

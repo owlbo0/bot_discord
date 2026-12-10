@@ -1,6 +1,7 @@
 """Entry point for the Discord community growth bot with TempVoice Panel & Voice Creator."""
 import asyncio
 import logging
+import os
 
 import discord
 from discord.ext import commands
@@ -14,22 +15,39 @@ class GrowthBot(commands.Bot):
         db = await initialize()
         await db.close()
 
+        enable_entertainment = os.getenv("ENABLE_ENTERTAINMENT_COGS", "1").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+        enable_voice_music = os.getenv("ENABLE_VOICE_MUSIC_BOT", "0").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+
         extensions = [
             "cogs.panel_hub",
             "cogs.voice_creator",
             "cogs.reminder_scheduler",
             "cogs.streak",
             "cogs.calendar_sync",
-            "cogs.voice_tts",
         ]
-        # Only load music cog on Bot 1 if there is no separate Bot 2 token
-        if not settings.music_token:
+        if enable_entertainment:
+            extensions.append("cogs.pinterest")
+        # Legacy Discord Voice music playback is disabled by default (ENABLE_VOICE_MUSIC_BOT=0)
+        if enable_voice_music and not settings.music_token:
             extensions.append("cogs.music_voice")
 
         for extension in extensions:
             await self.load_extension(extension)
 
-        for extension in ("web.books", "web.stories", "web.movies", "web.dashboard", "web.learn"):
+        optional_extensions = ["web.dashboard", "web.learn", "cogs.ai_analyst"]
+        if enable_entertainment:
+            optional_extensions = ["web.books", "web.stories", "web.movies", "web.music", *optional_extensions]
+        for extension in optional_extensions:
             try:
                 await self.load_extension(extension)
             except Exception:
@@ -87,19 +105,31 @@ async def on_command_error(ctx, error):
 
 
 async def run_bots():
+    enable_voice_music = os.getenv("ENABLE_VOICE_MUSIC_BOT", "0").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
     tasks = [bot.start(settings.token)]
-    if settings.music_token:
+    if enable_voice_music and settings.music_token:
         from music_bot import bot as music_bot
         tasks.append(music_bot.start(settings.music_token))
-        print("khởi động 2 Bot (Xyallia & Kiki)")
+        logging.getLogger(__name__).info("Khởi động 2 Bot (Xyallia & Kiki)")
     else:
-        print("Đang khởi động Bot")
+        logging.getLogger(__name__).info("Đang khởi động Bot Xyallia (đã tắt bot phát nhạc Voice Kiki)")
 
     await asyncio.gather(*tasks)
 
 
 if __name__ == "__main__":
-    try:
-        asyncio.run(run_bots())
-    except KeyboardInterrupt:
-        print("\nCả 2 Bot đã được dừng an toàn.")
+    import sys
+
+    if sys.argv[1:] == ["--bot-worker"]:
+        try:
+            asyncio.run(run_bots())
+        except KeyboardInterrupt:
+            print("\nBot đã dừng.")
+    else:
+        from start_all import main
+        raise SystemExit(main())

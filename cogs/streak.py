@@ -14,7 +14,7 @@ from db.database import connection
 from utils.stats_card import build_streak_embed, format_display_val
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
 from utils.github_heatmap_renderer import render_github_heatmap
-from utils.streak_board import update_member_streak_board
+from utils.streak_board import schedule_member_streak_board_update, update_member_streak_board
 
 CATEGORY_CONFIG = {
     "meal": {"label": "Meal", "emoji": "🍲"},
@@ -82,7 +82,8 @@ async def _build_duolingo_stats(db, member: discord.Member | discord.User) -> tu
         mascot_url=mascot_url,
     )
 
-    buf = render_github_heatmap(
+    buf = await asyncio.to_thread(
+        render_github_heatmap,
         username=member.display_name,
         daily_done_counts=daily_counts,
         current_streak=curr_streak,
@@ -104,6 +105,7 @@ class DoneView(discord.ui.View):
     def __init__(self, targets: list[dict], user_id: int):
         super().__init__(timeout=300)
         self.user_id = user_id
+        self._confirmed = False
 
         options = []
         for r in targets:
@@ -132,10 +134,26 @@ class DoneView(discord.ui.View):
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button):
         if interaction.user.id != self.user_id:
             return await interaction.response.send_message("Bảng chọn này không thuộc về bạn.", ephemeral=True)
+        if not self.select.values:
+            return await interaction.response.send_message(
+                "Bạn chưa chọn mục tiêu nào. Hãy chọn ít nhất 1 mục tiêu trước khi xác nhận.",
+                ephemeral=True,
+            )
+        if self._confirmed or button.disabled:
+            return await interaction.response.send_message(
+                "Yêu cầu này đang được xử lý hoặc đã xác nhận.",
+                ephemeral=True,
+            )
+        self._confirmed = True
+        button.disabled = True
+        self.select.disabled = True
+        self.stop()
+
         uid = str(self.user_id)
         today_str = local_now().date().isoformat()
 
         async with connection() as db:
+            await db.execute("BEGIN IMMEDIATE")
             for cat in self.select.values:
                 await db.execute(
                     "INSERT OR REPLACE INTO daily_target_completion"
@@ -147,9 +165,30 @@ class DoneView(discord.ui.View):
             await db.commit()
 
         if interaction.guild:
-            asyncio.create_task(update_member_streak_board(interaction.client, interaction.guild, self.user_id))
+            schedule_member_streak_board_update(interaction.client, interaction.guild, self.user_id)
 
-        await interaction.response.edit_message(content="✅ Đã ghi nhận hoàn thành mục tiêu hôm nay!", view=None)
+        # If user is currently in a Mission Voice room, sync completed_categories and offer 3 voice control buttons
+        reply_view = None
+        note = ""
+        try:
+            from cogs.voice_creator import VoiceSessionControlView, active_sessions
+            for sess in active_sessions.values():
+                m_data = sess.get("members", {}).get(self.user_id)
+                if m_data is not None:
+                    done_set = m_data.setdefault("completed_categories", set())
+                    for cat in self.select.values:
+                        if cat in ("study", "gym"):
+                            done_set.add(cat)
+                    reply_view = VoiceSessionControlView(cat_name=m_data.get("activity", "study"))
+                    note = "\nDùng 3 nút bên dưới để xem thời gian hoặc chuyển giữa Study / Gym trong phòng voice."
+                    break
+        except Exception:
+            pass
+
+        await interaction.response.edit_message(
+            content="Đã ghi nhận hoàn thành mục tiêu hôm nay!" + note,
+            view=reply_view,
+        )
 
 
 # ── Interactive Stats View ─────────────────────────────────────────────
@@ -182,42 +221,17 @@ class Streak(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
 
-    @commands.command(name="done", description="Đánh dấu mục tiêu đã hoàn thành hôm nay")
+    @commands.hybrid_command(name="done", description="Mở 3 nút xem thời gian và chọn tính giờ Study / Gym")
     async def done(self, ctx):
         await ctx.defer(ephemeral=True)
-        uid = str(ctx.author.id)
-        today_str = local_now().date().isoformat()
-
         async with connection() as db:
             if not await is_user_allowed(db, ctx.author.id):
                 return await ctx.send("Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
-
             await _ensure_user(db, ctx.author)
             await db.commit()
 
-            targets = await db.execute_fetchall(
-                "SELECT ut.category_name, ut.target_value FROM user_targets ut "
-                "WHERE ut.discord_id=? AND NOT EXISTS ("
-                "  SELECT 1 FROM daily_target_completion dtc "
-                "  WHERE dtc.discord_id=ut.discord_id AND dtc.category_name=ut.category_name "
-                "  AND dtc.calendar_date=? AND dtc.done=1"
-                ")",
-                (uid, today_str),
-            )
-
-        if not targets:
-            async with connection() as db:
-                all_targets = await db.execute_fetchall(
-                    "SELECT 1 FROM user_targets WHERE discord_id=?", (uid,)
-                )
-            if not all_targets:
-                return await ctx.send(
-                    "Bạn chưa cài đặt mục tiêu nào. Hãy nhấn nút Mục tiêu trên bảng điều khiển để cài đặt nhé!",
-                    ephemeral=True,
-                )
-            return await ctx.send("Bạn đã hoàn thành hết mục tiêu hôm nay!", ephemeral=True)
-
-        await ctx.send("Chọn các mục tiêu đã hoàn thành:", view=DoneView(targets, ctx.author.id), ephemeral=True)
+        from cogs.voice_creator import VoiceSessionControlView
+        await ctx.send(content="\u200b", view=VoiceSessionControlView(), ephemeral=True)
 
     @commands.command(name="stats", description="Xem thẻ tiến độ & lịch streak chuỗi ngày (Duolingo Style)")
     async def stats(self, ctx, member: discord.Member | None = None):
@@ -242,41 +256,42 @@ class Streak(commands.Cog):
     @commands.command(name="freeze", description="Dùng một lượt freeze bảo vệ streak")
     async def freeze(self, ctx):
         today = local_now().date()
+        today_str = today.isoformat()
         uid = str(ctx.author.id)
         async with connection() as db:
             if not await is_user_allowed(db, ctx.author.id):
                 return await ctx.reply("Bạn chưa được Host thêm vào danh sách thử nghiệm.", ephemeral=True)
 
+            await db.execute("BEGIN IMMEDIATE")
             await _ensure_user(db, ctx.author)
-            row = await db.execute_fetchall(
-                "SELECT streak_freeze_available FROM users WHERE discord_id=?",
-                (uid,),
-            )
-            if not row or row[0]["streak_freeze_available"] < 1:
-                return await ctx.reply("Bạn chưa có lượt freeze.", ephemeral=True)
-
             already_protected = await db.execute_fetchall(
-                "SELECT 1 FROM daily_completion WHERE discord_id=? AND calendar_date=?",
-                (uid, today.isoformat()),
+                "SELECT 1 FROM daily_completion WHERE discord_id=? AND calendar_date=? AND all_tasks_done=1",
+                (uid, today_str),
             )
             if already_protected:
+                await db.rollback()
                 return await ctx.reply("Hôm nay streak đã được bảo vệ hoặc đã hoàn thành.", ephemeral=True)
 
-            await db.execute(
-                "UPDATE users SET streak_freeze_available=streak_freeze_available-1 "
-                "WHERE discord_id=?",
+            cursor = await db.execute(
+                "UPDATE users SET streak_freeze_available = streak_freeze_available - 1 "
+                "WHERE discord_id=? AND streak_freeze_available >= 1",
                 (uid,),
             )
+            if cursor.rowcount == 0:
+                await db.rollback()
+                return await ctx.reply("Bạn chưa có lượt freeze.", ephemeral=True)
+
             await db.execute(
                 "INSERT INTO daily_completion(discord_id, calendar_date, all_tasks_done) "
-                "VALUES(?,?,1)",
-                (uid, today.isoformat()),
+                "VALUES(?,?,1) "
+                "ON CONFLICT(discord_id, calendar_date) DO UPDATE SET all_tasks_done=1",
+                (uid, today_str),
             )
             await refresh_user_streak(db, uid, today)
             await db.commit()
 
         if ctx.guild:
-            asyncio.create_task(update_member_streak_board(self.bot, ctx.guild, ctx.author.id))
+            schedule_member_streak_board_update(self.bot, ctx.guild, ctx.author.id)
 
         await ctx.reply("Đã thực hiện đóng băng streak thành công.", ephemeral=True)
 
@@ -295,7 +310,9 @@ class Streak(commands.Cog):
         for r in rows:
             user_ids.add(str(r["discord_id"]))
 
-        for uid in user_ids:
+        for idx, uid in enumerate(user_ids):
+            if idx > 0:
+                await asyncio.sleep(0.4)
             try:
                 await update_member_streak_board(self.bot, ctx.guild, uid)
             except Exception as e:

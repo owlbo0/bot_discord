@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+
+logger = logging.getLogger(__name__)
 from pathlib import Path
 import re
 import shutil
@@ -238,7 +241,7 @@ async def get_autoplay_recommendations(
                     if len(recommendations) >= max_results:
                         break
         except Exception as e:
-            print(f"[Autoplay] YouTube mix extraction error: {e}")
+            logger.warning("[Autoplay] YouTube mix extraction error: %s", e)
 
     # 2. Fallback: Search for related songs if mix was empty or failed
     if not recommendations and current_title:
@@ -274,7 +277,7 @@ async def get_autoplay_recommendations(
                     if len(recommendations) >= max_results:
                         break
         except Exception as e:
-            print(f"[Autoplay] Search recommendation error: {e}")
+            logger.warning("[Autoplay] Search recommendation error: %s", e)
 
     return recommendations
 
@@ -389,7 +392,7 @@ async def _extract_spotify_data(
                     search_str = f"{t_name} {art_str}".strip() if art_str else t_name
                     return search_str, [TrackInfo(title=search_str, query_or_url=f"ytsearch:{search_str}", webpage_url=url)]
     except Exception as e:
-        print(f"[Spotify] Extraction error: {e}")
+        logger.warning("[Spotify] Extraction error: %s", e)
 
     # Ultimate fallback: return search query using raw url stripped to prevent yt-dlp DRM crash
     fallback_title = "Spotify Music"
@@ -553,7 +556,7 @@ async def synthesize_vietnamese_tts(
             if os.path.exists(temp_path) and os.path.getsize(temp_path) > 0:
                 return temp_path
     except Exception as g_err:
-        print(f"[Xyallia TTS] Google TTS error: {g_err}")
+        logger.warning("[Xyallia TTS] Google TTS error: %s", g_err)
 
     # --- Tầng 2: Dự phòng Edge-TTS nếu Google TTS gặp sự cố ---
     try:
@@ -562,7 +565,7 @@ async def synthesize_vietnamese_tts(
         if os.path.exists(temp_path) and os.path.getsize(temp_path) > 0:
             return temp_path
     except Exception as e:
-        print(f"[Xyallia TTS] Edge-TTS fallback failed: {e}")
+        logger.warning("[Xyallia TTS] Edge-TTS fallback failed: %s", e)
 
     try:
         os.remove(temp_path)

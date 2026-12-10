@@ -1,0 +1,36 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Note · Xyallia</title>
+<link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/growth.css"><link rel="stylesheet" href="/note.css"><script src="/theme.js" defer></script><script src="/note.js" defer></script></head>
+<body><main class="page growth-page note">
+<nav class="nav"><a href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a href="/record?token=__TOKEN__">Ghi nhận</a><a href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
+<header class="note-header"><div class="growth-kicker">Note · Không gian cá nhân</div><h1>Kế hoạch</h1><p>Sắp xếp từng việc, theo dõi hạn và tiến độ.</p><a href="/calendar?token=__TOKEN__">↗ Xem lịch bận/rảnh trong Calendar</a></header>
+<div class="note-toolbar"><div class="growth-actions note-views" aria-label="Chế độ xem"><button data-view="board">▥ Bảng Sprint</button><button data-view="deadlines">☷ Bảng theo Sprint</button><button data-view="calendar">▦ Lịch hạn</button><button data-view="timeline">↦ Timeline</button><button data-view="stats">◫ Phân tích</button><button data-view="all">☰ Tất cả việc</button></div><div class="growth-actions note-tools"><input id="taskSearch" type="search" aria-label="Tìm công việc" placeholder="Tìm công việc…"><select data-choice id="taskFilter" aria-label="Lọc trạng thái"><option value="">Mọi trạng thái</option><option value="open">Chưa hoàn thành</option><option value="done">Đã hoàn thành</option><option value="late">Quá hạn</option></select></div></div>
+<div class="note-settings-bar"><div class="growth-actions note-sub-left"><div id="boardModeControls" class="growth-actions note-sub-mode"></div><button type="button" data-view="notes">Ghi chú</button><button type="button" class="primary" id="addTask">＋ Thêm việc</button></div><div class="growth-actions note-sub-right"><button type="button" id="noteSettings">⚙ Cài đặt Note</button><button type="button" data-view="trash">♲ Thùng rác</button></div></div><p id="noteStatus" class="growth-status" role="status"></p><section id="noteContent"></section>
+<aside id="taskDialog" class="note-side" aria-labelledby="dialogTitle" hidden><div class="note-side-top"><div class="growth-actions"><button type="button" id="closeTask" aria-label="Đóng chi tiết">»</button><button type="button" id="expandTask" aria-pressed="false" aria-label="Mở rộng chi tiết">⤢</button></div><span class="muted">Riêng tư</span></div><h2 id="dialogTitle" class="growth-kicker">Công việc</h2><form id="taskForm" class="growth-form">
+<div id="taskCover" class="note-cover" hidden aria-hidden="true"></div>
+<div class="note-task-appearance">
+  <button type="button" id="coverButton" class="note-appearance-trigger" aria-haspopup="dialog" aria-expanded="false">Thêm ảnh bìa</button>
+  <button type="button" id="iconButton" class="note-appearance-trigger" aria-label="Đổi biểu tượng" aria-haspopup="dialog" aria-expanded="false"><span id="taskIcon" aria-hidden="true"></span></button>
+</div>
+<input type="hidden" name="icon"><input type="hidden" name="cover">
+<input hidden id="uploadIcon" type="file" accept="image/jpeg,image/png,image/webp"><input hidden id="uploadCover" type="file" accept="image/jpeg,image/png,image/webp">
+<div id="noteAppearance" class="note-appearance-menu" popover="auto" role="dialog"></div>
+<div class="note-task-heading"><input aria-label="Tên công việc" name="title" maxlength="200" required placeholder="Tên công việc"></div>
+<div class="note-fields note-quick"><div><label for="pick-status">Trạng thái</label><input type="hidden" name="status"><button type="button" id="pick-status" data-picker="status" aria-haspopup="dialog">Chọn</button></div>
+<div><label for="pick-priority">Ưu tiên</label><input type="hidden" name="priority"><button type="button" id="pick-priority" data-picker="priority" aria-haspopup="dialog">Chọn</button></div>
+<div><label for="pick-sprint">Sprint</label><input type="hidden" name="sprint"><button type="button" id="pick-sprint" data-picker="sprint" aria-haspopup="dialog">Chọn</button></div>
+<label>Ngày bắt đầu<input data-choice name="start_date" type="date"></label></div>
+<div class="growth-kicker note-prop-heading">Thuộc tính</div><div class="note-props">
+<label>Ngày hạn<input data-choice name="due_date" type="date"></label>
+<label>Giờ dự kiến<input name="estimated" type="text" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="00:00"></label><label>Giờ thực tế<input name="actual" type="text" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="00:00"></label>
+<label>Người phụ trách<input name="assignee" maxlength="80"></label>
+<label>Nhóm / môn học<input name="category" maxlength="50" placeholder="Ví dụ: Toán"></label><label>Loại việc<input name="task_type" maxlength="40" placeholder="Ví dụ: Bài tập"></label>
+<div class="note-tags-row"><label for="pick-tags">Tags</label><input type="hidden" name="tags"><button type="button" id="pick-tags" data-picker="tags" aria-haspopup="dialog">Chọn tags</button></div>
+<label>Phụ thuộc<input name="dependencies" maxlength="300" placeholder="Việc hoặc tài liệu cần có trước"></label>
+</div>
+<label class="note-body-field">Nội dung công việc<textarea name="details" maxlength="1200" placeholder="Viết nội dung, các bước cần làm hoặc tài liệu…"></textarea></label>
+<details><summary>＋ Thuộc tính bổ sung</summary><label>Mỗi dòng một thuộc tính<textarea name="properties" maxlength="800" placeholder="Ví dụ: Mức độ khó: Vừa"></textarea></label></details>
+<p id="taskError" role="status"></p><div class="growth-actions note-save"><button class="primary" id="saveTask">Lưu công việc</button></div></form>
+<section id="taskComments" hidden><h3>Ghi chú cập nhật</h3><div id="commentList"></div><form id="commentForm" class="growth-form"><label>Thêm ghi chú riêng<input id="commentText" maxlength="600" required></label><div><button type="submit">Thêm ghi chú</button></div></form></section></aside>
+<div id="notePicker" popover="auto" role="dialog" aria-label="Chọn tùy chọn"></div>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle"><form id="settingsForm" class="growth-form"><h2 id="settingsTitle">Cài đặt Note</h2><div class="growth-actions"><button type="button" data-settings="view">Bố cục</button><button type="button" data-settings="status">Trạng thái</button><button type="button" data-settings="priority">Ưu tiên</button><button type="button" data-settings="tags">Tags</button></div><div id="settingsFields" class="growth-form"></div><p id="settingsError" role="status"></p><div class="growth-actions"><button type="button" id="closeSettings">Đóng</button><button type="submit" class="primary">Lưu cài đặt</button></div></form></dialog>
+</main><script type="application/json" id="noteData">__DASHBOARD_DATA__</script></body></html>

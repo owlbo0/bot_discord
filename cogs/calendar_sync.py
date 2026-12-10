@@ -110,6 +110,9 @@ class CalendarSync(commands.Cog):
         """Automatically sync calendar feed every 30 minutes."""
         try:
             async with connection() as db:
+                enabled = await get_setting(db, "calendar_auto_sync_enabled")
+                if enabled == "0":
+                    return
                 saved_url = await get_setting(db, "calendar_ics_url")
                 url = saved_url or DEFAULT_CALENDAR_URL
 
@@ -206,8 +209,12 @@ class CalendarBoardView(discord.ui.View):
         row=0,
     )
     async def btn_open_calendar(self, interaction: discord.Interaction, button: discord.ui.Button):
-        from cogs.panel_hub import handle_calendar
-        await handle_calendar(interaction)
+        from web.dashboard import async_create_page_view
+        await interaction.response.send_message(
+            "Nhấn nút bên dưới để mở Calendar cá nhân:",
+            view=await async_create_page_view(interaction.user.id, only="calendar"),
+            ephemeral=True,
+        )
 
     @discord.ui.button(
         label="Dashboard",
@@ -216,10 +223,10 @@ class CalendarBoardView(discord.ui.View):
         row=0,
     )
     async def btn_open_dashboard(self, interaction: discord.Interaction, button: discord.ui.Button):
-        from web.dashboard import create_page_view
+        from web.dashboard import async_create_page_view
         await interaction.response.send_message(
             "Nhấn nút bên dưới để mở Dashboard cá nhân:",
-            view=create_page_view(interaction.user.id, only="dashboard"),
+            view=await async_create_page_view(interaction.user.id, only="dashboard"),
             ephemeral=True,
         )
 

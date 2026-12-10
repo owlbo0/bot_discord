@@ -7,4 +7,6 @@ aiohttp>=3.9
 edge-tts>=6.1
 yt-dlp>=2024.1.0
 PyNaCl>=1.5
+icalendar>=6.1,<8
+recurring-ical-events>=3.5,<4
 

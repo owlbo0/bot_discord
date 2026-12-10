@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Translate · Xyallia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Mali:wght@600;700&family=Noto+Serif:ital,wght@0,400;0,600;0,700;1,400&family=STIX+Two+Text:ital,wght@0,400;0,600;0,700;1,400;1,600&display=swap">
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/translate.css?v=14">
+  <script src="/theme.js" defer></script>
+</head>
+<body class="tr-studio">
+  <nav class="nav">
+    <a href="/dashboard?token=__TOKEN__">Dashboard</a>
+    <a href="/streak?token=__TOKEN__">Streak</a>
+    <a href="/calendar?token=__TOKEN__">Calendar</a>
+    <a href="/record?token=__TOKEN__">Ghi nhận</a>
+    <a href="/meal?token=__TOKEN__">Thực đơn</a>
+    <a href="/guide?token=__TOKEN__">Hướng dẫn</a>
+  </nav>
+
+  <main class="tr-shell">
+    <!-- Compact Uncluttered Top Bar (Settings moved to Cài đặt!) -->
+    <header class="tr-topbar">
+      <div class="tr-topbar-row">
+        <div class="tr-brand-head">
+          <h1 class="tr-page-title">Translate</h1>
+        </div>
+        <div class="tr-topbar-right">
+          <span class="tr-user-slot" data-xy-user-slot></span>
+          <button type="button" class="tr-settings-icon-btn" id="btnOpenTrSettings" title="Cài đặt Dịch thuật" aria-label="Cài đặt Dịch thuật">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="17" height="17"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="tr-mode-strip" id="trModeTabs" role="tablist" aria-label="Chế độ dịch">
+        <button type="button" class="tr-pill-tab is-active" data-tab="text" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
+          <span>Văn bản</span>
+        </button>
+        <button type="button" class="tr-pill-tab" data-tab="pdf" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+          <span>Dịch file</span>
+        </button>
+        <button type="button" class="tr-pill-tab" data-tab="video" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2.5"/><polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none"/></svg>
+          <span>Học qua Video</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- TAB 1: CHAT-STYLE CONVERSATIONAL TRANSLATOR -->
+    <section class="tr-panel tr-chat-panel" id="panelText">
+      <div class="tr-chat-wrap">
+        <div class="tr-chat-feed" id="trChatFeed">
+          <div class="tr-chat-empty" id="trChatEmpty">
+            <div class="tr-chat-empty-ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="28" height="28"><path d="M5 8l6 6"/><path d="M4 14l6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="M22 22l-5-10-5 10"/><path d="M14 18h6"/></svg>
+            </div>
+            <h2>Dịch nhanh dạng trò chuyện</h2>
+            <p>Gõ câu hoặc dán đoạn văn bên dưới (ví dụ <code>hello</code>) để nhận ngay bản dịch chuẩn văn phong, đối chiếu song ngữ từng câu và bấm vào từ bất kỳ để mở <strong>Định nghĩa AI</strong>.</p>
+          </div>
+        </div>
+
+        <!-- Bottom Chat Composer -->
+        <div class="tr-chat-composer">
+          <textarea id="trSourceInput" class="tr-composer-ta" rows="2" placeholder="Nhập câu hoặc đoạn văn cần dịch... (Enter để dịch ngay · Shift + Enter để xuống dòng)"></textarea>
+          <div class="tr-composer-foot">
+            <div class="tr-composer-left">
+              <label class="tr-check-inline" title="Hiển thị đối chiếu song ngữ từng câu ngay bên dưới bản dịch">
+                <input type="checkbox" id="chkBilingualMode" checked>
+                <span>Song ngữ từng câu</span>
+              </label>
+              <button type="button" class="tr-mini-btn" id="btnClearChat" title="Xóa lịch sử dịch">Xóa lịch sử</button>
+              <span class="tr-muted" id="trCharCount">0 ký tự</span>
+            </div>
+            <div class="tr-composer-right">
+              <span class="tr-status" id="trTextStatus"></span>
+              <button type="button" class="tr-btn is-primary tr-send-btn" id="btnTranslateText" title="Dịch ngay (Enter)">
+                <span>Dịch</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" width="15" height="15"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: UNIVERSAL MULTI-FORMAT DOCUMENT, EBOOK & MANGA VISION OCR TRANSLATOR -->
+    <section class="tr-panel tr-pdf-panel" id="panelPdf" hidden>
+      <div class="tr-autohide-bar-wrap" id="pdfBarWrap">
+        <div class="tr-bar-reveal-zone" aria-hidden="true"><span></span></div>
+        <div class="tr-pdf-bar">
+        <div class="tr-pdf-group">
+          <div class="tr-hamb-wrap" id="pdfBarMenuWrap">
+            <button type="button" class="tr-hamb-btn" id="btnPdfBarMenu" title="Tùy chọn tệp, kiểu dịch & xuất file" aria-label="Menu Dịch file" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" width="17" height="17"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+            </button>
+            <div class="tr-hamb-menu" id="pdfBarMenu" hidden>
+              <div class="tr-hamb-sec-lbl">Tệp &amp; Ảnh</div>
+              <button type="button" class="tr-hamb-item is-primary" id="btnPickPdf">Mở file / Ảnh</button>
+              <button type="button" class="tr-hamb-item" id="btnPickImgFolder" title="Chọn cả thư mục chứa các trang ảnh truyện tranh (JPG/PNG/WEBP)">Thư mục ảnh</button>
+              <div class="tr-hamb-doc-only" id="pdfMenuDocActions" hidden>
+                <div class="tr-hamb-div"></div>
+                <div class="tr-hamb-sec-lbl">Kiểu dịch &amp; Hiển thị</div>
+                <button type="button" class="tr-hamb-item" id="btnPdfProfilePick" title="Chọn chế độ dịch: Khoa học, Toán, Y khoa, Sơ đồ hoặc Truyện tranh / Ảnh Scan (Vision OCR)">
+                  <span id="pdfProfileBadge">Kiểu dịch: Khoa học &amp; Kỹ thuật ▾</span>
+                </button>
+                <div class="tr-seg tr-hamb-seg" id="pdfViewModeSeg">
+                  <button type="button" class="tr-seg-btn is-active" data-vmode="layout" title="Chữ dịch nằm đúng vị trí bóng thoại / chữ gốc trên trang">Đè trang gốc</button>
+                  <button type="button" class="tr-seg-btn" data-vmode="reflow" title="Giữ nguyên ảnh & công thức toán, giữ đúng font/cấu trúc, tự giãn số trang — không đè chữ lên ảnh">Tài liệu Reflow</button>
+                  <button type="button" class="tr-seg-btn" data-vmode="cards" title="Hiển thị từng đoạn / câu thoại gốc và dịch tách rõ để dễ đọc và sao chép">Đọc 2 cột chữ</button>
+                </div>
+                <div class="tr-hamb-div"></div>
+                <div class="tr-hamb-sec-lbl">Dịch &amp; Xuất</div>
+                <button type="button" class="tr-hamb-item" id="btnBatchModal">Dịch nhiều trang</button>
+                <button type="button" class="tr-hamb-item" id="btnExportPagePng" hidden title="Tải ảnh trang đã dịch (PNG chất lượng cao)">Tải ảnh PNG</button>
+                <button type="button" class="tr-hamb-item is-primary" id="btnExportReflowPdf" title="Xuất tài liệu dịch Reflow hoàn chỉnh (giữ nguyên hình ảnh, công thức toán, tự giãn trang — bấm In / Lưu PDF)">Xuất PDF (Reflow)</button>
+                <button type="button" class="tr-hamb-item" id="btnExportPdfHtml" title="Xuất bảng song ngữ gốc — dịch dạng HTML">Xuất HTML song ngữ</button>
+                <div class="tr-hamb-div"></div>
+                <button type="button" class="tr-hamb-item is-danger" id="btnCloseDocFile" title="Đóng tài liệu đang lưu và quay về màn hình chọn tệp">Đóng tệp hiện tại</button>
+              </div>
+            </div>
+          </div>
+          <span class="tr-pdf-filename" id="pdfFileName">Chưa chọn tệp</span>
+        </div>
+
+        <div class="tr-pdf-group" id="pdfNavControls" hidden>
+          <button type="button" class="tr-mini-btn" id="btnPrevPage" title="Trang trước">‹</button>
+          <span class="tr-page-indicator">
+            <input type="number" id="pdfPageInput" min="1" value="1" aria-label="Số trang">
+            <span>/ <strong id="pdfTotalPages">0</strong></span>
+          </span>
+          <button type="button" class="tr-mini-btn" id="btnNextPage" title="Trang sau">›</button>
+          <span class="tr-div"></span>
+          <button type="button" class="tr-mini-btn" id="btnPdfZoomOut" title="Thu nhỏ (Ctrl -)">-</button>
+          <button type="button" class="tr-mini-btn" id="btnPdfZoomReset" title="Đặt 100% (Ctrl 0)">100%</button>
+          <button type="button" class="tr-mini-btn" id="btnPdfZoomIn" title="Phóng to (Ctrl +)">+</button>
+        </div>
+
+        <div class="tr-pdf-group" id="pdfActionControls" hidden>
+          <label class="tr-check-inline" title="Cuộn 2 bên đồng bộ cùng lúc">
+            <input type="checkbox" id="chkSyncScroll" checked>
+            <span>Cuộn cùng nhau</span>
+          </label>
+          <button type="button" class="tr-btn is-primary" id="btnTranslatePage">Dịch trang này</button>
+        </div>
+        </div>
+      </div>
+
+      <div class="tr-batch-strip" id="pdfBatchStrip" hidden>
+        <span id="pdfBatchText">Đang dịch...</span>
+        <div class="tr-progress-track"><div class="tr-progress-fill" id="pdfBatchFill"></div></div>
+        <button type="button" class="tr-mini-btn is-danger" id="btnStopBatch">Dừng</button>
+      </div>
+
+      <div class="tr-pdf-setup" id="pdfDropzone">
+        <div class="tr-setup-grid">
+          <div class="tr-setup-drop">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="M9 15l3-3 3 3"/></svg>
+            <h2>Dịch Tài liệu, eBook &amp; Truyện tranh song song</h2>
+            <p>Hỗ trợ đa định dạng: <strong>PDF · DOCX · LaTeX (.tex)</strong> · <strong>EPUB · KEPUB</strong> · <strong>Truyện tranh CBZ / ZIP / JPG / PNG / WEBP (Vision OCR bóng thoại)</strong> · <strong>TXT · MD · HTML</strong>.</p>
+            <div class="tr-card-actions" style="justify-content:center;flex-wrap:wrap">
+              <button type="button" class="tr-btn is-primary tr-btn-lg" id="btnPickPdfBig">Chọn file / nhiều ảnh hoặc kéo thả</button>
+              <button type="button" class="tr-btn tr-btn-lg" id="btnPickImgFolderBig">Chọn thư mục ảnh truyện</button>
+            </div>
+          </div>
+
+          <div class="tr-setup-profiles">
+            <div class="tr-setup-label">Bước 1 · Chọn kiểu tài liệu / truyện bạn sắp dịch:</div>
+            <div class="tr-profile-cards" id="inlineProfileCards"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tr-pdf-split" id="pdfSplit" hidden>
+        <div class="tr-pdf-pane">
+          <div class="tr-pane-head">
+            <span id="pdfLeftTitle">Bản gốc</span>
+            <small class="tr-muted">Rê chuột đối chiếu · Nhấn đúp để tra Định nghĩa AI</small>
+          </div>
+          <div class="tr-pane-scroller" id="pdfLeftScroller">
+            <div class="tr-page-stage" id="pdfOrigStage">
+              <canvas id="pdfOrigCanvas"></canvas>
+              <div class="tr-orig-layer" id="pdfOrigLayer"></div>
+            </div>
+            <div class="tr-doc-stage" id="docOrigStage" hidden></div>
+          </div>
+        </div>
+
+        <div class="tr-pdf-pane">
+          <div class="tr-pane-head">
+            <span id="pdfRightTitle">Bản dịch (Đè lên trang gốc)</span>
+            <span class="tr-status" id="pdfStatus">Sẵn sàng</span>
+          </div>
+          <div class="tr-pane-scroller" id="pdfRightScroller">
+            <div class="tr-page-stage" id="pdfTransStage">
+              <canvas id="pdfTransCanvas"></canvas>
+              <div class="tr-trans-layer" id="pdfTransLayer"></div>
+              <div class="tr-untranslated-banner" id="pdfUntransBanner">
+                <p id="pdfBannerText">Trang này chưa được dịch. Nhấn nút bên dưới để AI dịch toàn trang theo văn phong và chế độ bạn đã chọn.</p>
+                <div class="tr-card-actions">
+                  <button type="button" class="tr-btn is-primary" id="btnTranslatePageInline">Dịch trang này ngay</button>
+                </div>
+              </div>
+            </div>
+            <div class="tr-cards-stage" id="pdfCardsStage" hidden></div>
+            <div class="tr-reflow-stage" id="pdfReflowStage" hidden></div>
+            <div class="tr-doc-stage" id="docTransStage" hidden></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: VIDEO BILINGUAL LEARNING THEATER (Layout: Left Video + Practice | Right 2x3 Modes + Transcript) -->
+    <section class="tr-panel tr-video-panel" id="panelVideo" hidden>
+      <div class="tr-autohide-bar-wrap" id="vidBarWrap">
+        <div class="tr-bar-reveal-zone" aria-hidden="true"><span></span></div>
+        <div class="tr-vid-bar">
+        <div class="tr-vid-url-group">
+          <input type="url" id="vidYtUrl" class="tr-vid-input" placeholder="Dán link YouTube (youtube.com/watch?v=... hoặc youtu.be/...) để lấy phụ đề JSON tự động">
+          <button type="button" class="tr-btn is-primary" id="btnLoadYt">Tải YouTube</button>
+        </div>
+        <div class="tr-vid-actions">
+          <div class="tr-hamb-wrap is-right" id="vidBarMenuWrap">
+            <button type="button" class="tr-hamb-btn" id="btnVidBarMenu" title="Mở video máy, nạp .SRT/.VTT, AI phụ đề & xuất .SRT" aria-label="Menu Video" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" width="17" height="17"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+            </button>
+            <div class="tr-hamb-menu" id="vidBarMenu" hidden>
+              <div class="tr-hamb-sec-lbl">Nguồn &amp; Phụ đề</div>
+              <button type="button" class="tr-hamb-item" id="btnPickLocalVid" title="Mở file MP4/WebM/MP3 trực tiếp trên máy (không upload video lên server)">Mở video máy</button>
+              <button type="button" class="tr-hamb-item" id="btnPickSubFile" title="Nạp file phụ đề .SRT hoặc .VTT đi kèm">+ File .SRT/.VTT</button>
+              <button type="button" class="tr-hamb-item" id="btnAiTranscribeVid" hidden title="Tách âm thanh nhẹ ngay trên máy để AI nghe phiên âm & dịch song ngữ">AI nghe tạo phụ đề</button>
+              <button type="button" class="tr-hamb-item is-primary" id="btnTranslateSubs" hidden>Dịch phụ đề AI</button>
+              <button type="button" class="tr-hamb-item" id="btnExportSrt" hidden title="Xuất file phụ đề song ngữ .SRT">Xuất .SRT</button>
+            </div>
+          </div>
+        </div>
+        </div>
+      </div>
+
+      <div class="tr-batch-strip" id="vidProgressStrip" hidden>
+        <span id="vidProgressText">Đang xử lý...</span>
+        <div class="tr-progress-track"><div class="tr-progress-fill" id="vidProgressFill"></div></div>
+        <button type="button" class="tr-mini-btn is-danger" id="btnStopVidJob">Dừng</button>
+      </div>
+
+      <div class="tr-vid-setup" id="vidSetup">
+        <div class="tr-vid-setup-grid">
+          <div class="tr-setup-drop tr-vid-card-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4" width="20" height="16" rx="2.5"/><polygon points="10 9 16 12 10 15 10 9" fill="currentColor" stroke="none"/></svg>
+            <h2>Học ngoại ngữ qua YouTube &amp; Video máy</h2>
+            <p>Lấy tự động <strong>phụ đề JSON từ YouTube</strong> hoặc mở <strong>video trên máy (0 MB tải lên server)</strong>, luyện đủ 6 chế độ: <strong>Phụ đề · Shadowing · Chính tả · Điền từ · Quiz · Trò chuyện AI</strong>.</p>
+            <div class="tr-card-actions" style="justify-content:center;flex-wrap:wrap">
+              <button type="button" class="tr-btn is-primary tr-btn-lg" id="btnPickLocalVidBig">Chọn video từ máy (MP4 / WebM / MP3)</button>
+              <button type="button" class="tr-btn tr-btn-lg" id="btnTrySampleYt">Thử mẫu YouTube TED</button>
+            </div>
+          </div>
+
+          <div class="tr-vid-modes-preview">
+            <div class="tr-setup-label">6 chế độ học tương tác gắn ngay bên phải video:</div>
+            <div class="tr-vid-mode-info">
+              <strong>Phụ đề &amp; Shadowing (Lặp lại + Sóng micro)</strong>
+              <small>Xem phụ đề song ngữ, bấm từng từ tra Định nghĩa AI, hoặc bật micro tròn đập theo nhịp giọng nói để luyện phát âm.</small>
+            </div>
+            <div class="tr-vid-mode-info">
+              <strong>Chính tả &amp; Điền từ (Gõ trực tiếp lên gạch chân)</strong>
+              <small>Gõ thẳng lên dòng gạch chân màu tím (không cần khung nhập), nhấn <code>Tab</code> nghe lại và <code>Enter</code> kiểm tra tức thì.</small>
+            </div>
+            <div class="tr-vid-mode-info">
+              <strong>Quiz &amp; Trò chuyện AI theo nội dung video</strong>
+              <small>Trắc nghiệm nhanh từ lời thoại video và hỏi đáp trực tiếp cùng AI gia sư ngay trên cảnh đang xem.</small>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Video Theater Workspace (Left: Video + Practice + Transport | Right: 2x3 Mode Grid + Transcript) -->
+      <div class="tr-vid-theater" id="vidTheater" hidden>
+        <div class="tr-vid-main">
+          <div class="tr-vid-head">
+            <div class="tr-vid-meta">
+              <strong id="vidTitle">Chưa mở video</strong>
+              <small class="tr-muted" id="vidChannel"></small>
+            </div>
+            <span class="tr-status" id="vidStatus"></span>
+          </div>
+
+          <div class="tr-vid-stage-body">
+            <div class="tr-vid-player-wrap">
+              <div id="vidYtHost" class="tr-vid-yt-host" hidden></div>
+              <video id="vidLocalPlayer" class="tr-vid-local" controls playsinline hidden></video>
+            </div>
+
+            <!-- Interactive Practice Stage Directly Below Video -->
+            <div class="tr-vid-practice" id="vidPracticeArea">
+              <!-- Mode 1: Phụ đề (Watch & Listen) -->
+              <div class="tr-vp-watch" id="vpWatchView">
+                <div class="tr-vp-src" id="vpWatchSrc">Nhấn phát để bắt đầu học cùng phụ đề song ngữ...</div>
+                <div class="tr-vp-dst" id="vpWatchDst"></div>
+              </div>
+
+              <!-- Mode 2: Shadowing (Pulsing Circular Mic + Post-Speech Replay & Score) -->
+              <div class="tr-vp-shadow" id="vpShadowView" hidden>
+                <div class="tr-vp-src" id="vpShadowSrc"></div>
+                <div class="tr-vp-dst" id="vpShadowDst"></div>
+                <div class="tr-mic-stage">
+                  <div class="tr-mic-rings" id="shadowMicRings">
+                    <span class="tr-mic-ring r3"></span>
+                    <span class="tr-mic-ring r2"></span>
+                    <span class="tr-mic-ring r1"></span>
+                    <button type="button" class="tr-mic-btn" id="btnShadowRecord" title="Nhấn để bắt đầu / dừng nói theo" aria-label="Nhấn để nói theo">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="26" height="26"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/><line x1="9" y1="21" x2="15" y2="21"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="tr-shadow-post" id="shadowPostRow" hidden>
+                  <button type="button" class="tr-btn tr-ico-text-btn" id="btnShadowReplaySelf">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.36 5.64a9 9 0 0 1 0 12.73"/></svg>
+                    <span>Nghe lại giọng mình</span>
+                  </button>
+                  <span class="tr-shadow-score" id="shadowScoreBadge">0%</span>
+                </div>
+                <div class="tr-shadow-diff" id="shadowDiffBox">Nhấn micro tròn và đọc theo câu mẫu.</div>
+              </div>
+
+              <!-- Mode 3: Chính tả (Direct Inline Typing on Purple Underlines — NO Input Box!) -->
+              <div class="tr-vp-dict" id="vpDictView" hidden>
+                <div class="tr-dict-slots is-interactive" id="dictSlots" tabindex="0" title="Bấm vào đây và gõ trực tiếp lên gạch chân"></div>
+                <input type="text" id="dictHiddenInput" class="tr-dict-hidden-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Gõ chính tả trực tiếp">
+                <div class="tr-vp-dst" id="vpDictDst"></div>
+                <div class="tr-dict-feedback" id="dictFeedback"></div>
+                <div class="tr-dict-tips">Gõ trực tiếp lên gạch chân tím · <code>Tab</code> nghe lại · <code>Enter</code> kiểm tra / qua câu · <code>💡</code> gợi ý từ</div>
+              </div>
+
+              <!-- Mode 4: Điền từ (Inline Cloze Blanks) -->
+              <div class="tr-vp-cloze" id="vpClozeView" hidden>
+                <div class="tr-dict-slots is-interactive" id="clozeSlots" tabindex="0" title="Bấm vào chỗ trống và gõ trực tiếp"></div>
+                <input type="text" id="clozeHiddenInput" class="tr-dict-hidden-input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Điền từ còn thiếu">
+                <div class="tr-vp-dst" id="vpClozeDst"></div>
+                <div class="tr-dict-feedback" id="clozeFeedback"></div>
+                <div class="tr-dict-tips">Gõ trực tiếp từ còn thiếu vào gạch chân tím · <code>Tab</code> nghe lại · <code>Enter</code> kiểm tra</div>
+              </div>
+
+              <!-- Mode 5: Quiz (Multiple-Choice Comprehension from Video Cues) -->
+              <div class="tr-vp-quiz" id="vpQuizView" hidden>
+                <div class="tr-quiz-head">
+                  <span class="tr-muted" id="quizMetaText">Nghe câu đang phát và chọn nghĩa đúng nhất:</span>
+                  <span class="tr-shadow-score" id="quizScorePill">Điểm: 0/0</span>
+                </div>
+                <div class="tr-vp-src" id="quizPromptSrc" style="font-size:17px"></div>
+                <div class="tr-quiz-opts" id="quizOptionsGrid"></div>
+                <div class="tr-dict-feedback" id="quizFeedback"></div>
+              </div>
+
+              <!-- Mode 6: Trò chuyện AI (Contextual Video Tutor Chat) -->
+              <div class="tr-vp-vchat" id="vpVchatView" hidden>
+                <div class="tr-vchat-feed" id="vchatFeed">
+                  <div class="tr-muted" style="font-size:12.5px">Hỏi bất kỳ điều gì về ngữ pháp, thành ngữ trong câu đang xem hoặc tập đối đáp với AI gia sư!</div>
+                </div>
+                <div class="tr-vchat-input-row">
+                  <input type="text" id="vchatInput" class="tr-vid-input" placeholder="Hỏi về câu này hoặc tập nói chuyện bằng tiếng Anh... (Enter để gửi)">
+                  <button type="button" class="tr-btn is-primary" id="btnVchatSend">Gửi</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Trancy-Style Clean Video Control Dock (No -10s/+10s/Speed bloat, native Xyallia UI) -->
+          <div class="tr-vid-dock">
+            <div class="tr-dock-group">
+              <button type="button" class="tr-dock-btn is-play" id="btnDockPlay" title="Phát / Tạm dừng">
+                <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              </button>
+              <button type="button" class="tr-dock-btn" id="btnDockPrev" title="Câu trước">
+                <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><rect x="4" y="5" width="2.5" height="14" rx="1"/><polygon points="20 5 9 12 20 19 20 5"/></svg>
+              </button>
+              <button type="button" class="tr-dock-btn" id="btnDockNext" title="Câu tiếp theo">
+                <svg viewBox="0 0 24 24" fill="currentColor" width="14" height="14"><polygon points="4 5 15 12 4 19 4 5"/><rect x="17.5" y="5" width="2.5" height="14" rx="1"/></svg>
+              </button>
+              <button type="button" class="tr-dock-btn" id="btnDockLoopCue" title="Lặp lại câu hiện tại">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>
+              </button>
+              <div class="tr-dock-time-pill">
+                <span id="vidTimeLabel">00:00 / 00:00</span>
+                <button type="button" class="tr-dock-ab-btn" id="btnDockAB" title="Đánh dấu lặp đoạn A–B">AB</button>
+              </div>
+            </div>
+
+            <div class="tr-dock-group tr-dock-right">
+              <button type="button" class="tr-dock-btn" id="btnDockHint" hidden title="Gợi ý thêm từ (Chính tả / Điền từ)">💡</button>
+              <button type="button" class="tr-dock-btn" id="btnDockMute" title="Bật / Tắt tiếng video">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.36 5.64a9 9 0 0 1 0 12.73"/></svg>
+              </button>
+
+              <!-- CC Display Popover: Gốc (Hiện / Mờ / Ẩn) & Dịch (Hiện / Mờ / Ẩn) -->
+              <div class="tr-cc-pop-wrap">
+                <button type="button" class="tr-dock-btn is-on" id="btnDockCcPop" title="Hiển thị phụ đề (Hiện / Mờ / Ẩn)">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><rect x="2" y="5" width="18" height="14" rx="2.5"/><path d="M9.5 10.2a2 2 0 1 0 0 3.6"/><path d="M14.5 10.2a2 2 0 1 0 0 3.6"/><path d="M20 3l.8 2.2L23 6l-2.2.8L20 9l-.8-2.2L17 6l2.2-.8L20 3z" fill="currentColor" stroke="none"/></svg>
+                </button>
+                <div class="tr-cc-popover" id="vidCcPopover" hidden>
+                  <div class="tr-cc-sec">
+                    <div class="tr-cc-label">Gốc</div>
+                    <div class="tr-cc-grid" data-cc-group="src">
+                      <button type="button" class="tr-cc-opt is-active" data-cc-mode="show">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <span>Hiện</span>
+                      </button>
+                      <button type="button" class="tr-cc-opt" data-cc-mode="blur">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16V4z" fill="currentColor" stroke="none" opacity="0.45"/></svg>
+                        <span>Mờ</span>
+                      </button>
+                      <button type="button" class="tr-cc-opt" data-cc-mode="hide">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                        <span>Ẩn</span>
+                      </button>
+                    </div>
+                  </div>
+                  <div class="tr-cc-sec">
+                    <div class="tr-cc-label">Dịch</div>
+                    <div class="tr-cc-grid" data-cc-group="dst">
+                      <button type="button" class="tr-cc-opt is-active" data-cc-mode="show">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <span>Hiện</span>
+                      </button>
+                      <button type="button" class="tr-cc-opt" data-cc-mode="blur">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16V4z" fill="currentColor" stroke="none" opacity="0.45"/></svg>
+                        <span>Mờ</span>
+                      </button>
+                      <button type="button" class="tr-cc-opt" data-cc-mode="hide">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                        <span>Ẩn</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- AI Sentence Analysis Sparkle Button -->
+              <button type="button" class="tr-dock-btn" id="btnDockAiAnalyze" title="AI Phân tích câu">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Sidebar: 2x3 Mode Grid (Image 6 + Image 9 Layout!) + Search + Transcript -->
+        <aside class="tr-vid-sidebar">
+          <div class="tr-vmode-grid" id="vidModeGrid" role="tablist" aria-label="Chế độ học video">
+            <button type="button" class="tr-vmode-btn is-active" data-vlearn="watch">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 12h4"/><path d="M13 12h4"/><path d="M7 15h10"/></svg>
+              <span>Phụ đề</span>
+            </button>
+            <button type="button" class="tr-vmode-btn" data-vlearn="shadow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              <span>Shadowing</span>
+            </button>
+            <button type="button" class="tr-vmode-btn" data-vlearn="dictation">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01"/><path d="M10 10h.01"/><path d="M14 10h.01"/><path d="M18 10h.01"/><path d="M8 14h8"/></svg>
+              <span>Chính tả</span>
+            </button>
+            <button type="button" class="tr-vmode-btn" data-vlearn="cloze">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M4 17h16"/><path d="M6 13v2"/><path d="M18 13v2"/></svg>
+              <span>Điền từ</span>
+            </button>
+            <button type="button" class="tr-vmode-btn" data-vlearn="quiz">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 1.5-2.5 2-2.5 3.5"/><line x1="12" y1="16.5" x2="12.01" y2="16.5"/></svg>
+              <span>Quiz</span>
+            </button>
+            <button type="button" class="tr-vmode-btn" data-vlearn="chat">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span>Trò chuyện</span>
+            </button>
+          </div>
+
+          <div class="tr-vside-controls">
+            <input type="search" id="vidSubSearch" class="tr-search" style="flex:1 1 auto;min-width:0" placeholder="Tìm trong lời thoại...">
+            <button type="button" class="tr-mini-btn" id="btnSideVocab" title="Xem toàn bộ từ vựng trong video (Đã lưu / Đang học / Tất cả)">Từ vựng</button>
+            <button type="button" class="tr-mini-btn is-active" id="btnSideAutoScroll" title="Tự cuộn theo câu đang phát">Tự cuộn</button>
+          </div>
+
+          <div class="tr-vside-subhead" id="vidSubheadRow">
+            <div class="tr-vside-tabs" id="vidSideTabs">
+              <button type="button" class="tr-vside-tab is-active" data-vstab="all">Tất cả <em class="tr-badge" id="vidCueTotalBadge">0</em></button>
+              <button type="button" class="tr-vside-tab" data-vstab="saved">Đã lưu <em class="tr-badge" id="vidSavedCueBadge">0</em></button>
+            </div>
+            <small class="tr-muted">Bấm từ để tra nghĩa</small>
+          </div>
+
+          <div class="tr-vside-list" id="vidCueList"></div>
+
+          <div class="tr-vside-vocab-panel" id="vidVocabPanel" hidden>
+            <div class="tr-vocab-filter-row" id="vidVocabFilters">
+              <button type="button" class="tr-vocab-pill is-active" data-vfilter="saved"><span class="tr-vdot is-green"></span>Đã lưu <em id="vvSavedCount">0</em></button>
+              <button type="button" class="tr-vocab-pill" data-vfilter="learning"><span class="tr-vdot is-amber"></span>Đang học <em id="vvLearningCount">0</em></button>
+              <button type="button" class="tr-vocab-pill" data-vfilter="all">Tất cả <em id="vvAllCount">0</em></button>
+            </div>
+            <div class="tr-vocab-chip-grid" id="vidVocabGrid"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- TRANCY-STYLE RIGHT-SIDE DEEP AI DICTIONARY DRAWER -->
+  <aside class="tr-dict-drawer" id="trDictDrawer" hidden role="dialog" aria-label="Định nghĩa AI chuyên sâu">
+    <div class="tr-dd-topbar">
+      <div class="tr-dd-top-left">
+        <button type="button" class="tr-mini-btn" id="wpCloseBtn" title="Đóng (Esc)">×</button>
+        <strong id="wpDrawerTitle">Định nghĩa AI</strong>
+      </div>
+      <div class="tr-dd-top-right">
+        <button type="button" class="tr-mini-btn" id="wpMasterBtn" title="Đánh dấu đã thuộc">✓</button>
+        <button type="button" class="tr-mini-btn" id="wpSaveBtn" title="Lưu vào kho từ vựng">♡</button>
+      </div>
+    </div>
+
+    <div class="tr-dd-scroll">
+      <div class="tr-dd-hero">
+        <div class="tr-dd-title-row">
+          <h2 id="wpWord">loading</h2>
+          <span class="tr-tech-tag" id="wpTechTag" hidden>Thuật ngữ</span>
+        </div>
+        <div class="tr-dd-phonetics" id="wpPhoneticRow">
+          <button type="button" class="tr-ipa-btn" id="wpSpeakUk" title="Nghe phát âm giọng Anh (UK)">
+            <span class="tr-ipa-lang">UK</span>
+            <span class="tr-ipa-val" id="wpIpaUk">/.../</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.36 5.64a9 9 0 0 1 0 12.73"/></svg>
+          </button>
+          <button type="button" class="tr-ipa-btn" id="wpSpeakUs" title="Nghe phát âm giọng Mỹ (US)">
+            <span class="tr-ipa-lang">US</span>
+            <span class="tr-ipa-val" id="wpIpaUs">/.../</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.36 5.64a9 9 0 0 1 0 12.73"/></svg>
+          </button>
+        </div>
+        <div class="tr-dd-phonetics" id="wpSentSpeakRow" hidden>
+          <button type="button" class="tr-ipa-btn" id="wpSpeakSentence" title="Nghe phát âm cả câu">
+            <span class="tr-ipa-lang" id="wpSentTimeBadge">0:00</span>
+            <span class="tr-ipa-val">Nghe cả câu</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M18.36 5.64a9 9 0 0 1 0 12.73"/></svg>
+          </button>
+        </div>
+        <div class="tr-muted" id="wpBaseForm" style="font-size:12px"></div>
+      </div>
+
+      <div class="tr-dd-body" id="wpBody"></div>
+    </div>
+
+    <div class="tr-dd-footer">
+      <span class="tr-muted">Bên ngoài</span>
+      <div class="tr-dd-ext-links">
+        <a id="wpExtOxford" href="#" target="_blank" rel="noopener noreferrer">Oxford</a>
+        <a id="wpExtLongman" href="#" target="_blank" rel="noopener noreferrer">Longman</a>
+        <a id="wpExtCambridge" href="#" target="_blank" rel="noopener noreferrer">Cambridge</a>
+      </div>
+    </div>
+  </aside>
+
+  <!-- TRANSLATE SETTINGS DIALOG (Standalone fallback + synced with Xyallia Cài đặt) -->
+  <dialog class="tr-dialog tr-dialog-wide" id="trSettingsDialog">
+    <div class="tr-dlg-head">
+      <h3>Cài đặt Dịch thuật</h3>
+      <button type="button" class="tr-mini-btn" id="btnCloseTrSettings">×</button>
+    </div>
+    <p class="tr-muted" style="margin:0 0 12px">Đồng bộ tự động cho toàn bộ trang Translate và tính năng bôi đen dịch nhanh ở mọi mục khác (Thực đơn, Note, Study...).</p>
+    <div class="tr-settings-grid">
+      <div class="tr-settings-lang-row">
+        <label>Ngôn ngữ nguồn
+          <select id="trSrcLang" data-choice>
+            <option value="auto" selected>Tự động</option>
+            <option value="en">English</option>
+            <option value="vi">Tiếng Việt</option>
+            <option value="zh">中文</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+          </select>
+        </label>
+        <button type="button" class="tr-icon-btn" id="btnSwapLang" title="Đổi chiều ngôn ngữ" style="margin-bottom:2px">⇄</button>
+        <label>Ngôn ngữ đích
+          <select id="trDstLang" data-choice>
+            <option value="vi" selected>Tiếng Việt</option>
+            <option value="en">English</option>
+            <option value="zh">中文</option>
+            <option value="ja">日本語</option>
+            <option value="ko">한국어</option>
+            <option value="fr">Français</option>
+            <option value="de">Deutsch</option>
+          </select>
+        </label>
+      </div>
+      <label>Văn phong dịch
+        <select id="trTone" data-choice>
+          <option value="neutral" selected>Phổ thông / Trung tính</option>
+          <option value="academic">Chuyên gia / Học thuật</option>
+          <option value="formal">Trang trọng / Hành chính</option>
+          <option value="casual">Đời thường / Giao tiếp</option>
+          <option value="creative">Sáng tạo / Văn học</option>
+          <option value="slang">Tiếng lóng / Giới trẻ</option>
+        </select>
+      </label>
+      <label>Lĩnh vực chuyên ngành
+        <select id="trDomain" data-choice>
+          <option value="auto" selected>Tự động</option>
+          <option value="ai_ml">AI / Machine Learning</option>
+          <option value="cs_dev">CNTT / Lập trình</option>
+          <option value="medical">Y khoa / Giải phẫu</option>
+          <option value="math_science">Toán / Vật lý / Khoa học</option>
+          <option value="law_biz">Pháp lý / Kinh tế / Hành chính</option>
+          <option value="literature">Văn học / Đời sống / Game</option>
+        </select>
+      </label>
+    </div>
+    <label class="tr-check-inline" style="margin:12px 0 8px">
+      <input type="checkbox" id="chkKeepTerms" checked>
+      <span>Giữ thuật ngữ chuyên ngành gốc (Transformer, kernel, attention, CRISPR...)</span>
+    </label>
+    <label class="tr-check-inline" style="margin:0 0 12px">
+      <input type="checkbox" id="chkVidShowDst" checked>
+      <span>Hiển thị bản dịch phụ đề khi học qua Video (bỏ tích để chỉ xem phụ đề gốc)</span>
+    </label>
+    <label style="display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700">
+      <span>Thuật ngữ riêng (Glossary — mỗi dòng 1 quy tắc)</span>
+      <textarea id="glossaryInput" class="tr-textarea tr-glossary-ta" placeholder="Transformer = Transformer&#10;kernel = kernel&#10;overfitting = overfitting"></textarea>
+    </label>
+    <div class="tr-dlg-foot">
+      <button type="button" class="tr-btn is-primary" id="btnDoneTrSettings">Xong</button>
+    </div>
+  </dialog>
+
+  <!-- PDF PROFILE PICKER DIALOG -->
+  <dialog class="tr-dialog tr-dialog-wide" id="pdfProfileDialog">
+    <div class="tr-dlg-head">
+      <h3>Chọn kiểu tài liệu PDF để bảo toàn đúng bố cục</h3>
+      <button type="button" class="tr-mini-btn" id="btnCloseProfileDlg">×</button>
+    </div>
+    <p class="tr-muted" style="margin:0 0 10px">Mỗi loại tài liệu có cách bảo vệ công thức, đồ thị, hình giải phẫu y khoa hoặc sơ đồ hệ thống riêng để không bị chữ dịch làm hỏng hình.</p>
+    <div class="tr-profile-cards" id="modalProfileCards"></div>
+    <div class="tr-dlg-foot" style="margin-top:14px">
+      <button type="button" class="tr-btn is-primary" id="btnApplyProfileDlg">Áp dụng chế độ này</button>
+    </div>
+  </dialog>
+
+  <!-- BATCH PDF RANGE DIALOG -->
+  <dialog class="tr-dialog" id="batchDialog">
+    <div class="tr-dlg-head">
+      <h3>Dịch nhiều trang PDF</h3>
+      <button type="button" class="tr-mini-btn" id="btnCloseBatch">×</button>
+    </div>
+    <p class="tr-muted">AI sẽ dịch tuần tự từng trang, tự bỏ qua trang ảnh bìa không có chữ và truyền ngữ cảnh nối mạch giữa các trang.</p>
+    <div class="tr-batch-inputs">
+      <label>Từ trang <input type="number" id="batchFrom" min="1" value="1"></label>
+      <label>Đến trang <input type="number" id="batchTo" min="1" value="5"></label>
+    </div>
+    <div class="tr-dlg-foot">
+      <button type="button" class="tr-btn" id="btnCancelBatch">Hủy</button>
+      <button type="button" class="tr-btn is-primary" id="btnStartBatch">Bắt đầu dịch</button>
+    </div>
+  </dialog>
+
+  <input type="file" id="pdfFileInput" multiple accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.cbz,.zip,.cbr,.epub,.kepub,.docx,.tex,.md,.markdown,.txt,.html,.htm,.mobi,.azw3" hidden>
+  <input type="file" id="imgFolderInput" webkitdirectory multiple accept="image/*" hidden>
+  <input type="file" id="videoFileInput" accept="video/*,audio/*,.mp4,.webm,.mkv,.mov,.mp3,.m4a,.wav" hidden>
+  <input type="file" id="subFileInput" accept=".srt,.vtt,.txt" hidden>
+  <script type="module" src="/translate.js?v=15"></script>
+</body>
+</html>

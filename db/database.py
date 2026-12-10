@@ -5,6 +5,7 @@ import aiosqlite
 import re
 import unicodedata
 from urllib.parse import unquote
+from db.growth_schema import GROWTH_SCHEMA
 
 DB_PATH = Path(__file__).resolve().parents[1] / "db.sqlite"
 
@@ -84,6 +85,9 @@ CREATE TABLE IF NOT EXISTS user_busy_schedule (
     discord_id TEXT PRIMARY KEY,
     start_time TEXT NOT NULL,
     end_time TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -92,6 +96,9 @@ CREATE TABLE IF NOT EXISTS busy_date_overrides (
     busy_date DATE NOT NULL,
     start_time TEXT,
     end_time TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT '',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (discord_id, busy_date)
 );
@@ -158,10 +165,132 @@ DEFAULT_CATEGORIES = [
     ("sleep", "\U0001f634"),   # 😴
 ]
 
+# Additive storage for web imports. Existing habits, schedules and streaks are untouched.
+INTAKE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS imported_busy_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id TEXT NOT NULL,
+    busy_date TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    title TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT '#bad8ef',
+    UNIQUE(discord_id,busy_date,start_time,end_time,title)
+);
+CREATE TABLE IF NOT EXISTS schedule_reminders_sent (
+    reminder_key TEXT PRIMARY KEY,
+    discord_id TEXT NOT NULL,
+    event_date TEXT NOT NULL,
+    sent_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS nutrition_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id TEXT NOT NULL,
+    calendar_date TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('meal','drink','water')),
+    title TEXT NOT NULL,
+    calories REAL NOT NULL DEFAULT 0,
+    protein_g REAL NOT NULL DEFAULT 0,
+    carbs_g REAL NOT NULL DEFAULT 0,
+    fat_g REAL NOT NULL DEFAULT 0,
+    water_ml INTEGER NOT NULL DEFAULT 0,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    request_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(discord_id,request_id)
+);
+CREATE INDEX IF NOT EXISTS nutrition_user_day ON nutrition_entries(discord_id,calendar_date);
+CREATE TABLE IF NOT EXISTS intake_ai_usage (
+    discord_id TEXT NOT NULL,
+    calendar_date TEXT NOT NULL,
+    calls INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(discord_id,calendar_date)
+);
+CREATE TABLE IF NOT EXISTS gym_evidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id TEXT NOT NULL,
+    calendar_date TEXT NOT NULL,
+    file_hash TEXT NOT NULL,
+    media_type TEXT NOT NULL,
+    accepted INTEGER NOT NULL CHECK(accepted IN (0,1)),
+    result_json TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    target_snapshot TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(discord_id,file_hash)
+);
+CREATE INDEX IF NOT EXISTS gym_evidence_user_day ON gym_evidence(discord_id,calendar_date);
+CREATE TABLE IF NOT EXISTS saved_meal_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    discord_id TEXT NOT NULL,
+    plan_name TEXT NOT NULL,
+    target_calories REAL NOT NULL,
+    protein_g REAL DEFAULT 0,
+    carbs_g REAL DEFAULT 0,
+    fat_g REAL DEFAULT 0,
+    fiber_g REAL DEFAULT 0,
+    meals_json TEXT NOT NULL DEFAULT '[]',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_saved_meal_user ON saved_meal_plans(discord_id);
+CREATE TABLE IF NOT EXISTS meal_profiles (
+    discord_id TEXT PRIMARY KEY,
+    profile_json TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS daily_meal_plans (
+    discord_id TEXT NOT NULL,
+    calendar_date TEXT NOT NULL,
+    plan_json TEXT NOT NULL,
+    profile_revision INTEGER NOT NULL,
+    saved_plan_id INTEGER,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(discord_id,calendar_date)
+);
+CREATE TABLE IF NOT EXISTS meal_drafts (
+    discord_id TEXT PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    plan_json TEXT,
+    profile_revision INTEGER,
+    error TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
+
+AI_SCHEMA = """
+CREATE TABLE IF NOT EXISTS ai_response_cache (
+    cache_key TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    expires_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_response_cache_expires ON ai_response_cache(expires_at);
+CREATE TABLE IF NOT EXISTS ai_user_quota (
+    discord_id TEXT NOT NULL,
+    calendar_date TEXT NOT NULL,
+    text_calls INTEGER NOT NULL DEFAULT 0,
+    vision_calls INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(discord_id, calendar_date)
+);
+"""
+SCHEMA += INTAKE_SCHEMA + GROWTH_SCHEMA + AI_SCHEMA
+
+
+_WAL_INITIALIZED_PATHS: set[str] = set()
+
 
 async def connect():
-    db = await aiosqlite.connect(DB_PATH)
+    db_key = str(DB_PATH)
+    db = await aiosqlite.connect(DB_PATH, timeout=10.0)
     db.row_factory = aiosqlite.Row
+    await db.execute("PRAGMA busy_timeout=10000")
+    if db_key not in _WAL_INITIALIZED_PATHS:
+        await db.execute("PRAGMA journal_mode=WAL")
+        _WAL_INITIALIZED_PATHS.add(db_key)
+    await db.execute("PRAGMA synchronous=NORMAL")
+    await db.execute("PRAGMA temp_store=MEMORY")
     return db
 
 
@@ -195,6 +324,7 @@ async def initialize():
     """Create tables, run migrations, and seed default categories."""
     db = await connect()
     await db.executescript(SCHEMA)
+    await ensure_calendar_metadata(db)
 
     # Safe migrations for existing users table columns
     try:
@@ -213,6 +343,15 @@ async def initialize():
         )
     await db.commit()
     return db
+
+
+async def ensure_calendar_metadata(db):
+    """Add optional Calendar text without modifying existing schedules or habit data."""
+    for table in ('user_busy_schedule', 'busy_date_overrides'):
+        columns = {row['name'] for row in await db.execute_fetchall(f'PRAGMA table_info({table})')}
+        for column in ('title', 'reason', 'color'):
+            if column not in columns:
+                await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
 
 async def get_user_seen_media(discord_id: str, media_type: str) -> set[str]:

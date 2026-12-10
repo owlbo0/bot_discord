@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Ghi nhận · Xyallia</title><link rel="stylesheet" href="/theme.css">
+<script src="/theme.js"></script>
+<style>
+.page{max-width:1320px}.head{align-items:center;gap:12px}.head .muted{margin-top:4px}.intro{margin:0 3px 18px;max-width:760px;line-height:1.6}.grid{align-items:start}.card h2{font-size:16px;margin:0 0 8px}.eyebrow{font-size:11px;letter-spacing:.12em;color:var(--muted,#777);text-transform:uppercase;margin-bottom:4px}.hint{font-size:12px;color:var(--muted,#777);line-height:1.55;margin:4px 0 10px}.form .hint{margin:0;line-height:1.5}.notice{border:1.5px solid var(--border,#222);background:var(--card-subtle,#fff1d5);padding:12px;border-radius:9px;margin-bottom:14px;color:var(--ink)}.form{display:grid;gap:11px}label{display:grid;gap:5px;font-size:13px;color:var(--ink)}input,textarea,select,button{font:inherit;min-width:0}input,textarea,select{border:1.5px solid var(--border,#333);border-radius:8px;padding:9px 10px;background:var(--input-bg,#fff);color:var(--input-color,#151515);width:100%}textarea{resize:vertical;min-height:76px}input[type=color]{width:43px;height:35px;padding:3px}button{cursor:pointer;border:1.5px solid var(--border,#151515);border-radius:8px;padding:8px 12px;background:var(--card,#fff);color:var(--ink,#151515)}button:hover{background:var(--hover-bg,#f3efe6)}.primary{background:var(--orange,#151515);color:#fff;border-color:var(--orange,#151515)}.primary:hover{background:#e65a12}.danger{color:#aa3030;border-color:#aa3030}button:disabled{opacity:.5;cursor:wait}:focus-visible{outline:3px solid var(--orange,#ef6c22);outline-offset:2px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.upload{border:1.5px dashed var(--border,#aaa);border-radius:10px;padding:14px;background:var(--card-subtle,#faf9f6);color:var(--ink)}.upload input{padding:6px;border:0;background:transparent}.upload b{display:block;margin-bottom:5px}.status{font-size:13px;white-space:pre-wrap;line-height:1.5;margin-top:4px}.status:empty{display:none!important}.status.error{color:#ac2929}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.preview{border-top:1.5px solid var(--border-subtle,#ddd);margin-top:16px;padding-top:14px}.preview h3{font-size:15px;margin:0 0 8px;color:var(--ink)}.draft-list{display:grid;gap:10px;max-height:530px;overflow-y:auto;padding:3px}.draft-row{border:1.5px solid var(--border,#ccc);border-radius:9px;padding:10px;display:grid;gap:9px;background:var(--card-subtle,#fff);color:var(--ink)}.draft-top{display:flex;justify-content:space-between;align-items:center;gap:8px}.draft-top input{flex:1}.draft-top button{padding:4px 8px}.three{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:7px}.food-image{max-width:100%;height:170px;object-fit:contain;background:var(--card-subtle,#faf9f6);border-radius:8px;margin:10px 0}.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}.summary .stat{padding:10px;background:var(--card);border:2px solid var(--border);border-radius:10px;color:var(--ink)}.stat-calo{background:#fff1d5}.stat-water{background:#eaf4fc}.summary .stat b{font-size:24px;display:block;margin-top:4px}.summary small{color:var(--muted,#777);font-weight:500}.total-kcal{font-size:29px;font-weight:800;margin:10px 0;color:var(--ink)}.total-kcal small{font-size:13px;color:var(--muted,#777)}.journal{display:grid;gap:8px;margin-top:6px}.journal-row{display:flex;gap:10px;justify-content:space-between;align-items:start;border:1.5px solid var(--border,#ccc);border-radius:9px;padding:10px 12px;background:var(--card);color:var(--ink)}.journal-row>div{min-width:0;overflow-wrap:anywhere}.journal-row b{display:block;color:var(--ink)}.journal-row small{display:block;color:var(--muted,#777);font-weight:500;line-height:1.5;margin-top:3px}.journal-row button{font-size:12px;padding:4px 8px}.pill{border:1px solid var(--border,#555);border-radius:6px;padding:2px 6px;background:var(--card-subtle,#f5f2e9);color:var(--ink);font-size:11px;display:inline-block;margin-bottom:4px}.water{background:var(--card-subtle,#f1f7fc);border:1.5px solid var(--border,#80b8e8);padding:13px;border-radius:9px;margin-top:14px;color:var(--ink)}.water h3{font-size:15px;margin:0 0 8px;color:var(--ink)}.water .actions input{flex:1;width:120px}.water button{white-space:nowrap}.water-shortcuts{display:flex;gap:6px;margin-top:8px}.water-shortcuts button{padding:4px 9px;font-size:12px}details summary{cursor:pointer;color:var(--muted,#555);font-size:12px}.mini{font-size:11px}.subheading{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;margin-bottom:8px}.subheading h3{font-size:15px;margin:0;color:var(--ink)}.subheading a{color:var(--ink)}[hidden]{display:none!important}@media(max-width:800px){.grid{grid-template-columns:1fr}.head{align-items:start}.head h1{font-size:23px}.summary{grid-template-columns:repeat(3,minmax(0,1fr))}.summary .stat b{font-size:20px}.three{grid-template-columns:1fr 1fr}.three label:first-child{grid-column:1/-1}.two{gap:7px}.card{padding:12px}.intro{font-size:13px}}
+</style><style>
+.gym-state{border:1.5px solid #bbb;border-radius:8px;padding:9px 11px;background:#f5f2e9;margin-bottom:10px}.gym-state.accepted{background:#e6f4ed;border-color:#4d9977}.gym-media{width:100%;max-height:270px;object-fit:contain;background:#f5f2e9;border-radius:9px}.gym-consent{display:flex;align-items:flex-start;gap:9px;line-height:1.45;font-size:13px;padding:2px 0}.gym-consent input{width:auto;margin-top:3px;flex-shrink:0}.gym-result{border:1.5px solid #df9b74;background:#fff3e8;border-radius:9px;padding:12px;margin-top:12px}.gym-result.accepted{border-color:#4d9977;background:#eef8f1}.gym-result h3{font-size:16px;margin:0 0 8px}.gym-result p{line-height:1.6}
+.plan-card{border:1.5px solid #d0c8b8;background:#faf8f5;border-radius:10px;padding:13px;margin-top:13px}
+.plan-meal{border:1.5px solid #151515;border-left:4px solid #ef6c22;border-radius:10px;background:#fff;padding:10px 12px;margin:10px 0;box-shadow:2px 2px 0 #151515}
+.plan-item{display:flex;justify-content:space-between;font-size:12px;margin:3px 0}
+.plan-saved-item{border:1.5px solid #333;border-radius:8px;padding:11px;margin-bottom:10px;background:#fff}
+.plan-macros{display:flex;gap:8px;font-size:11px;color:#555;margin:4px 0}
+</style></head><body><main class="page">
+<nav class="nav"><a href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a class="active" href="/record?token=__TOKEN__">Ghi nhận</a><a href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
+<header class="head"><div><h1>Ghi nhận mỗi ngày</h1><div class="muted"><span id="username"></span> · Giờ Việt Nam · UTC+7</div></div><span class="tag" id="today"></span></header>
+<p class="intro">Ghi lại bữa ăn, đồ uống, lượng nước và gửi bằng chứng tập Gym. Đồng bộ lịch bận đã chuyển sang nút “Đồng bộ lịch” trên Calendar.</p>
+<div class="notice" id="aiNotice" hidden>AI đọc ảnh/video cần GEMINI_API_KEY trên máy chủ. Bạn vẫn có thể ghi nước bằng ml. Thiếu key hoặc AI lỗi sẽ không tạo kết quả giả hay tự hoàn thành Gym.</div>
+<section class="summary" aria-label="Tổng đã ghi nhận hôm nay"><div class="stat stat-calo">Calo đã nạp <b id="totalCalories">0 kcal</b><small>Ước tính từ ảnh đã lưu</small></div><div class="stat stat-water">Nước đã uống <b id="totalWater">0 ml</b><small>Từ số ml bạn nhập</small></div><div class="stat">Nhật ký hôm nay <b id="totalEntries">0 mục</b><small id="macroTotals">Chưa có bữa ăn</small></div></section>
+<div class="grid">
+<article class="card"><div class="eyebrow">Nhật ký riêng tư</div><h2>Meal & Drink</h2><p class="hint">Chụp rõ bữa ăn hoặc đồ uống. AI ước tính theo khẩu phần nhìn thấy; bạn kiểm tra rồi lưu. Không phải phép đo chính xác hay tư vấn dinh dưỡng.</p>
+<form id="foodForm" class="form">
+<label class="upload"><span><b>Ảnh bữa ăn / đồ uống</b><span class="muted">JPG, PNG, WebP · tối đa 8 MB</span></span><input id="foodFile" type="file" accept="image/jpeg,image/png,image/webp" required></label><img id="foodImage" class="food-image" alt="Ảnh chuẩn bị phân tích" hidden>
+<label>Khẩu phần thực tế<textarea id="foodContext" maxlength="1500" placeholder="VD: Tôi ăn hết phần này; cơm khoảng 1 bát; cà phê sữa 250 ml, ít đường…"></textarea></label>
+<p class="hint">Khi phân tích, ảnh và ghi chú được gửi tới Gemini. Máy chủ không lưu ảnh gốc; chỉ lưu kết quả bạn xác nhận. Không gửi ảnh có thông tin nhạy cảm.</p>
+<button class="primary" id="analyzeFood">Ước tính calo từ ảnh</button><div id="foodStatus" class="status" role="status"></div></form>
+<section class="preview" id="foodPreview" hidden><h3>Kết quả ước tính</h3><p class="hint" id="foodNotes"></p><div id="foodDrafts" class="draft-list"></div><div id="foodTotal" class="total-kcal"></div><button class="primary" id="saveFood">Lưu vào nhật ký hôm nay</button><p class="hint">Bạn có thể sửa khẩu phần/calo trước khi lưu. Drink có calo không tự được cộng vào lượng nước.</p></section>
+<section class="water">
+  <h3>Ghi nước uống</h3>
+  <form id="waterForm" class="actions">
+    <input id="waterAmount" type="number" min="0.1" max="5000" step="any" value="250" required style="flex:1;min-width:90px">
+    <div class="unit-picker"><button type="button" id="unitToggle" aria-haspopup="listbox" aria-expanded="false" aria-controls="unitOptions">ml <span aria-hidden="true">▾</span></button><div id="unitOptions" role="listbox" aria-label="Đơn vị nước" hidden><button type="button" role="option" data-unit-choice="ml" aria-selected="true">ml</button><button type="button" role="option" data-unit-choice="l" aria-selected="false">Lít (L)</button></div><select id="waterUnit" aria-label="Đơn vị nước" hidden>
+      <option value="ml">ml</option>
+      <option value="l">Lít (L)</option>
+    </select></div>
+    <button class="primary" id="saveWater">+ Ghi nước</button>
+  </form>
+  <div class="water-shortcuts">
+    <button type="button" data-val="250" data-unit="ml">250 ml</button>
+    <button type="button" data-val="500" data-unit="ml">500 ml</button>
+    <button type="button" data-val="1" data-unit="l">1 Lít</button>
+    <button type="button" data-val="1.5" data-unit="l">1.5 Lít</button>
+    <button type="button" data-val="2" data-unit="l">2 Lít</button>
+  </div>
+  <div id="waterStatus" class="status" role="status"></div>
+</section>
+<div class="subheading"><h3>Đã nạp hôm nay</h3><span class="muted mini">Chỉ bạn xem được</span></div><div id="nutritionList" class="journal"></div><p class="hint">Nhật ký không tự đổi mục tiêu hoặc đánh dấu hoàn thành Meal/Drink đã thiết lập trong Discord.</p>
+<div class="meal-link-card" style="margin-top:20px;padding:12px;border-radius:9px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+  <div><b>💡 Lên thực đơn theo chỉ số cơ thể</b><div class="muted mini" style="margin-top:2px">Tính TDEE, BMR và AI thiết kế thực đơn riêng</div></div>
+  <a href="/meal?token=__TOKEN__" style="text-decoration:none"><button type="button" class="primary" style="padding:7px 12px;font-size:13px">Mở mục Thực đơn →</button></a>
+</div>
+</article>
+<article class="card" id="gym"><div class="eyebrow">Làm việc trực tiếp với bot</div><h2>Ghi nhận tập Gym</h2>
+<div class="gym-state" id="gymState" role="status"></div>
+<p class="hint">Gửi ảnh hoặc video buổi tập. AI xét người xuất hiện, trang phục, bối cảnh/dụng cụ và dấu hiệu tập luyện. Nếu đủ tiêu chí, Gym hôm nay được hoàn thành tự động trên web và Discord; không cần chủ bot duyệt.</p>
+<form id="gymForm" class="form"><label class="upload"><span><b>Bằng chứng buổi tập hôm nay</b><span class="muted">JPG, PNG, WebP tối đa 8 MB · MP4, WebM tối đa 12 MB</span></span><input id="gymFile" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" required></label>
+<img id="gymImage" class="gym-media" alt="Ảnh bằng chứng chuẩn bị gửi" hidden><video id="gymVideo" class="gym-media" controls playsinline preload="metadata" hidden></video>
+<label>Ghi chú buổi tập<textarea id="gymContext" maxlength="1500" placeholder="VD: Tập chân ở phòng gym, hoặc tập chống đẩy tại nhà…"></textarea></label>
+<label class="gym-consent"><input id="gymConsent" type="checkbox" required><span>Tôi xác nhận đây là ảnh/video buổi tập hôm nay của mình và đồng ý gửi nội dung tới Gemini để kiểm tra.</span></label>
+<p class="hint">AI xem tối đa 8 khung hình trong 60 giây đầu video, không đọc âm thanh. Không xác minh được danh tính, thời điểm chụp hay toàn bộ thời lượng buổi tập. Không rõ → không công nhận. Không lưu ảnh/video gốc, chỉ lưu kết quả riêng của bạn. Gửi và hoàn tất kiểm tra trước 23:00 (UTC+7).</p>
+<button class="primary" id="verifyGym">Gửi bằng chứng & kiểm tra Gym</button><div id="gymStatus" class="status" role="status"></div></form>
+<section id="gymResult" class="gym-result" hidden><h3 id="gymVerdict"></h3><p id="gymReason"></p><div id="gymCues" class="actions"></div><p class="hint">Đây là công nhận theo tiêu chí của challenge, không phải xác minh danh tính hay bảo đảm chống gian lận.</p></section>
+<div class="subheading"><h3>Kết quả hôm nay</h3><span class="muted mini">Chỉ bạn xem được</span></div><div id="gymHistory" class="journal"></div>
+</article></div><footer class="footer">Xyallia · Không cộng giờ voice giả · Liên kết cá nhân hết hạn sau 15 phút</footer>
+</main><dialog id="deleteDialog" aria-labelledby="deleteTitle"><h2 id="deleteTitle">Xóa ghi nhận này?</h2><p id="deleteDescription"></p><p class="hint">Chỉ xóa mục đã chọn khỏi nhật ký của bạn.</p><div id="deleteStatus" class="status" role="status"></div><div class="actions"><button type="button" id="cancelDelete">Hủy</button><button type="button" class="danger" id="confirmDelete">Xóa ghi nhận</button></div></dialog><style>
+.journal-row>.danger{flex-shrink:0;white-space:nowrap}.water-shortcuts{flex-wrap:wrap}.unit-picker{position:relative;flex:0 0 105px}#unitToggle{width:100%;display:flex;justify-content:space-between;align-items:center;padding:9px 10px}#unitOptions{position:absolute;top:calc(100% + 6px);left:0;right:0;z-index:20;background:#fff;border:1.5px solid #151515;border-radius:10px;padding:4px;box-shadow:3px 4px 0 #151515}#unitOptions button{width:100%;border:0;text-align:left}#unitOptions [aria-selected=true]{background:#151515;color:#fff}#deleteDialog{width:min(420px,calc(100% - 32px));box-sizing:border-box;border:2px solid #151515;border-radius:16px;padding:22px;color:#151515;font:inherit;background:#fff;box-shadow:5px 6px 0 #151515}#deleteDialog::backdrop{background:#0006;backdrop-filter:blur(3px)}#deleteDescription{overflow-wrap:anywhere}#deleteDialog .actions{justify-content:flex-end}
+</style><script>
+window.xyalliaLocalizeTemplate();
+const tr=window.xyalliaTranslate,countLabel=window.xyalliaCount;
+let data=__DASHBOARD_DATA__;
+const $=id=>document.getElementById(id),params=new URLSearchParams(location.search),token=params.get('token')||'',esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),fmt=v=>Number(v).toLocaleString(document.documentElement.lang,{maximumFractionDigits:1});
+let foodDraft=null,foodDraftKind='meal',foodRequestId='',imageUrl=null,foodVersion=0,waterRequestId=null,gymUrl=null;
+const url=path=>path+'?'+new URLSearchParams({token}),pretty=d=>d.split('-').reverse().join('/');
+function status(id,message,error=false){$(id).textContent=tr(message);$(id).classList.toggle('error',error)}
+async function api(path,body){const r=await fetch(url(path),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),payload=await r.json();if(!r.ok)throw Error(payload.error||tr('Không thể xử lý.'));return payload}
+function newId(){return crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-record'}
+const entryTitle=entry=>entry.kind==='water'?entry.title.replace(/^Nước(?= · )/,tr('Nước')):entry.title;
+function render(){
+ const wMl = data.totals.water_ml || 0;
+ const wText = wMl >= 1000 ? `${fmt(wMl/1000)} L (${fmt(wMl)} ml)` : `${fmt(wMl)} ml`;
+ $('username').textContent=data.username;$('today').textContent=pretty(data.today);$('aiNotice').hidden=data.aiEnabled;$('totalCalories').textContent=fmt(data.totals.calories)+' kcal';$('totalWater').textContent=wText;$('totalEntries').textContent=countLabel(data.entries.length,'mục ghi nhận');$('macroTotals').textContent=`${tr('Đạm')} ${fmt(data.totals.protein_g)}g · Carb ${fmt(data.totals.carbs_g)}g · ${tr('Béo')} ${fmt(data.totals.fat_g)}g`;
+ $('gymState').textContent=data.gymDone?tr('Gym hôm nay: Đã hoàn thành'):tr('Gym hôm nay: Chưa hoàn thành');$('gymState').classList.toggle('accepted',!!data.gymDone);
+ $('gymHistory').innerHTML=(data.gymEvidence||[]).map(e=>`<div class="journal-row"><div><span class="pill">${e.media_type.startsWith('video/')?'Video':tr('Ảnh')} · ${e.accepted?tr('Được công nhận'):tr('Chưa đủ bằng chứng')}</span><small>${esc(e.result.reason)}</small></div></div>`).join('')||'<p class="hint">'+tr('Chưa gửi bằng chứng Gym hôm nay.')+'</p>';
+ $('nutritionList').innerHTML=data.entries.map(e=>`<div class="journal-row"><div><span class="pill">${e.kind==='water'?tr('Nước'):e.kind==='meal'?'Meal':'Drink'}</span><b>${esc(entryTitle(e))}</b><small>${e.kind==='water'?(e.water_ml>=1000?`${fmt(e.water_ml/1000)} L (${fmt(e.water_ml)} ml)`:`${fmt(e.water_ml)} ml`)+' · 0 kcal':tr('Ước tính')+' '+fmt(e.calories)+' kcal · '+tr('Đạm')+' '+fmt(e.protein_g)+'g · Carb '+fmt(e.carbs_g)+'g · '+tr('Béo')+' '+fmt(e.fat_g)+'g'}</small>${e.details.notes?`<small>${esc(e.details.notes)}</small>`:''}</div><button class="danger" data-delete="${e.id}" data-kind="nutrition">${tr('Xóa')}</button></div>`).join('')||'<p class="hint">'+tr('Chưa ghi nhận bữa ăn hoặc nước hôm nay.')+'</p>';
+ const savedPlansEl=$('savedPlansList');
+ if(savedPlansEl){
+  savedPlansEl.innerHTML=(data.savedPlans||[]).map(p=>`<div class="plan-saved-item"><div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(p.plan_name)}</b><button class="danger" data-del-plan="${p.id}" style="padding:3px 7px;font-size:11px">${tr('Xóa')}</button></div><div class="plan-macros"><span>${fmt(p.target_calories)} kcal</span> · <span>${tr('Đạm')}: ${fmt(p.protein_g)}g</span> · <span>Carb: ${fmt(p.carbs_g)}g</span> · <span>${tr('Béo')}: ${fmt(p.fat_g)}g</span></div><details style="margin-top:6px"><summary>${tr('Chi tiết các bữa ăn')}</summary><div style="margin-top:6px">${(p.meals||[]).map(m=>`<div class="plan-meal"><b>${esc(m.meal_type)}</b> <span class="muted mini">(${fmt(m.calories)} kcal)</span><div>${(m.items||[]).map(i=>`<div class="plan-item"><span>${esc(i.name)} (${esc(i.portion)})</span><span>${fmt(i.calories)} kcal</span></div>`).join('')}</div></div>`).join('')}</div></details></div>`).join('')||'<p class="hint">'+tr('Chưa có thực đơn nào được chốt lưu.')+'</p>';
+  document.querySelectorAll('[data-del-plan]').forEach(b=>b.onclick=async()=>{if(!confirm(tr('Xóa thực đơn đã chốt này?')))return;b.disabled=true;try{const p=await api('/api/meal/delete',{id:Number(b.dataset.delPlan)});data=p.data;render()}catch(e){if($('planStatus'))status('planStatus',e.message,true);b.disabled=false}});
+ }
+ document.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{pendingDelete={id:Number(b.dataset.delete),kind:b.dataset.kind};$('deleteDescription').textContent=b.closest('.journal-row').querySelector('b').textContent;status('deleteStatus','');$('deleteDialog').showModal()});
+}
+function resetFood(){foodVersion++;foodDraft=null;$('foodPreview').hidden=true}
+async function analyzeForm(kind){
+ const button=$('analyzeFood'),statusId='foodStatus';
+ resetFood();const version=foodVersion;
+ const f=new FormData();f.append('kind',kind);f.append('context',$('foodContext').value);
+ const file=$('foodFile').files[0];if(!file){status(statusId,tr('Hãy chọn ảnh bữa ăn/đồ uống.'),true);return}if(file.size>8*1024*1024){status(statusId,tr('Ảnh phải nhỏ hơn 8 MB.'),true);return}f.append('file',file);
+ button.disabled=true;status(statusId,tr('Đang đọc nội dung… Có thể mất khoảng một phút.'));
+ try{const r=await fetch(url('/api/record/analyze'),{method:'POST',body:f}),p=await r.json();if(version!==foodVersion)return;if(!r.ok)throw Error(p.error||tr('Không phân tích được.'));
+ foodDraft=p.result;foodDraftKind=kind;foodRequestId=newId();$('foodNotes').textContent=p.result.notes;renderFoodDraft();$('foodPreview').hidden=false;status(statusId,tr('Đã ước tính. Kiểm tra khẩu phần rồi lưu bên dưới.')); }
+ catch(e){status(statusId,e.message,true)}finally{button.disabled=false}
+}
+function updateFoodTotal(){if(foodDraft)$('foodTotal').innerHTML=fmt(foodDraft.items.reduce((a,e)=>a+Number(e.calories||0),0))+' <small>'+tr('kcal ước tính')+'</small>'}
+function renderFoodDraft(){
+ $('foodDrafts').innerHTML=foodDraft.items.map((e,i)=>`<div class="draft-row" data-item="${i}"><label>${tr('Món / đồ uống')}<input data-food="name" value="${esc(e.name)}" maxlength="150"></label><div class="two"><label>${tr('Khẩu phần')}<input data-food="portion" value="${esc(e.portion)}" maxlength="200"></label><label>${tr('Calo (kcal)')}<input data-food="calories" type="number" min="0" max="10000" step=".1" value="${e.calories}"></label></div><details><summary>${tr('Đạm, carb, chất béo (gram)')}</summary><div class="three">${[['protein_g',tr('Đạm')],['carbs_g','Carb'],['fat_g',tr('Chất béo')]].map(([key,label])=>`<label>${label}<input data-food="${key}" type="number" min="0" max="10000" step=".1" value="${e[key]}"></label>`).join('')}</div></details></div>`).join('');
+ $('foodDrafts').querySelectorAll('[data-food]').forEach(input=>input.oninput=()=>{foodDraft.items[Number(input.closest('[data-item]').dataset.item)][input.dataset.food]=input.type==='number'?Number(input.value):input.value;updateFoodTotal()});updateFoodTotal();
+}
+let foodSaving=false,waterSaving=false,gymSaving=false;
+$('saveFood').onclick=async()=>{if(foodSaving||!foodDraft)return;foodSaving=true;$('saveFood').disabled=true;try{const p=await api('/api/record/nutrition',{kind:foodDraftKind,result:foodDraft,requestId:foodRequestId});data=p.data;resetFood();$('foodFile').value='';$('foodImage').hidden=true;$('foodContext').value='';if(imageUrl){URL.revokeObjectURL(imageUrl);imageUrl=null}render();status('foodStatus',tr('Đã lưu vào nhật ký riêng của bạn hôm nay.'))}catch(e){status('foodStatus',e.message,true)}finally{foodSaving=false;$('saveFood').disabled=false}};
+$('waterForm').onsubmit=async e=>{
+  e.preventDefault();if(waterSaving)return;
+  const rawVal=Number($('waterAmount').value),unit=$('waterUnit').value;
+  const ml=Math.round(unit==='l'?rawVal*1000:rawVal);
+  if(!ml||ml<1||ml>5000){status('waterStatus',tr('Nhập lượng nước từ 1 ml đến 5 Lít (5.000 ml).'),true);return}
+  waterSaving=true;$('saveWater').disabled=true;
+  if(!waterRequestId)waterRequestId=newId();
+  try{
+    const p=await api('/api/record/nutrition',{kind:'water',ml,requestId:waterRequestId});
+    data=p.data;waterRequestId=null;render();
+    status('waterStatus',tr('Đã cộng {amount}.').replace('{amount}',unit==='l'?rawVal+' L ('+ml+' ml)':ml+' ml'));
+  }catch(e){status('waterStatus',e.message,true)}finally{waterSaving=false;$('saveWater').disabled=false}
+};
+$('waterAmount').oninput=()=>{waterRequestId=null};
+$('waterUnit').onchange=()=>{
+  waterRequestId=null;
+  const u=$('waterUnit').value,v=Number($('waterAmount').value);
+  if(u==='l'&&v>=100)$('waterAmount').value=(v/1000).toFixed(2).replace(/\.?0+$/,'');
+  else if(u==='ml'&&v>0&&v<=10)$('waterAmount').value=Math.round(v*1000);
+};
+document.querySelectorAll('[data-val]').forEach(b=>b.onclick=()=>{
+  $('waterAmount').value=b.dataset.val;
+  $('waterUnit').value=b.dataset.unit;
+  waterRequestId=null;
+});
+$('foodForm').onsubmit=e=>{e.preventDefault();analyzeForm('meal')};
+$('foodContext').onchange=resetFood;
+$('foodFile').onchange=()=>{resetFood();if(imageUrl)URL.revokeObjectURL(imageUrl);const file=$('foodFile').files[0];$('foodImage').hidden=!file;if(file){imageUrl=URL.createObjectURL(file);$('foodImage').src=imageUrl}};
+$('gymFile').onchange=()=>{$('gymImage').hidden=true;$('gymVideo').hidden=true;$('gymVideo').pause();$('gymVideo').removeAttribute('src');if(gymUrl)URL.revokeObjectURL(gymUrl);const file=$('gymFile').files[0];if(file){gymUrl=URL.createObjectURL(file);const video=file.type.startsWith('video/')||/\.(mp4|webm)$/i.test(file.name),preview=$(video?'gymVideo':'gymImage');preview.src=gymUrl;preview.hidden=false}$('gymConsent').checked=false};
+$('gymForm').onsubmit=async e=>{e.preventDefault();if(gymSaving)return;const file=$('gymFile').files[0],video=file&&(file.type.startsWith('video/')||/\.(mp4|webm)$/i.test(file.name));if(!file||file.size>(video?12:8)*1024*1024){status('gymStatus',tr('Ảnh tối đa 8 MB; video tối đa 12 MB.'),true);return}const f=new FormData();f.append('file',file);f.append('context',$('gymContext').value);f.append('attested',$('gymConsent').checked?'yes':'no');gymSaving=true;$('verifyGym').disabled=true;$('gymResult').hidden=true;status('gymStatus',tr('Bot đang kiểm tra bằng chứng… Có thể mất khoảng một phút.'));try{const r=await fetch(url('/api/record/gym'),{method:'POST',body:f}),p=await r.json();if(!r.ok)throw Error(p.error||tr('Chưa kiểm tra được bằng chứng.'));data=p.data;render();const accepted=p.result.accepted;$('gymResult').hidden=false;$('gymResult').classList.toggle('accepted',accepted);$('gymVerdict').textContent=accepted?tr('Được công nhận Gym hôm nay'):tr('Chưa đủ bằng chứng để công nhận');$('gymReason').textContent=p.result.reason;const labels={personVisible:tr('Có người'),sportsClothing:tr('Trang phục'),workoutSetting:tr('Bối cảnh tập'),exerciseActivity:tr('Hoạt động tập')};$('gymCues').innerHTML=Object.entries(p.result.cues||{}).map(([key,value])=>`<span class="pill">${value?'✓':'—'} ${labels[key]||esc(key)}</span>`).join('');status('gymStatus',accepted?tr('Gym đã hoàn thành. Web, Discord và Streak dùng chung kết quả này.'):data.gymDone?tr('Bằng chứng này chưa đạt; kết quả Gym đã hoàn thành trước đó vẫn được giữ.'):tr('Gym chưa được đánh dấu hoàn thành.'),!accepted)}catch(error){status('gymStatus',error.message,true)}finally{gymSaving=false;$('verifyGym').disabled=false}};
+
+let pendingDelete=null,deleting=false;
+$('cancelDelete').onclick=()=>{if(!deleting)$('deleteDialog').close()};
+$('deleteDialog').addEventListener('cancel',e=>{if(deleting)e.preventDefault()});
+$('confirmDelete').onclick=async()=>{if(deleting||!pendingDelete)return;deleting=true;$('confirmDelete').disabled=true;$('cancelDelete').disabled=true;try{const p=await api('/api/record/delete',pendingDelete);data=p.data;render();$('deleteDialog').close();pendingDelete=null;status('waterStatus',tr('Đã xóa ghi nhận. Tổng hôm nay đã cập nhật.'))}catch(e){status('deleteStatus',e.message,true)}finally{deleting=false;$('confirmDelete').disabled=false;$('cancelDelete').disabled=false}};
+function syncUnit(){const value=$('waterUnit').value;$('unitToggle').firstChild.textContent=value==='l'?tr('Lít (L)')+' ':'ml ';document.querySelectorAll('[data-unit-choice]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.unitChoice===value)))}
+function closeUnits(){ $('unitOptions').hidden=true;$('unitToggle').setAttribute('aria-expanded','false') }
+$('unitToggle').onclick=()=>{const open=$('unitOptions').hidden;$('unitOptions').hidden=!open;$('unitToggle').setAttribute('aria-expanded',String(open));if(open)$('unitOptions').querySelector('[aria-selected=true]').focus()};
+document.querySelectorAll('[data-unit-choice]').forEach(b=>b.onclick=()=>{const changed=$('waterUnit').value!==b.dataset.unitChoice;$('waterUnit').value=b.dataset.unitChoice;if(changed)$('waterUnit').dispatchEvent(new Event('change'));syncUnit();closeUnits();$('unitToggle').focus()});
+$('waterUnit').addEventListener('change',syncUnit);
+document.querySelectorAll('[data-val]').forEach(b=>b.addEventListener('click',syncUnit));
+document.addEventListener('click',e=>{if(!e.target.closest('.unit-picker'))closeUnits()});
+document.querySelector('.unit-picker').addEventListener('keydown',e=>{if(e.key==='Escape'){closeUnits();$('unitToggle').focus()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();$('unitOptions').hidden=false;$('unitToggle').setAttribute('aria-expanded','true');const options=[...$('unitOptions').querySelectorAll('button')],index=options.indexOf(document.activeElement);options[(index+(e.key==='ArrowDown'?1:options.length-1)+options.length)%options.length].focus()}else if(e.key==='Tab')closeUnits()});
+syncUnit();render();setInterval(async()=>{if(document.hidden)return;try{const r=await fetch(url('/api/record'),{cache:'no-store'});if(r.ok){data=await r.json();render()}else if(r.status===403){status('gymStatus',tr('Liên kết hết hạn. Dùng /db trong Discord để mở lại.'),true)}}catch(_){}},15000);
+window.addEventListener('xyallia-languagechanged',()=>{syncUnit();render();if(foodDraft)renderFoodDraft();});
+</script></body></html>

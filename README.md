@@ -1,102 +1,142 @@
-# 🚀 Discord Community Growth Bot
+# Xyallia Study & Discord Growth Companion
 
-![Python Version](https://img.shields.io/badge/python-3.11%2B-blue)
-![Discord.py](https://img.shields.io/badge/discord.py-2.4%2B-blue)
-![License](https://img.shields.io/badge/license-MIT-green)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![discord.py](https://img.shields.io/badge/discord.py-2.4%2B-blue)
+![Extension](https://img.shields.io/badge/Chrome%20Extension-MV3-cyan)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-A powerful, asynchronous Discord bot designed to manage and track community growth challenges. Built with a modern Python stack, this bot features dynamic image rendering for visual schedules, interactive UI components, and automated background jobs.
-
-## ✨ Core Features
-
-### Tìm sách từ nguồn cộng đồng
-
-`/book add: https://dtv-ebook.com.vn/` đăng ký tên miền làm nguồn tìm sách.
-Thêm link một cuốn sách trên website cũng tự đăng ký tên miền đó; các link đã lưu trước đây vẫn dùng được.
-`/book query: Kỳ án ánh trăng` tìm song song Open Library và chỉ mục web của các tên miền trong kho server.
-Bot trả tối đa 5 link khớp tên, kiểm tra tên miền, và giữ link Open Library nếu có.
-Nguồn của server khác không được đưa vào tìm kiếm; nguồn chung có guild_id `0` được dùng chung.
-
-Để bật tìm sách **chưa lưu link** trên website cộng đồng, đặt `BRAVE_SEARCH_API_KEY` trong `.env`
-và khởi động lại bot. Tạo key tại https://api-dashboard.search.brave.com/.
-Bot dùng Brave Web Search API, không cần website cho phép bot tải trang trực tiếp.
-Không có key thì bot vẫn tìm link đã lưu và Open Library, đồng thời báo chức năng tìm website chưa bật.
-Lỗi hoặc giới hạn dịch vụ được báo là kết quả chưa đầy đủ, không đồng nghĩa sách không tồn tại.
-Kết quả phụ thuộc trang đã được chỉ mục và tên sách khớp truy vấn; chưa tự ánh xạ tên dịch giữa các ngôn ngữ.
-Bot không tự lưu các kết quả tìm được vào kho và không tự tải file sách.
-
-- **📊 Dynamic Stats Cards:** Generates personalized, Statbot-style progress cards using `Pillow`. Includes daily/weekly completion rates, progress bars, and a 7-day trend line chart.
-- **📅 Visual Busy Calendar:** Users can set their busy schedules through an interactive, generated calendar image paired with Discord Dropdown menus.
-- **🎯 Categorized Missions:** Dynamic task management categorized into **Learn (📚)** and **Gym (💪)**.
-- **⏰ Automated Reminders:** Background cron jobs ping users every 30 minutes if they haven't completed their daily tasks.
-- **🏆 Leaderboard & Reporting:** Comprehensive challenge tracking with automated final reports and streak counting.
+Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn mở (MIT License)** gồm 2 phần tách biệt nhưng đồng bộ mượt mà:
+1. **Chrome / Edge Extension (`extension/`):** Chạy **độc lập 100%** không cần tài khoản Discord — dịch phụ đề & thuyết minh video (YouTube, Douyin, Bilibili...), bộ đếm Pomodoro, ghi chú nhanh, nhạc nền tập trung. Có tùy chọn gắn Token `/db` để đồng bộ giờ học & Streak về server Discord riêng (BYOS).
+2. **Discord Bot + Web Studio (`main.py`, `cogs/`, `web/`):** Quản lý Streak, Calendar, Study With Me (Dynamic Island + Picture-in-Picture), PDF Reflow & Video Translate Studio, Note & Notepad.
 
 ---
 
-## 🏗️ System Architecture
+## 1. Cài đặt Chrome Extension (Không cần Discord cũng dùng được)
 
-The bot is designed as a modular, asynchronous microservice.
+1. Tải mã nguồn về máy (hoặc giải nén bản release).
+2. Mở Chrome / Edge / Brave → gõ vào thanh địa chỉ: `chrome://extensions/`
+3. Bật **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên bên phải.
+4. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `extension/` trong dự án.
+5. Ghim biểu tượng **Xyallia Study** lên thanh công cụ:
+   - Tab **Dịch Video:** Bật phụ đề song ngữ + thuyết minh tiếng Việt (dùng API Key cá nhân lưu cục bộ tại `chrome.storage.local`).
+   - Tab **Pomodoro / Note / Nhạc:** Chạy ngay trên máy, hoàn toàn không liên hệ server ngoài.
+   - *(Tùy chọn)* Tab **Nhạc & Discord → Đồng bộ Discord:** Dán link `/study?token=...` từ lệnh `/db` trên Discord để cộng giờ học về server của bạn.
 
-```mermaid
-graph TD
-    User((Discord User)) -->|Slash Commands & UI| Entry[main.py]
-    
-    subgraph Core Modules
-        Entry -->|Loads| Cogs(Cogs: missions, streak, busy, calendar)
-        Cogs -->|Generates UI| Render[Image Rendering<br/>utils/stats_card.py<br/>utils/calendar_image.py]
-    end
-    
-    subgraph Data Layer
-        Cogs -->|Async R/W| DB[(SQLite Database<br/>aiosqlite)]
-    end
-    
-    subgraph Background Tasks
-        Cron[APScheduler] -->|Query Incomplete| DB
-        Cron -->|Auto Ping| User
-    end
-    
-    Render -->|Returns PNG| User
+---
+
+## 2. Tạo Bot Discord & Link kéo Bot về Server riêng
+
+Mỗi chủ cộng đồng tự tạo ứng dụng Bot riêng để nắm toàn quyền token và dữ liệu:
+
+1. Truy cập [Discord Developer Portal](https://discord.com/developers/applications) → bấm **New Application** → đặt tên bot.
+2. Vào mục **Bot**:
+   - Bấm **Reset Token** → sao chép chuỗi token để dán vào `DISCORD_TOKEN` trong `.env`.
+   - Cuộn xuống bật **Presence / Server Members Intent** và **Message Content Intent** (bắt buộc để đọc lệnh và theo dõi thành viên).
+3. Vào mục **OAuth2 → URL Generator**:
+   - Tick vào **Scopes:** `bot` và `applications.commands`.
+   - Tick vào **Bot Permissions:** `Send Messages`, `Embed Links`, `Attach Files`, `Read Message History`, `Manage Channels` (cho TempVoice), `Connect`, `Speak`.
+   - Copy **Generated URL** ở cuối trang → gửi/mở link đó để kéo Bot vào Server Discord của bạn.
+
+---
+
+## 3. Chạy Local Server (Trên máy tính cá nhân)
+
+Yêu cầu: Python `>= 3.11`, `git`, `ffmpeg` (và `cloudflared` nếu muốn mở link Quick Tunnel cho bạn bè trong server).
+
+```bash
+# 1. Clone repo về máy
+git clone <URL-repo-GitHub-của-bạn>
+cd bot_discord
+
+# 2. Cài thư viện Python
+python -m pip install -r requirements.txt
+
+# 3. Tạo file cấu hình từ mẫu (KHÔNG commit file .env lên GitHub!)
+cp .env.example .env
 ```
 
-### 🗄️ Database Design (SQLite)
-To ensure data integrity and easy expansion, the database is normalized:
-- `categories` & `category_tasks`: Stores challenge types (Learn/Gym) and specific tasks.
-- `busy_slots`: Records specific unavailable hours for users.
-- `daily_task_completion`: Tracks many-to-many relationships between users, tasks, and calendar dates.
+Mở `.env` điền tối thiểu:
+- `DISCORD_TOKEN=...`
+- `GUILD_ID=...` (ID server Discord của bạn)
+- `GEMINI_API_KEY=...` (hoặc Groq / OpenRouter / DeepSeek để bật tính năng dịch & AI trợ lý)
+- Giữ `ENABLE_ENTERTAINMENT_COGS=0` và `ENABLE_VOICE_MUSIC_BOT=0` để chạy gọn phần lõi học tập.
+
+Chạy bot + web server:
+```bash
+python main.py
+```
+- Mở trình duyệt tại `http://127.0.0.1:8080` hoặc gõ lệnh `/db` trên Discord để lấy đường dẫn cá nhân có token.
 
 ---
 
-## 🛠️ Tech Stack & Design Decisions
+## 4. Deploy lên Cloud VPS (Khi thuê máy chủ web & dùng tên miền thật)
 
-- **Framework:** `discord.py` (Fully asynchronous API wrapper).
-- **Database:** `aiosqlite` (Chosen over standard sqlite3 to prevent blocking the asyncio event loop during I/O operations).
-- **Image Processing:** `Pillow` (Used to render complex UI/UX elements like charts and calendars that Discord's native Embeds cannot support).
-- **Task Scheduling:** `APScheduler` (Manages background cron jobs without interfering with the Discord gateway connection).
+Khi chạy công khai trên VPS (Ubuntu 22.04/24.04) với domain thật (ví dụ `https://study.domain.com`), **KHÔNG dùng Quick Tunnel (`start_all.py`)** mà chạy trực tiếp worker + Reverse Proxy HTTPS:
+
+### Bước A: Chuẩn bị môi trường VPS
+```bash
+sudo apt update && sudo apt install -y python3 python3-venv python3-pip ffmpeg caddy
+git clone <URL-repo-GitHub-của-bạn> /opt/xyallia-bot
+cd /opt/xyallia-bot
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+```
+
+Trong `/opt/xyallia-bot/.env`, cấu hình chuẩn Production:
+```env
+DISCORD_TOKEN=your_bot_token
+GUILD_ID=your_guild_id
+DASHBOARD_HOST=127.0.0.1
+DASHBOARD_PORT=8080
+DASHBOARD_PUBLIC_URL=https://study.domain.com
+DASHBOARD_SECRET=mot_chuoi_ngau_nhien_dai_it_nhat_32_ky_tu
+ENABLE_ENTERTAINMENT_COGS=0
+ENABLE_VOICE_MUSIC_BOT=0
+```
+
+### Bước B: Chạy nền bằng `systemd` (`/etc/systemd/system/xyallia.service`)
+```ini
+[Unit]
+Description=Xyallia Study Bot & Web Dashboard
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/xyallia-bot
+ExecStart=/opt/xyallia-bot/.venv/bin/python main.py --bot-worker
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Kích hoạt dịch vụ:
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now xyallia
+```
+
+### Bước C: Cấp HTTPS miễn phí bằng Caddy (`/etc/caddy/Caddyfile`)
+Trỏ DNS bản ghi `A` của `study.domain.com` về IP VPS, rồi cấu hình Caddy:
+```caddy
+study.domain.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+Khởi động lại Caddy: `sudo systemctl reload caddy`. Web lúc này chạy HTTPS cố định tại `https://study.domain.com`, không còn bị trễ DNS hay đổi link mỗi lần restart như Quick Tunnel.
 
 ---
 
-## 🚀 Installation & Setup
+## 5. Cấu trúc chính & Giấy phép (MIT)
 
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/yourusername/discord-growth-bot.git
-   cd discord-growth-bot
-   ```
+- `extension/` — Chrome / Edge Extension (Manifest V3).
+- `main.py`, `start_all.py`, `config.py` — Điểm khởi chạy Bot và cấu hình biến môi trường.
+- `cogs/` — Các module Discord cốt lõi (`panel_hub`, `voice_creator`, `reminder_scheduler`, `streak`, `calendar_sync`, `ai_analyst`).
+- `web/` — Web Dashboard, Study Room, Dynamic Island Player, Note/Notepad, Calendar, PDF Reflow & Video Translate Studio.
+- `db/`, `utils/`, `tests/` — SQLite migrations, AI router, kiểm thử tự động (`python -m unittest`).
 
-2. **Set up virtual environment & dependencies:**
-   ```bash
-   python -m venv venv
-   source venv/bin/activate  # On Windows use `venv\Scripts\activate`
-   pip install -r requirements.txt
-   ```
+> **Bảo mật trước khi push GitHub:** Tuyệt đối kiểm tra `git status` để chắc chắn `.env`, `.dashboard_secret`, `*.db`, `*.sqlite`, `cookies.txt` và file `.log` đang được `.gitignore` chặn.
 
-3. **Environment Variables:**
-   Copy the example config and add your Discord Bot Token:
-   ```bash
-   cp .env.example .env
-   ```
-
-4. **Run the bot:**
-   The SQLite database will automatically initialize on the first run.
-   ```bash
-   python main.py
-   ```
+Phát hành theo **[MIT License](LICENSE)** — bạn được tự do sử dụng, chỉnh sửa, self-host hoặc phát triển tiếp với điều kiện giữ lại thông báo bản quyền trong file `LICENSE`.

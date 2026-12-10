@@ -31,7 +31,7 @@ def main():
     if not os.path.exists(exe):
         exe = "cloudflared"
 
-    cmd = [exe, "tunnel", "--url", "http://127.0.0.1:8080"]
+    cmd = [exe, "tunnel", "--protocol", "http2", "--edge-ip-version", "4", "--metrics", "127.0.0.1:20241", "--url", "http://127.0.0.1:8080"]
     print("=" * 65)
     print("  Đang khởi tạo Cloudflare Tunnel cho Web Dashboard (Port 8080)...")
     print("=" * 65)
@@ -46,11 +46,13 @@ def main():
     )
 
     url_found = False
+    url = None
     try:
         for line in iter(proc.stdout.readline, ""):
-            match = re.search(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com", line)
-            if match and not url_found:
+            match = re.search(r"https://[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)+\.trycloudflare\.com", line)
+            if match:
                 url = match.group(0)
+            if url and not url_found and "Registered tunnel connection" in line:
                 url_found = True
                 update_env(url)
                 print("\n" + "=" * 65)
@@ -61,8 +63,10 @@ def main():
                 print("=" * 65 + "\n")
                 print("Cửa sổ này cần được duy trì khi bạn muốn bạn bè truy cập vào Web.")
                 print("Nhấn Ctrl + C để dừng tunnel.\n")
-            if "error" in line.lower() and not url_found:
+            if not url_found:
                 print(line.strip())
+        if not url_found:
+            raise SystemExit("Cloudflare chưa kết nối được. Kiểm tra log phía trên.")
     except KeyboardInterrupt:
         print("\nĐang đóng tunnel...")
     finally:

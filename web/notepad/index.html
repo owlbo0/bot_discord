@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Notepad · Không gian viết độc lập</title>
+  <link rel="stylesheet" href="/theme.css">
+  <link rel="stylesheet" href="/notepad/notepad.css?v=8">
+  <script src="/theme.js" defer></script>
+</head>
+<body class="np-studio">
+  <!-- Sleek Goodnotes-inspired Top Navigation & Primary Tool Bar -->
+  <header class="np-topbar" role="toolbar" aria-label="Thanh công cụ chính">
+    <div class="np-group np-left">
+      <a class="np-btn np-ghost np-back-link" href="/dashboard" title="Quay về Dashboard">← Dashboard</a>
+      <button type="button" class="np-icon-btn np-ghost" id="btnToggleShelf" title="Ẩn/hiện kệ sổ và trang">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+      </button>
+      <input type="text" class="np-title-input" id="notebookTitle" aria-label="Tên sổ tay" placeholder="Tên sổ tay...">
+    </div>
+
+    <div class="np-group np-tools" id="toolGroup">
+      <button type="button" class="np-icon-btn np-ghost" id="btnUndo" title="Hoàn tác (Ctrl+Z)" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+      </button>
+      <button type="button" class="np-icon-btn np-ghost" id="btnRedo" title="Làm lại (Ctrl+Y)" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+      </button>
+      <span class="np-sep"></span>
+
+      <button type="button" class="np-tool-btn" data-tool="lasso" title="Chọn & Khoanh vùng (L) · Bấm tâm ảnh để kéo thả, kéo 4 góc để resize">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="12" height="12" rx="2.5" stroke-dasharray="3 2.5"/><path d="M14 14l6 2.2-3 1.1-1.1 3L14 14z" fill="currentColor" stroke="none"/></svg>
+      </button>
+      <button type="button" class="np-tool-btn is-active" data-tool="pen" title="Bộ bút viết (P) · Bút máy, Bút bi, Bút cọ, Bút chì, Dạ quang, Băng che, Draw Shape (D)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/><path d="M14 6l4 4"/><path d="M12 20h7"/></svg>
+      </button>
+      <button type="button" class="np-tool-btn" data-tool="eraser" title="Tẩy (E) · Standard (theo đoạn) & Stroke (cả nét)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20H7L3 16a2 2 0 0 1 0-2.8L13.2 3a2 2 0 0 1 2.8 0L21 8a2 2 0 0 1 0 2.8L12 20"/><path d="M8.5 7.5l8 8"/></svg>
+      </button>
+      <button type="button" class="np-tool-btn" data-tool="text" title="Khung chữ (T)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M8 9h8"/><path d="M12 9v7"/></svg>
+      </button>
+      <button type="button" class="np-tool-btn" data-tool="sticky" title="Note nhỏ dán trang (N)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 20v-5h5"/><line x1="8" y1="9" x2="15" y2="9"/><line x1="8" y1="13" x2="12" y2="13"/></svg>
+      </button>
+      <button type="button" class="np-tool-btn" id="btnInsertImage" title="Chèn ảnh PNG/JPG/WebP hoặc GIF động">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>
+      </button>
+      <button type="button" class="np-tool-btn" data-tool="shape" title="Hình khối & Mũi tên (S)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l4 7H3l4-7z"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.2"/><circle cx="17" cy="17.2" r="3.3"/><path d="M14 5h6v6"/><path d="M14 11l6-6"/></svg>
+      </button>
+      <button type="button" class="np-tool-btn" data-tool="hand" title="Kéo trang (Giữ Space)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-4 0v4"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 21h9a4 4 0 0 0 4-4v-6a2 2 0 0 0-2-2z"/></svg>
+      </button>
+    </div>
+
+    <div class="np-group np-right">
+      <button type="button" class="np-btn np-ghost" id="btnStylusOnly" aria-pressed="false" title="Chống chạm lòng bàn tay (chỉ nhận bút stylus)">Chỉ bút</button>
+      <span class="np-user-slot" data-xy-user-slot></span>
+      <button type="button" class="np-icon-btn np-ghost" id="btnNpFileMenu" title="Nhập PDF, Nhập/Xuất .xynote & Xuất PNG" aria-label="Menu tệp sổ tay" aria-expanded="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" width="17" height="17"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- FILE IMPORT / EXPORT MENU (≡) -->
+  <div class="np-popover np-file-menu" id="npFileMenu" hidden>
+    <div class="np-file-menu-lbl">Nhập &amp; Xuất sổ tay</div>
+    <button type="button" class="np-file-menu-item" id="btnImportPdf" title="Nhập tệp PDF thành sổ tay (chạy offline)">Nhập PDF</button>
+    <button type="button" class="np-file-menu-item" id="btnImportXynote" title="Nhập sổ .xynote">Nhập .xynote</button>
+    <div class="np-pop-div"></div>
+    <button type="button" class="np-file-menu-item is-accent" id="btnExportXynote" title="Xuất gói .xynote">Xuất .xynote</button>
+    <button type="button" class="np-file-menu-item" id="btnExportPng" title="Xuất trang PNG">Xuất PNG</button>
+  </div>
+
+  <!-- PEN SETTINGS POPOVER (Goodnotes 6 Style: Live Preview + Fountain/Ball/Brush + Sliders + Draw & Hold) -->
+  <div class="np-popover np-pen-pop" id="penPopover" hidden>
+    <div class="np-preview-box">
+      <canvas id="penPreviewCanvas" width="268" height="66"></canvas>
+    </div>
+    <div class="np-pop-3" id="penNibGroup">
+      <button type="button" class="np-pop-card is-active" data-penstyle="fountain">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l6 8-4.5 9h-3L6 11l6-8z"/><circle cx="12" cy="11.5" r="1.4" fill="currentColor"/><line x1="12" y1="3" x2="12" y2="10"/></svg>
+        <small>Fountain Pen</small>
+      </button>
+      <button type="button" class="np-pop-card" data-penstyle="ball">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-11 11-5 1 1-5L17 3z"/><line x1="13" y1="7" x2="17" y2="11"/></svg>
+        <small>Ball Pen</small>
+      </button>
+      <button type="button" class="np-pop-card" data-penstyle="brush">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.5 3.5a2.1 2.1 0 0 1 2 3L12 15l-3-3 9.5-8.5z"/><path d="M9 12c-2.5 1-3 3.5-4.5 5 2 1 5.5.8 7-1.5"/></svg>
+        <small>Brush Pen</small>
+      </button>
+    </div>
+
+    <div class="np-pop-div"></div>
+
+    <div class="np-slider-block">
+      <div class="np-slider-head"><span>TIP SHARPNESS (Độ sắc ngòi)</span><strong id="valTipSharpness">60%</strong></div>
+      <input type="range" class="np-range" id="rngTipSharpness" min="0" max="100" step="5" value="60">
+    </div>
+    <div class="np-slider-block">
+      <div class="np-slider-head"><span>PRESSURE SENSITIVITY (Biến thiên đậm-mảnh)</span><strong id="valPressureSens">60%</strong></div>
+      <input type="range" class="np-range" id="rngPressureSens" min="0" max="100" step="5" value="60">
+    </div>
+    <div class="np-slider-block">
+      <div class="np-slider-head"><span>STROKE STABILIZATION (Làm mượt nét)</span><strong id="valStabilization">25%</strong></div>
+      <input type="range" class="np-range" id="rngStabilization" min="0" max="100" step="5" value="25">
+    </div>
+    <div class="np-slider-block">
+      <div class="np-slider-head"><span>CỠ NGÒI · ĐỘ ĐẬM NHẠT</span><strong id="valPenSizeOpacity">3.2 px · 100%</strong></div>
+      <div class="np-dual-range">
+        <input type="range" class="np-range" id="rngPenSize" min="0.8" max="14" step="0.2" value="3.2" title="Kích cỡ ngòi">
+        <input type="range" class="np-range" id="rngPenOpacity" min="20" max="100" step="2" value="100" title="Độ đậm nhạt">
+      </div>
+    </div>
+
+    <div class="np-pop-div"></div>
+    <div class="np-pop-sec">SETTINGS</div>
+    <label class="np-switch-row">
+      <span>Draw and Hold (Giữ yên để nắn hình)</span>
+      <input type="checkbox" class="np-switch" id="chkHoldToShape" checked>
+    </label>
+  </div>
+
+  <!-- INSTRUMENT POPOVER FOR PENCIL / HIGHLIGHTER / TAPE -->
+  <div class="np-popover np-inst-pop" id="instPopover" hidden>
+    <div class="np-pop-head">
+      <strong id="instPopTitle">Pencil Settings</strong>
+      <span id="instPopMeta">4.0 px · 62%</span>
+    </div>
+    <div class="np-preview-box">
+      <canvas id="instPreviewCanvas" width="268" height="58"></canvas>
+    </div>
+    <div class="np-slider-block">
+      <div class="np-slider-head"><span>KÍCH CỠ NGÒI (SIZE)</span><strong id="valInstSize">4.0 px</strong></div>
+      <input type="range" class="np-range" id="rngInstSize" min="1" max="24" step="0.5" value="4">
+    </div>
+    <div class="np-slider-block">
+      <div class="np-slider-head"><span>ĐỘ ĐẬM NHẠT (OPACITY)</span><strong id="valInstOpacity">62%</strong></div>
+      <input type="range" class="np-range" id="rngInstOpacity" min="15" max="100" step="2" value="62">
+    </div>
+  </div>
+
+  <!-- STROKE SETTINGS POPOVER FOR SHAPES & ARROWS (Screenshot 2) -->
+  <div class="np-popover" id="strokePopover" hidden>
+    <div class="np-pop-head">
+      <strong>Stroke Settings</strong>
+      <span id="strokeWidthVal">3.0 px</span>
+    </div>
+    <div class="np-pop-3" id="shapeDashGroup">
+      <button type="button" class="np-pop-card is-active" data-sdash="solid"><span>—</span><small>Solid</small></button>
+      <button type="button" class="np-pop-card" data-sdash="dashed"><span>- - -</span><small>Dashed</small></button>
+      <button type="button" class="np-pop-card" data-sdash="dotted"><span>·····</span><small>Dotted</small></button>
+    </div>
+    <div class="np-slider-block">
+      <div class="np-slider-head"><span>ĐỘ DÀY NÉT</span><strong id="valShapeWidth">3.0 px</strong></div>
+      <input type="range" class="np-range" id="shapeThicknessRange" min="1" max="14" step="0.5" value="3">
+    </div>
+    <label class="np-switch-row">
+      <span>Bo góc (Rounded Corners)</span>
+      <input type="checkbox" class="np-switch" id="chkShapeRounded" checked>
+    </label>
+    <div class="np-pop-sec">ĐẦU MŨI TÊN (TRÁI · PHẢI)</div>
+    <div class="np-arrow-grid">
+      <div class="np-arrow-col" id="arrowStartGroup">
+        <button type="button" class="np-btn is-accent" data-astart="none">Không</button>
+        <button type="button" class="np-btn" data-astart="open">← Mảnh</button>
+        <button type="button" class="np-btn" data-astart="filled">◀ Đặc</button>
+      </div>
+      <div class="np-arrow-col" id="arrowEndGroup">
+        <button type="button" class="np-btn" data-aend="none">Không</button>
+        <button type="button" class="np-btn" data-aend="open">Mảnh →</button>
+        <button type="button" class="np-btn is-accent" data-aend="filled">Đặc ▶</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LASSO FILTER POPOVER (Screenshot 8) -->
+  <div class="np-popover" id="lassoPopover" hidden>
+    <div class="np-pop-head"><strong>Included in Selection</strong></div>
+    <div class="np-filter-list" id="lassoFilterList">
+      <label class="np-switch-row"><span>Chữ viết tay (Handwriting)</span><input type="checkbox" class="np-switch" data-lfilter="handwriting" checked></label>
+      <label class="np-switch-row"><span>Hình ảnh & GIF (Images)</span><input type="checkbox" class="np-switch" data-lfilter="images" checked></label>
+      <label class="np-switch-row"><span>Hình khối (Shapes)</span><input type="checkbox" class="np-switch" data-lfilter="shapes" checked></label>
+      <label class="np-switch-row"><span>Mũi tên (Arrows)</span><input type="checkbox" class="np-switch" data-lfilter="arrows" checked></label>
+      <label class="np-switch-row"><span>Khung chữ (Text Boxes)</span><input type="checkbox" class="np-switch" data-lfilter="texts" checked></label>
+      <label class="np-switch-row"><span>Băng che (Tape)</span><input type="checkbox" class="np-switch" data-lfilter="tape" checked></label>
+      <label class="np-switch-row"><span>Note nhỏ (Sticky Notes)</span><input type="checkbox" class="np-switch" data-lfilter="stickies" checked></label>
+    </div>
+  </div>
+
+  <!-- CONTEXT ACTION MENU (Screenshot 4) -->
+  <div class="np-context-menu" id="contextMenu" hidden>
+    <button type="button" data-action="cut">Cut</button>
+    <button type="button" data-action="copy">Copy</button>
+    <button type="button" data-action="duplicate">Duplicate</button>
+    <button type="button" data-action="paste" id="ctxPaste">Paste</button>
+    <div class="np-ctx-div"></div>
+    <button type="button" data-action="front">Bring to Front</button>
+    <button type="button" data-action="back">Send to Back</button>
+    <button type="button" data-action="lock" id="ctxLock">Lock</button>
+    <button type="button" data-action="edit" id="ctxEdit">Edit</button>
+    <div class="np-ctx-div"></div>
+    <button type="button" data-action="delete" class="is-danger">Delete</button>
+  </div>
+
+  <div class="np-workspace">
+    <aside class="np-sidebar" id="sidebar">
+      <div class="np-side-section">
+        <div class="np-side-head">
+          <h2>Kệ sổ tay</h2>
+          <div class="np-side-actions">
+            <button type="button" class="np-btn is-accent" id="btnNewMenu" title="Tạo Notebook, Text Document, Whiteboard, Quick Note, Ảnh hoặc Folder">+ Mới ▾</button>
+          </div>
+        </div>
+        <div class="np-root-drop" id="rootDropZone" hidden>Thả vào đây để đưa ra ngoài thư mục</div>
+        <div class="np-notebook-list" id="notebookList"></div>
+      </div>
+
+      <div class="np-side-section np-pages-section" id="pagesSection">
+        <div class="np-side-head">
+          <h2>Trang <span id="pageCountLabel">1</span></h2>
+          <div class="np-side-actions">
+            <button type="button" class="np-btn" id="btnDupPage">Nhân bản</button>
+            <button type="button" class="np-btn is-accent" id="btnAddPage">+ Trang</button>
+          </div>
+        </div>
+        <div class="np-page-list" id="pageList"></div>
+      </div>
+    </aside>
+
+    <!-- GOODNOTES +NEW DOCUMENT DROPDOWN MENU -->
+    <div class="np-new-menu" id="newDocMenu" hidden>
+      <button type="button" data-new="notebook">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        <span><strong>Notebook</strong><small>Sổ tay nhiều trang A4</small></span>
+      </button>
+      <button type="button" data-new="textdoc">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M6 3h9l4 4v14H6z"/><line x1="9" y1="11" x2="16" y2="11"/><line x1="9" y1="15" x2="16" y2="15"/><line x1="9" y1="7" x2="12" y2="7"/></svg>
+        <span><strong>Text Document</strong><small>Soạn thảo văn bản Rich-Text</small></span>
+      </button>
+      <button type="button" data-new="whiteboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8" cy="9" r="1" fill="currentColor"/><circle cx="12" cy="9" r="1" fill="currentColor"/><circle cx="16" cy="9" r="1" fill="currentColor"/><circle cx="8" cy="15" r="1" fill="currentColor"/><circle cx="12" cy="15" r="1" fill="currentColor"/><circle cx="16" cy="15" r="1" fill="currentColor"/></svg>
+        <span><strong>Whiteboard</strong><small>Bảng trắng rộng vẽ sơ đồ</small></span>
+      </button>
+      <button type="button" data-new="quicknote">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        <span><strong>Quick Note</strong><small>Ghi chú nhanh tức thì</small></span>
+      </button>
+      <button type="button" data-new="image">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>
+        <span><strong>Image / GIF</strong><small>Tạo sổ từ ảnh hoặc GIF</small></span>
+      </button>
+      <button type="button" data-new="pdf">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span><strong>Import PDF</strong><small>Nhập tệp PDF viết tay offline</small></span>
+      </button>
+      <div class="np-ctx-div"></div>
+      <button type="button" data-new="folder">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z"/></svg>
+        <span><strong>Folder</strong><small>Tạo thư mục quản lý sổ</small></span>
+      </button>
+    </div>
+
+    <!-- Viewport Shell: holds pinned floating pill dock + scrollable canvas + compact bottom-right utility pill -->
+    <div class="np-viewport-shell">
+      <!-- MODERN FLOATING GOODNOTES PILL DOCK -->
+      <div class="np-floating-dock" id="floatingDock" role="toolbar" aria-label="Tùy chỉnh công cụ đang chọn">
+        <!-- 1. PEN / PENCIL / HIGHLIGHTER / TAPE / DRAW SHAPE DOCK -->
+        <div class="np-dock-row" id="dockPen">
+          <div class="np-inst-group" id="inkModeGroup">
+            <button type="button" class="np-inst-btn is-active" data-ink="pen" title="Bút viết (Bấm lần nữa hoặc mũi tên ▾ để chọn Fountain / Ball / Brush & chỉnh ngòi)">
+              <span class="np-inst-icon" id="penMainIcon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l6 8-4.5 9h-3L6 11l6-8z"/><circle cx="12" cy="11.5" r="1.4" fill="currentColor"/><line x1="12" y1="3" x2="12" y2="10"/></svg>
+              </span>
+              <span class="np-chev" aria-hidden="true">▾</span>
+            </button>
+
+            <button type="button" class="np-inst-btn" data-ink="pencil" title="Bút chì than (có vân hạt + độ đậm nhạt riêng · bấm ▾ để chỉnh cỡ ngòi & opacity)">
+              <span class="np-inst-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3l4 4-11 11-5 1.5L6.5 14 17 3z"/><path d="M14 6l4 4"/><path d="M7.5 13.5l3 3"/></svg>
+              </span>
+              <span class="np-chev" aria-hidden="true">▾</span>
+            </button>
+
+            <button type="button" class="np-inst-btn" data-ink="highlighter" title="Bút dạ quang (trong suốt · bấm ▾ để chỉnh cỡ ngòi & độ mờ)">
+              <span class="np-inst-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l5 5-9.5 9.5H6v-4.5L15 4z"/><path d="M4 20h10"/><path d="M12.5 6.5l5 5"/></svg>
+              </span>
+              <span class="np-chev" aria-hidden="true">▾</span>
+            </button>
+
+            <button type="button" class="np-inst-btn" data-ink="tape" title="Băng che học thuộc (màu đặc không kẻ sọc · bấm trong chế độ Chọn để ẩn/hiện chữ)">
+              <span class="np-inst-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13.5L13.5 4l6.5 6.5L10.5 20 4 13.5z"/><path d="M9 8.5l6.5 6.5"/></svg>
+              </span>
+              <span class="np-chev" aria-hidden="true">▾</span>
+            </button>
+
+            <button type="button" class="np-inst-btn np-drawshape-btn" id="btnDrawShape" aria-pressed="false" title="Draw Shape (D) · Vẽ tay tự động nắn thành đường thẳng, tròn, chữ nhật, cung cong">
+              <span class="np-inst-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="11" y="4" width="8" height="8" rx="1.2"/><circle cx="8" cy="14" r="4"/><path d="M14 19l6-3.5v7L14 19z"/></svg>
+              </span>
+            </button>
+          </div>
+
+          <span class="np-dock-div"></span>
+
+          <!-- Quick Thickness Presets (3 visual slots, updated dynamically per instrument) -->
+          <div class="np-dock-group" id="inkSizeGroup" aria-label="Cỡ ngòi nhanh"></div>
+
+          <!-- Quick Dash Cycle button (for Pen) -->
+          <button type="button" class="np-pill-slot" id="btnPenDashCycle" title="Đổi kiểu nét: Liền / Đứt / Chấm">
+            <span id="penDashVisual">—</span>
+          </button>
+
+          <span class="np-dock-div"></span>
+
+          <!-- Quick Color Swatches (tailored per instrument) + Xyallia Themed Custom Color Picker -->
+          <div class="np-dock-group" id="inkColorGroup" aria-label="Màu mực"></div>
+          <button type="button" class="np-color-add" id="btnCustomColor" title="Chọn màu tùy ý" aria-label="Chọn màu tùy ý">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8" stroke-dasharray="3 2.5"/><path d="M12 8.5v7M8.5 12h7"/></svg>
+          </button>
+        </div>
+
+        <!-- 2. ERASER FLOATING DOCK -->
+        <div class="np-dock-row" id="dockEraser" hidden>
+          <div class="np-dock-group" id="eraserModeGroup">
+            <button type="button" class="np-pill-chip is-active" data-emode="standard" title="Tẩy từng đoạn như cục tẩy thật">Standard</button>
+            <button type="button" class="np-pill-chip" data-emode="stroke" title="Chạm vào là xóa nguyên 1 nét">Stroke</button>
+          </div>
+          <span class="np-dock-div"></span>
+          <div class="np-dock-group" id="eraserSizeGroup">
+            <button type="button" class="np-pill-slot" data-esize="12" title="Tẩy nhỏ"><i style="width:7px;height:7px"></i></button>
+            <button type="button" class="np-pill-slot is-active" data-esize="24" title="Tẩy vừa"><i style="width:12px;height:12px"></i></button>
+            <button type="button" class="np-pill-slot" data-esize="46" title="Tẩy to"><i style="width:17px;height:17px"></i></button>
+          </div>
+          <span class="np-dock-div"></span>
+          <button type="button" class="np-pill-chip is-danger" id="btnClearPage">Xóa trang</button>
+        </div>
+
+        <!-- 3. SHAPE & ARROWS FLOATING DOCK (Matches Screenshot 2) -->
+        <div class="np-dock-row" id="dockShape" hidden>
+          <div class="np-dock-group" id="shapeTypeGroup">
+            <button type="button" class="np-pill-slot is-active" data-shape="line" title="Đường thẳng / Mũi tên thẳng">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="12 5 19 5 19 12"/></svg>
+            </button>
+            <button type="button" class="np-pill-slot" data-shape="elbow" title="Mũi tên gấp khúc góc vuông">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h7v10h7"/><polyline points="16 14 19 17 16 20"/></svg>
+            </button>
+            <button type="button" class="np-pill-slot" data-shape="curved" title="Mũi tên cong">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 18C9 18 11 6 19 6"/><polyline points="15 4 19 6 16 10"/></svg>
+            </button>
+            <span class="np-dock-div"></span>
+            <button type="button" class="np-pill-slot" data-shape="rect" title="Hình chữ nhật">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="14"/></svg>
+            </button>
+            <button type="button" class="np-pill-slot" data-shape="ellipse" title="Hình tròn / Oval">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7.5"/></svg>
+            </button>
+            <button type="button" class="np-pill-slot" data-shape="triangle" title="Tam giác">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 4 20 19 4 19"/></svg>
+            </button>
+            <button type="button" class="np-pill-slot" data-shape="diamond" title="Hình thoi">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 3 21 12 12 21 3 12"/></svg>
+            </button>
+            <button type="button" class="np-pill-slot" data-shape="roundrect" title="Hình chữ nhật bo góc">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="14" rx="4.5"/></svg>
+            </button>
+          </div>
+          <span class="np-dock-div"></span>
+          <button type="button" class="np-pill-chip" id="btnStrokeSettings" title="Chỉnh kiểu nét, độ dày & đầu mũi tên">Kiểu nét ▾</button>
+          <span class="np-dock-div"></span>
+          <div class="np-dock-group" id="shapeColorGroup">
+            <button type="button" class="np-color-dot is-active" data-shcolor="#111827" style="background:#111827"></button>
+            <button type="button" class="np-color-dot" data-shcolor="#2563eb" style="background:#2563eb"></button>
+            <button type="button" class="np-color-dot" data-shcolor="#dc2626" style="background:#dc2626"></button>
+            <button type="button" class="np-color-dot" data-shcolor="#16a34a" style="background:#16a34a"></button>
+          </div>
+        </div>
+
+        <!-- 4. STICKY NOTES FLOATING DOCK (Matches Screenshot 3) -->
+        <div class="np-dock-row" id="dockSticky" hidden>
+          <div class="np-dock-group" id="stickyColorGroup" aria-label="Màu Note nhỏ">
+            <button type="button" class="np-sticky-swatch" data-scolor="#fecaca" style="background:#fecaca"></button>
+            <button type="button" class="np-sticky-swatch" data-scolor="#fed7aa" style="background:#fed7aa"></button>
+            <button type="button" class="np-sticky-swatch" data-scolor="#fef08a" style="background:#fef08a"></button>
+            <button type="button" class="np-sticky-swatch" data-scolor="#bbf7d0" style="background:#bbf7d0"></button>
+            <button type="button" class="np-sticky-swatch" data-scolor="#a7f3d0" style="background:#a7f3d0"></button>
+            <button type="button" class="np-sticky-swatch is-active" data-scolor="#bfdbfe" style="background:#bfdbfe"></button>
+            <button type="button" class="np-sticky-swatch" data-scolor="#e9d5ff" style="background:#e9d5ff"></button>
+            <button type="button" class="np-sticky-swatch" data-scolor="#fbcfe8" style="background:#fbcfe8"></button>
+            <button type="button" class="np-sticky-swatch" data-scolor="#e7e5e4" style="background:#e7e5e4"></button>
+          </div>
+        </div>
+
+        <!-- 5. LASSO / SELECT FLOATING DOCK (Matches Screenshot 8) -->
+        <div class="np-dock-row" id="dockLasso" hidden>
+          <div class="np-dock-group" id="lassoModeGroup">
+            <button type="button" class="np-pill-chip is-active" data-lmode="freehand">Khoanh tay</button>
+            <button type="button" class="np-pill-chip" data-lmode="rect">Khung vuông</button>
+          </div>
+          <span class="np-dock-div"></span>
+          <button type="button" class="np-pill-chip" id="btnLassoFilter">Bộ lọc chọn ▾</button>
+        </div>
+
+        <!-- 6. TEXT / HAND HINT PILL -->
+        <div class="np-dock-row" id="dockSimple" hidden>
+          <span class="np-dock-hint" id="simpleHint">Bấm vào trang để gõ chữ · Ctrl+Enter để lưu</span>
+        </div>
+      </div>
+
+      <main class="np-canvas-viewport" id="canvasViewport">
+        <div class="np-stage-holder" id="stageHolder">
+          <div class="np-stage" id="stage">
+            <canvas id="staticCanvas" class="np-canvas np-static"></canvas>
+            <div class="np-media-layer" id="mediaLayer"></div>
+            <canvas id="activeCanvas" class="np-canvas np-active" data-tool="pen"></canvas>
+            <div class="np-overlay" id="overlay"></div>
+            <!-- Floating Selection Pill -->
+            <div class="np-sel-pill" id="selPill" hidden>
+              <button type="button" data-action="cut" title="Cắt">Cắt</button>
+              <button type="button" data-action="duplicate" title="Nhân bản">Nhân bản</button>
+              <button type="button" data-action="delete" class="is-danger" title="Xóa">Xóa</button>
+              <button type="button" id="btnOpenCtxMenu" title="Thêm thao tác">•••</button>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- RICH-TEXT DOCUMENT WORKSPACE (Text Document mode) -->
+      <div class="np-textdoc-shell" id="textDocShell" hidden>
+        <div class="np-floating-dock np-textdoc-dock" id="textDocToolbar" role="toolbar" aria-label="Định dạng văn bản">
+          <div class="np-dock-row">
+            <button type="button" class="np-pill-chip" data-rt="h1" title="Tiêu đề lớn (H1)">H1</button>
+            <button type="button" class="np-pill-chip" data-rt="h2" title="Tiêu đề vừa (H2)">H2</button>
+            <button type="button" class="np-pill-chip" data-rt="p" title="Đoạn văn thường">P</button>
+            <span class="np-dock-div"></span>
+            <button type="button" class="np-pill-slot" data-rt="bold" title="In đậm (Ctrl+B)"><b>B</b></button>
+            <button type="button" class="np-pill-slot" data-rt="italic" title="In nghiêng (Ctrl+I)"><i>I</i></button>
+            <button type="button" class="np-pill-slot" data-rt="underline" title="Gạch chân (Ctrl+U)"><u>U</u></button>
+            <button type="button" class="np-pill-slot" data-rt="strikeThrough" title="Gạch ngang"><s>S</s></button>
+            <span class="np-dock-div"></span>
+            <button type="button" class="np-pill-slot" data-rt="insertUnorderedList" title="Danh sách chấm tròn">•</button>
+            <button type="button" class="np-pill-slot" data-rt="insertOrderedList" title="Danh sách đánh số">1.</button>
+            <button type="button" class="np-pill-slot" data-rt="checklist" title="Thêm ô đánh dấu việc cần làm">☑</button>
+            <button type="button" class="np-pill-slot" data-rt="blockquote" title="Trích dẫn">“</button>
+            <span class="np-dock-div"></span>
+            <button type="button" class="np-color-dot" data-rthl="#fef08a" style="background:#fef08a" title="Tô sáng vàng"></button>
+            <button type="button" class="np-color-dot" data-rthl="#bbf7d0" style="background:#bbf7d0" title="Tô sáng xanh"></button>
+            <button type="button" class="np-color-dot" data-rthl="#fbcfe8" style="background:#fbcfe8" title="Tô sáng hồng"></button>
+            <button type="button" class="np-pill-slot" data-rthl="transparent" title="Xóa màu tô sáng">⊘</button>
+            <span class="np-dock-div"></span>
+            <button type="button" class="np-pill-chip" id="btnRtImage" title="Chèn ảnh hoặc GIF vào văn bản">Ảnh/GIF</button>
+            <button type="button" class="np-pill-chip" id="btnExportMd" title="Xuất tệp Markdown (.md)">Xuất .md</button>
+          </div>
+        </div>
+        <div class="np-textdoc-scroller">
+          <article class="np-textdoc-sheet" id="textDocEditor" contenteditable="true" spellcheck="true" data-tone="cream"></article>
+        </div>
+      </div>
+
+      <!-- AUTO-HIDE BOTTOM-RIGHT HOTZONE: tucked cleanly at rest, glides up on mouse/stylus proximity -->
+      <div class="np-bottom-hotzone" id="bottomHotzone" aria-label="Mẫu giấy và thu phóng">
+        <span class="np-bottom-peek" aria-hidden="true"></span>
+        <div class="np-bottom-pill" id="bottomPill">
+          <select class="np-mini-select" id="selectTemplate" data-choice aria-label="Mẫu giấy">
+            <option value="lined">Kẻ ngang</option>
+            <option value="grid">Ô ly</option>
+            <option value="dot">Chấm bi</option>
+            <option value="cornell">Cornell</option>
+            <option value="blank">Trống</option>
+          </select>
+          <select class="np-mini-select" id="selectTone" data-choice aria-label="Màu giấy">
+            <option value="cream">Kem</option>
+            <option value="white">Trắng</option>
+            <option value="dark">Tối</option>
+          </select>
+          <span class="np-dock-div" id="zoomDiv"></span>
+          <button type="button" class="np-mini-btn" id="btnCenterBoard" title="Đưa khung nhìn về giữa bảng trắng" hidden>Giữa bảng</button>
+          <button type="button" class="np-mini-btn" id="btnZoomOut" title="Thu nhỏ">-</button>
+          <button type="button" class="np-mini-btn np-zoom-val" id="btnZoomReset" title="Đặt về 100%">100%</button>
+          <button type="button" class="np-mini-btn" id="btnZoomIn" title="Phóng to">+</button>
+          <span class="np-dock-div"></span>
+          <span class="np-status" id="saveStatus">Sẵn sàng</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- GOODNOTES-STYLE NEW / EDIT FOLDER MODAL -->
+  <div class="np-modal-backdrop" id="folderModal" hidden>
+    <div class="np-folder-modal" role="dialog" aria-modal="true" aria-labelledby="folderModalTitle">
+      <h3 class="np-modal-title" id="folderModalTitle">New folder</h3>
+
+      <div class="np-folder-preview-wrap">
+        <div class="np-folder-preview" id="folderPreview">
+          <svg class="np-folder-svg-lg" viewBox="0 0 120 96" aria-hidden="true">
+            <path class="np-fld-back" d="M10 20a10 10 0 0 1 10-10h24a10 10 0 0 1 7.6 3.5l5.4 6.5H100a10 10 0 0 1 10 10v48a10 10 0 0 1-10 10H20a10 10 0 0 1-10-10V20z"/>
+            <path class="np-fld-front" d="M10 34a10 10 0 0 1 10-10h80a10 10 0 0 1 10 10v44a10 10 0 0 1-10 10H20a10 10 0 0 1-10-10V34z"/>
+          </svg>
+          <span class="np-folder-preview-icon" id="folderPreviewIcon"></span>
+        </div>
+      </div>
+
+      <input type="text" class="np-folder-name-input" id="folderNameInput" placeholder="Untitled" maxlength="60" autocomplete="off">
+
+      <div class="np-modal-tabs" id="folderModalTabs">
+        <button type="button" class="np-modal-tab is-active" data-ftab="color">Color</button>
+        <button type="button" class="np-modal-tab" data-ftab="icon">Icon</button>
+      </div>
+
+      <div class="np-modal-panel" id="folderColorPanel">
+        <div class="np-folder-color-grid" id="folderColorGrid"></div>
+      </div>
+
+      <div class="np-modal-panel" id="folderIconPanel" hidden>
+        <div class="np-folder-icon-grid" id="folderIconGrid"></div>
+      </div>
+
+      <div class="np-modal-foot">
+        <button type="button" class="np-modal-btn" id="btnCancelFolder">Cancel</button>
+        <button type="button" class="np-modal-btn is-primary" id="btnSaveFolder">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <input type="file" id="imageFileInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+  <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" hidden>
+  <input type="file" id="xynoteFileInput" accept=".xynote,.zip" hidden>
+
+  <input type="file" id="rtImageFileInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+  <script type="module" src="/notepad/app.js?v=7"></script>
+</body>
+</html>

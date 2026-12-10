@@ -8,9 +8,10 @@ import hmac
 import json
 import os
 import re
+import secrets
 import time
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import quote
 
@@ -18,18 +19,91 @@ import discord
 from aiohttp import web
 from discord.ext import commands
 
-from config import local_now, settings
+from config import local_now
+import db.database as database
 from db.database import connection
-from utils.streak_board import update_member_streak_board
-from utils.streak_helper import evaluate_daily_completion, refresh_user_streak
+from utils.streak_board import schedule_member_streak_board_update
+from utils.streak_helper import evaluate_daily_completion, is_user_allowed, refresh_user_streak
+from utils.calendar_board import (
+    bump_calendar_version,
+    community_calendar_data,
+    ensure_calendar_privacy_columns,
+    get_calendar_version,
+)
+from utils.ai_router import reset_request_user_ai_config, set_request_user_ai_config
+from web.session import IDENTITY, install_sessions
+from web.note import install_note
+from web.battle_gym import install_battle
+from web.gacha import install_gacha
+from web.study_audio import install_study_audio
+from web.study_presence import install_study_presence, resolve_user_identity
+from web.ai_assistant import install as install_ai_assistant
+from web.notepad_api import install_notepad
+from web.translate_api import install_translate
+from web.notifications import install_notifications
 
 
 WEB_DIR = Path(__file__).parent
 TEMPLATE_PATH = WEB_DIR / "dashboard.html"
 
+_cached_file_secrets: dict[Path, bytes] = {}
+_STATIC_FILE_CACHE: dict[Path, tuple[int, str, str]] = {}
+
+
+def _read_cached_text(path: Path) -> tuple[str, str]:
+    """Read a text asset/template from RAM keyed by mtime_ns; zero repeated disk I/O."""
+    stat = path.stat()
+    mtime_ns = stat.st_mtime_ns
+    cached = _STATIC_FILE_CACHE.get(path)
+    if cached and cached[0] == mtime_ns:
+        return cached[1], cached[2]
+    text = path.read_text(encoding="utf-8")
+    etag = f'"{mtime_ns:x}-{stat.st_size:x}"'
+    _STATIC_FILE_CACHE[path] = (mtime_ns, text, etag)
+    return text, etag
+
+
+def _static_text_response(request: web.Request, filename: str, content_type: str) -> web.Response:
+    path = WEB_DIR / filename
+    text, etag = _read_cached_text(path)
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "no-cache",
+        "ETag": etag,
+    }
+    if request.headers.get("If-None-Match") == etag:
+        return web.Response(status=304, headers=headers)
+    return web.Response(text=text, content_type=content_type, headers=headers)
+
+
+def _secret_file_path() -> Path:
+    return Path(database.DB_PATH).resolve().with_name(".dashboard_secret")
+
 
 def _secret() -> bytes:
-    return os.getenv("DASHBOARD_SECRET", "").encode() or settings.token.encode()
+    env_secret = os.getenv("DASHBOARD_SECRET", "").strip()
+    if env_secret:
+        return env_secret.encode("utf-8")
+    path = _secret_file_path()
+    cached = _cached_file_secrets.get(path)
+    if cached:
+        return cached
+    if path.is_file():
+        existing = path.read_text(encoding="utf-8").strip()
+        if existing:
+            secret_bytes = existing.encode("utf-8")
+            _cached_file_secrets[path] = secret_bytes
+            return secret_bytes
+    generated = secrets.token_urlsafe(32)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(generated, encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    secret_bytes = generated.encode("utf-8")
+    _cached_file_secrets[path] = secret_bytes
+    return secret_bytes
 
 
 def create_token(user_id: int, lifetime: int = 900) -> str:
@@ -65,7 +139,11 @@ def get_dashboard_base_url() -> str:
         return _cached_tunnel_url
 
     try:
-        with urllib.request.urlopen("http://127.0.0.1:20241/metrics", timeout=0.2) as resp:
+        port = int(os.getenv("DASHBOARD_TUNNEL_METRICS_PORT", "20241"))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ready", timeout=0.2) as ready:
+            if ready.status != 200:
+                raise OSError("Tunnel not ready")
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=0.2) as resp:
             content = resp.read().decode("utf-8", "ignore")
             match = re.search(r'userHostname="(https://[a-zA-Z0-9-]+\.trycloudflare\.com)"', content)
             if match:
@@ -75,32 +153,60 @@ def get_dashboard_base_url() -> str:
     except Exception:
         pass
 
-    return os.getenv("DASHBOARD_PUBLIC_URL", "http://127.0.0.1:8080").rstrip("/")
+    local = f'http://127.0.0.1:{os.getenv("DASHBOARD_PORT", "8080")}'
+    fallback = os.getenv("DASHBOARD_PUBLIC_URL", local).rstrip("/")
+    return local if re.fullmatch(r"https://[^/]+\.trycloudflare\.com", fallback) else fallback
 
 
-def page_url(user_id: int, page: str = "dashboard", token: str | None = None) -> str:
+def page_url(
+    user_id: int,
+    page: str = "dashboard",
+    token: str | None = None,
+    *,
+    base_url: str | None = None,
+) -> str:
     """Build a short-lived personal URL shared by Discord buttons."""
-    allowed = {"dashboard", "guide", "streak", "calendar"}
+    allowed = {"dashboard", "guide", "streak", "calendar", "record", "meal", "battle-gym", "pet", "gacha", "study", "notepad", "translate"}
     page = page if page in allowed else "dashboard"
-    base = get_dashboard_base_url()
+    base = base_url if base_url is not None else get_dashboard_base_url()
     return f"{base}/{page}?token={quote(token or create_token(user_id))}"
 
 
-def create_page_view(user_id: int, *, only: str | None = None) -> discord.ui.View:
+def create_page_view(
+    user_id: int,
+    *,
+    only: str | None = None,
+    base_url: str | None = None,
+) -> discord.ui.View:
     """Create Discord URL buttons that preserve the signed personal identity."""
     labels = (
         ("dashboard", "Dashboard"),
-        ("guide", "Hướng dẫn"),
         ("streak", "Streak"),
         ("calendar", "Calendar"),
+        ("record", "Ghi nhận"),
+        ("meal", "Thực đơn"),
+        ("guide", "Hướng dẫn"),
     )
+    base = base_url if base_url is not None else get_dashboard_base_url()
     token = create_token(user_id)
     view = discord.ui.View(timeout=900)
     for path, label in labels:
         if only and path != only:
             continue
-        view.add_item(discord.ui.Button(label=f"Mở {label}", url=page_url(user_id, path, token)))
+        view.add_item(discord.ui.Button(label=f"Mở {label}", url=page_url(user_id, path, token, base_url=base)))
     return view
+
+
+async def async_get_dashboard_base_url() -> str:
+    now = time.time()
+    if _cached_tunnel_url and (now - _cached_tunnel_time < 15.0):
+        return _cached_tunnel_url
+    return await asyncio.to_thread(get_dashboard_base_url)
+
+
+async def async_create_page_view(user_id: int, *, only: str | None = None) -> discord.ui.View:
+    base = await async_get_dashboard_base_url()
+    return create_page_view(user_id, only=only, base_url=base)
 
 
 def _target_seconds(value: str) -> int:
@@ -120,7 +226,7 @@ async def dashboard_data(user_id: str) -> dict:
     start = today - timedelta(days=89)
     async with connection() as db:
         user_rows = await db.execute_fetchall(
-            "SELECT username, current_streak, max_streak FROM users WHERE discord_id=?", (user_id,)
+            "SELECT username, current_streak, max_streak, joined_at FROM users WHERE discord_id=?", (user_id,)
         )
         targets_rows = await db.execute_fetchall(
             "SELECT category_name, target_value FROM user_targets WHERE discord_id=?", (user_id,)
@@ -135,22 +241,47 @@ async def dashboard_data(user_id: str) -> dict:
             "WHERE discord_id=? AND done=1 AND calendar_date>=?",
             (user_id, start.isoformat()),
         )
+        all_time_rows = await db.execute_fetchall(
+            "SELECT category_name, COALESCE(SUM(seconds_spent), 0) AS total_seconds, "
+            "MIN(calendar_date) AS first_date "
+            "FROM voice_time_tracking WHERE discord_id=? AND category_name IN ('study', 'gym') "
+            "GROUP BY category_name",
+            (user_id,),
+        )
+        rank_rows = await db.execute_fetchall(
+            "SELECT u.discord_id, COALESCE(u.current_streak, 0) AS current_streak, "
+            "COALESCE(u.max_streak, 0) AS max_streak, "
+            "COALESCE(v.total_seconds, 0) AS total_seconds "
+            "FROM users u "
+            "LEFT JOIN ("
+            "  SELECT discord_id, SUM(seconds_spent) AS total_seconds "
+            "  FROM voice_time_tracking WHERE category_name IN ('study', 'gym') "
+            "  GROUP BY discord_id"
+            ") v ON v.discord_id = u.discord_id "
+            "WHERE u.is_active = 1 OR u.discord_id = ? "
+            "ORDER BY total_seconds DESC, current_streak DESC, max_streak DESC, u.discord_id ASC",
+            (user_id,),
+        )
 
     user = dict(user_rows[0]) if user_rows else {}
     targets = {r["category_name"]: r["target_value"] for r in targets_rows}
     voice = {(r["category_name"], str(r["calendar_date"])): int(r["seconds_spent"] or 0) for r in voice_rows}
+    daily_targets = {(r["category_name"], str(r["calendar_date"])): int(r["target_seconds"] or 0) for r in voice_rows}
     done = {(r["category_name"], str(r["calendar_date"])) for r in done_rows}
     categories = list(targets)
     dates = [(start + timedelta(days=i)).isoformat() for i in range(90)]
 
-    def percent(cat: str, day: str) -> int:
+    today_str = today.isoformat()
+
+    def percent(cat: str, day: str) -> int | None:
         if (cat, day) in done:
             return 100
         spent = voice.get((cat, day), 0)
-        target = _target_seconds(targets.get(cat, ""))
-        return min(100, round(spent * 100 / target)) if target else 0
+        if not spent:
+            return 0
+        target = _target_seconds(targets.get(cat, "")) if day == today_str else daily_targets.get((cat, day), 0)
+        return min(100, round(spent * 100 / target)) if target > 0 else (0 if day == today_str else None)
 
-    today_str = today.isoformat()
     labels = {
         "study": "Học tập", "gym": "Tập luyện", "drink": "Uống nước",
         "meal": "Bữa ăn", "sleep": "Giấc ngủ",
@@ -178,7 +309,12 @@ async def dashboard_data(user_id: str) -> dict:
     }
     matrix_dates = dates[-30:]
     matrix = [
-        {"name": labels.get(c, c.capitalize()), "values": [percent(c, d) for d in matrix_dates]}
+        {
+            "key": c,
+            "name": labels.get(c, c.capitalize()),
+            "values": [percent(c, d) for d in matrix_dates],
+            "seconds": [voice.get((c, d), 0) for d in matrix_dates],
+        }
         for c in categories
     ]
     radar = []
@@ -186,18 +322,71 @@ async def dashboard_data(user_id: str) -> dict:
         ("study", "Learn"), ("gym", "Gym"), ("meal", "Meal"),
         ("drink", "Drink"), ("sleep", "Sleep"),
     ):
-        average = round(sum(percent(cat, d) for d in matrix_dates) / max(1, len(matrix_dates)))
+        known = [v for d in matrix_dates if (v := percent(cat, d)) is not None]
+        average = round(sum(known) / len(known)) if known else 0
         radar.append({"key": cat, "name": label, "value": average})
     radar.append({
         "key": "streak", "name": "Streak",
         "value": min(100, round(int(user.get("current_streak") or 0) * 100 / 30)),
     })
+
+    local_tz = local_now().tzinfo
+    joined_date = today
+    raw_joined = str(user.get("joined_at") or "").strip()
+    if len(raw_joined) >= 10:
+        parsed_joined = None
+        if len(raw_joined) >= 19:
+            try:
+                dt = datetime.fromisoformat(raw_joined.replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                parsed_joined = dt.astimezone(local_tz).date()
+            except ValueError:
+                parsed_joined = None
+        if parsed_joined is None:
+            try:
+                parsed_joined = date.fromisoformat(raw_joined[:10])
+            except ValueError:
+                parsed_joined = None
+        if parsed_joined is not None:
+            joined_date = min(joined_date, parsed_joined)
+    all_time_sec = {"study": 0, "gym": 0}
+    for row in all_time_rows:
+        cat = str(row["category_name"] or "")
+        if cat in all_time_sec:
+            all_time_sec[cat] = int(row["total_seconds"] or 0)
+        first_d = str(row["first_date"] or "").strip()
+        if len(first_d) >= 10:
+            try:
+                joined_date = min(joined_date, date.fromisoformat(first_d[:10]))
+            except ValueError:
+                pass
+
+    joined_str = joined_date.isoformat()
+    missed = {}
+    for window_days in (7, 30, 90):
+        window_past = [d for d in dates[-window_days:] if joined_str <= d < today_str]
+        missed[str(window_days)] = {
+            cat: sum(1 for d in window_past if (cat, d) not in done and (percent(cat, d) or 0) < 100)
+            for cat in ("study", "gym")
+        }
+
+    active_days = max(1, (today - joined_date).days + 1)
+    total_study_hours = round(all_time_sec["study"] / 3600, 1)
+    total_gym_hours = round(all_time_sec["gym"] / 3600, 1)
+    avg_hours_per_day = round((all_time_sec["study"] + all_time_sec["gym"]) / 3600 / active_days, 2)
+    user_rank = next(
+        (idx for idx, row in enumerate(rank_rows, 1) if str(row["discord_id"]) == str(user_id)),
+        1,
+    )
+
     return {
         "found": bool(user_rows),
         "username": user.get("username") or f"User {user_id}",
         "streak": int(user.get("current_streak") or 0),
         "maxStreak": int(user.get("max_streak") or 0),
         "today": today_str,
+        "joinedDate": joined_str,
         "dates": dates,
         "goals": goals,
         "series": series,
@@ -205,6 +394,14 @@ async def dashboard_data(user_id: str) -> dict:
         "matrixDates": matrix_dates,
         "matrix": matrix,
         "radar": radar,
+        "missed": missed,
+        "stats": {
+            "studyHours": total_study_hours,
+            "gymHours": total_gym_hours,
+            "avgHoursPerDay": avg_hours_per_day,
+            "rank": user_rank,
+            "totalUsers": len(rank_rows),
+        },
     }
 
 
@@ -224,6 +421,11 @@ async def streak_data(user_id: str) -> dict:
             "FROM daily_target_completion WHERE discord_id=? AND done=1 AND calendar_date>=? "
             "GROUP BY calendar_date", (user_id, start.isoformat()),
         )
+        voice_rows = await db.execute_fetchall(
+            "SELECT category_name, calendar_date, seconds_spent "
+            "FROM voice_time_tracking WHERE discord_id=? AND calendar_date>=?",
+            (user_id, start.isoformat()),
+        )
         today_rows = await db.execute_fetchall(
             "SELECT category_name FROM daily_target_completion "
             "WHERE discord_id=? AND calendar_date=? AND done=1", (user_id, today.isoformat()),
@@ -234,12 +436,31 @@ async def streak_data(user_id: str) -> dict:
         )
     user = dict(user_rows[0]) if user_rows else {}
     done_counts = {str(r["calendar_date"]): int(r["amount"]) for r in done_rows}
+    day_study: dict[str, int] = {}
+    day_gym: dict[str, int] = {}
+    day_total: dict[str, int] = {}
+    for r in voice_rows:
+        dkey = str(r["calendar_date"])
+        sec = int(r["seconds_spent"] or 0)
+        cat = str(r["category_name"] or "")
+        day_total[dkey] = day_total.get(dkey, 0) + sec
+        if cat == "study":
+            day_study[dkey] = day_study.get(dkey, 0) + sec
+        elif cat == "gym":
+            day_gym[dkey] = day_gym.get(dkey, 0) + sec
     target_count = max(1, len(targets))
     days = []
     for offset in range(168):
         day = (start + timedelta(days=offset)).isoformat()
         amount = done_counts.get(day, 0)
-        days.append({"date": day, "count": amount, "percent": min(100, round(amount * 100 / target_count))})
+        days.append({
+            "date": day,
+            "count": amount,
+            "percent": min(100, round(amount * 100 / target_count)),
+            "totalSeconds": day_total.get(day, 0),
+            "studySeconds": day_study.get(day, 0),
+            "gymSeconds": day_gym.get(day, 0),
+        })
     return {
         "username": user.get("username") or f"User {user_id}",
         "today": today.isoformat(),
@@ -261,10 +482,10 @@ async def calendar_data(user_id: str) -> dict:
             "SELECT username FROM users WHERE discord_id=?", (user_id,)
         )
         recurring = await db.execute_fetchall(
-            "SELECT start_time, end_time FROM user_busy_schedule WHERE discord_id=?", (user_id,)
+            "SELECT start_time, end_time, title, reason, color FROM user_busy_schedule WHERE discord_id=?", (user_id,)
         )
         overrides = await db.execute_fetchall(
-            "SELECT busy_date, start_time, end_time FROM busy_date_overrides "
+            "SELECT busy_date, start_time, end_time, title, reason, color FROM busy_date_overrides "
             "WHERE discord_id=? AND busy_date BETWEEN ? AND ? ORDER BY busy_date",
             (user_id, today.isoformat(), end.isoformat()),
         )
@@ -281,19 +502,68 @@ class Dashboard(commands.Cog):
         self.bot = bot
         self.runner: web.AppRunner | None = None
 
-    async def cog_load(self):
-        app = web.Application()
+    async def build_app(self) -> web.Application:
+        @web.middleware
+        async def user_ai_key_middleware(request: web.Request, handler):
+            if request.path.startswith("/api/"):
+                user_key = request.headers.get("X-User-AI-Key", "").strip()
+                if user_key:
+                    tok = set_request_user_ai_config(
+                        user_key,
+                        request.headers.get("X-User-AI-Model", ""),
+                        request.headers.get("X-User-AI-Base-Url", ""),
+                        request.headers.get("X-User-AI-Provider", ""),
+                    )
+                    try:
+                        return await handler(request)
+                    finally:
+                        reset_request_user_ai_config(tok)
+            return await handler(request)
+
+        app = web.Application(client_max_size=13 * 1024 * 1024, middlewares=[user_ai_key_middleware])
+        install_sessions(app, verify_token)
+        from web.intake import IntakeAPI
+        self.intake = IntakeAPI(self)
+        await self.intake.install(app)
+        install_note(app,self)
+        install_battle(app,self)
+        install_gacha(app,self)
+        install_study_audio(app, self)
+        install_study_presence(app, self)
+        install_ai_assistant(app, self)
+        install_notepad(app, self)
+        install_translate(app, self)
+        install_notifications(app, self)
+        for name in ('growth.css','note.css','note.js','battle-gym.js','battle-counter.js','ai-widget.css','ai-widget.js','notif-widget.css','notif-widget.js'):
+            ctype = 'text/css' if name.endswith('.css') else 'application/javascript'
+            async def asset(request, filename=name, content_type=ctype):
+                return _static_text_response(request, filename, content_type)
+            app.router.add_get('/'+name, asset)
         app.router.add_get("/dashboard", self.handle_dashboard)
         app.router.add_get("/guide", self.handle_guide)
         app.router.add_get("/streak", self.handle_streak)
         app.router.add_get("/calendar", self.handle_calendar)
+        app.router.add_get("/study", self.handle_study)
+        app.router.add_get("/study-catalog.json", self.handle_study_catalog)
+        app.router.add_get("/study-player.css", self.handle_study_player_css)
+        app.router.add_get("/study-player.js", self.handle_study_player_js)
+        app.router.add_get("/ambient/{filename}", self.handle_ambient_audio)
+        app.router.add_get("/study-media/{filename}", self.handle_study_media)
         app.router.add_get("/theme.css", self.handle_theme)
+        app.router.add_get("/theme.js", self.handle_theme_js)
+        app.router.add_get('/meal-experience.js', self.handle_meal_script)
         app.router.add_get("/api/dashboard", self.api_dashboard)
         app.router.add_get("/api/streak", self.api_streak)
         app.router.add_get("/api/calendar", self.api_calendar)
+        app.router.add_get("/api/calendar/community", self.api_community_calendar)
         app.router.add_post("/api/complete", self.api_complete)
         app.router.add_post("/api/calendar/recurring", self.api_calendar_recurring)
         app.router.add_post("/api/calendar/override", self.api_calendar_override)
+        app.router.add_post("/api/calendar/delete", self.api_calendar_delete)
+        return app
+
+    async def cog_load(self):
+        app = await self.build_app()
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
         port = int(os.getenv("DASHBOARD_PORT", "8080"))
@@ -315,12 +585,55 @@ class Dashboard(commands.Cog):
     async def handle_calendar(self, request: web.Request):
         return await self._render_private(request, "calendar.html", calendar_data)
 
+    async def handle_study(self, request: web.Request):
+        return await self._render_private(request, "study.html")
+
+    async def handle_study_catalog(self, request: web.Request):
+        return _static_text_response(request, "study-catalog.json", "application/json")
+
+    async def handle_study_player_css(self, request: web.Request):
+        return _static_text_response(request, "study-player.css", "text/css")
+
+    async def handle_study_player_js(self, request: web.Request):
+        return _static_text_response(request, "study-player.js", "application/javascript")
+
+    async def handle_ambient_audio(self, request: web.Request):
+        filename = request.match_info.get("filename", "")
+        if not re.fullmatch(r"[a-z0-9_]+\.(mp3|wav|ogg)", filename):
+            return web.Response(status=404)
+        target = WEB_DIR / "ambient" / filename
+        if not target.is_file():
+            return web.Response(status=404)
+        return web.FileResponse(
+            target,
+            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=86400"},
+        )
+
+    async def handle_study_media(self, request: web.Request):
+        filename = request.match_info.get("filename", "")
+        if not re.fullmatch(r"[a-z0-9_-]+\.(mp4|webm|jpg|jpeg|png|webp)", filename):
+            return web.Response(status=404)
+        target = WEB_DIR / "study-media" / filename
+        if not target.is_file():
+            return web.Response(status=404)
+        return web.FileResponse(
+            target,
+            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=86400"},
+        )
+
     async def handle_theme(self, request: web.Request):
-        return web.Response(text=(WEB_DIR / "theme.css").read_text(encoding="utf-8"), content_type="text/css")
+        return _static_text_response(request, "theme.css", "text/css")
+
+    async def handle_theme_js(self, request: web.Request):
+        return _static_text_response(request, "theme.js", "application/javascript")
+
+    async def handle_meal_script(self, request: web.Request):
+        return _static_text_response(request, "meal-experience.js", "application/javascript")
 
     @staticmethod
     def _request_user(request: web.Request) -> str | None:
-        return verify_token(request.query.get("token", ""))
+        token = request.query.get('token', '')
+        return verify_token(token) if token else request.get(IDENTITY)
 
     @staticmethod
     def _valid_time(value: object) -> str | None:
@@ -329,6 +642,33 @@ class Dashboard(commands.Cog):
             return parsed.strftime("%H:%M")
         except (TypeError, ValueError):
             return None
+
+    @staticmethod
+    def _calendar_metadata(body):
+        if not isinstance(body, dict):
+            raise ValueError('Dữ liệu lịch không hợp lệ.')
+        result = []
+        for field, limit, label in (('title', 100, 'Tiêu đề'), ('reason', 1000, 'Lý do')):
+            if field not in body:
+                result.append(None)  # Older clients changing hours must preserve existing text.
+                continue
+            value = body[field]
+            if not isinstance(value, str) or len(value) > limit:
+                raise ValueError(f'{label} phải là văn bản, tối đa {limit} ký tự.')
+            value = ' '.join(value.split()) if field == 'title' else value.strip()
+            if field == 'title' and not value:
+                raise ValueError('Hãy nhập tiêu đề cho lịch.')
+            result.append(value)
+        return tuple(result)
+
+    @staticmethod
+    def _calendar_color(body):
+        if 'color' not in body:
+            return None
+        value = body['color']
+        if not isinstance(value, str) or (value and not re.fullmatch(r'#[0-9a-fA-F]{6}', value)):
+            raise ValueError('Màu lịch phải có dạng #RRGGBB.')
+        return value.lower()
 
     async def api_dashboard(self, request: web.Request):
         user_id = self._request_user(request)
@@ -341,6 +681,28 @@ class Dashboard(commands.Cog):
         if not user_id:
             return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
         return web.json_response(await calendar_data(user_id))
+
+    async def api_community_calendar(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({'error': 'Liên kết hết hạn. Hãy dùng /db trong Discord để mở lại.'}, status=403)
+        today = local_now().date()
+        try:
+            year = int(request.query.get('year', today.year))
+            month = int(request.query.get('month', today.month))
+            if not 1900 <= year <= 2100 or not 1 <= month <= 12:
+                raise ValueError
+        except (TypeError, ValueError):
+            return web.json_response({'error': 'Tháng hoặc năm không hợp lệ.'}, status=400)
+        guild_q = request.query.get('guild') or ''
+        etag = f'"cal-{get_calendar_version()}-{user_id}-{guild_q}-{year}-{month}"'
+        if request.headers.get('If-None-Match') == etag:
+            return web.Response(status=304, headers={'ETag': etag, 'Cache-Control': 'no-cache'})
+        try:
+            data = await community_calendar_data(self.bot, user_id, year, month, guild_q or None)
+        except PermissionError as exc:
+            return web.json_response({'error': str(exc)}, status=403)
+        return web.json_response(data, headers={'Cache-Control': 'no-cache', 'ETag': etag})
 
     async def api_streak(self, request: web.Request):
         user_id = self._request_user(request)
@@ -359,17 +721,22 @@ class Dashboard(commands.Cog):
         category = str(body.get("category", "")).lower()
         if category not in {"meal", "drink", "sleep"}:
             return web.json_response(
-                {"error": "Study/Gym chỉ được hoàn thành bằng thời gian trong phòng voice"},
+                {"error": "Study hoàn thành bằng giờ voice; Gym bằng giờ voice hoặc bằng chứng được AI công nhận ở trang Ghi nhận."},
                 status=400,
             )
         done_value = bool(body.get("done", True))
-        today = local_now().date().isoformat()
+        today_date = local_now().date()
+        today = today_date.isoformat()
         async with connection() as db:
+            if not await is_user_allowed(db, user_id):
+                return web.json_response({"error": "Bạn chưa được phép tham gia challenge."}, status=403)
+            await db.execute("BEGIN IMMEDIATE")
             target = await db.execute_fetchall(
                 "SELECT 1 FROM user_targets WHERE discord_id=? AND category_name=?",
                 (user_id, category),
             )
             if not target:
+                await db.rollback()
                 return web.json_response({"error": "Bạn chưa thiết lập mục tiêu này"}, status=404)
             await db.execute(
                 "INSERT OR REPLACE INTO daily_target_completion"
@@ -378,7 +745,7 @@ class Dashboard(commands.Cog):
                 (user_id, category, today, 1 if done_value else 0, 1 if done_value else 0),
             )
             await evaluate_daily_completion(db, user_id, today)
-            await refresh_user_streak(db, user_id, local_now().date())
+            await refresh_user_streak(db, user_id, today_date)
             await db.commit()
         asyncio.create_task(self._sync_streak_cards(user_id))
         return web.json_response({"ok": True, "done": done_value, "data": await dashboard_data(user_id)})
@@ -387,25 +754,42 @@ class Dashboard(commands.Cog):
         user_id = self._request_user(request)
         if not user_id:
             return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
-        body = await request.json()
+        try:
+            body = await request.json()
+            title, reason = self._calendar_metadata(body)
+            color = self._calendar_color(body)
+        except (ValueError, web.HTTPBadRequest) as exc:
+            return web.json_response({'error': str(exc)}, status=400)
         start = self._valid_time(body.get("start"))
         end = self._valid_time(body.get("end"))
         if not start or not end or start >= end:
             return web.json_response({"error": "Khung giờ không hợp lệ"}, status=400)
+        is_public = 1 if body.get("isPublic", True) else 0
         async with connection() as db:
+            await ensure_calendar_privacy_columns(db)
             await db.execute(
-                "INSERT OR REPLACE INTO user_busy_schedule"
-                "(discord_id, start_time, end_time, updated_at) VALUES(?,?,?,CURRENT_TIMESTAMP)",
-                (user_id, start, end),
+                "INSERT INTO user_busy_schedule"
+                "(discord_id, start_time, end_time, title, reason, color, is_public, updated_at) "
+                "VALUES(?,?,?,COALESCE(?,''),COALESCE(?,''),COALESCE(?,''),?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(discord_id) DO UPDATE SET start_time=excluded.start_time, end_time=excluded.end_time, "
+                "title=COALESCE(?,user_busy_schedule.title), reason=COALESCE(?,user_busy_schedule.reason), color=COALESCE(?,user_busy_schedule.color), "
+                "is_public=excluded.is_public, updated_at=CURRENT_TIMESTAMP",
+                (user_id, start, end, title, reason, color, is_public, title, reason, color),
             )
             await db.commit()
+        bump_calendar_version()
         return web.json_response({"ok": True, "data": await calendar_data(user_id)})
 
     async def api_calendar_override(self, request: web.Request):
         user_id = self._request_user(request)
         if not user_id:
             return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
-        body = await request.json()
+        try:
+            body = await request.json()
+            title, reason = self._calendar_metadata(body)
+            color = self._calendar_color(body)
+        except (ValueError, web.HTTPBadRequest) as exc:
+            return web.json_response({'error': str(exc)}, status=400)
         try:
             busy_date = date.fromisoformat(str(body.get("date", "")))
         except ValueError:
@@ -413,41 +797,111 @@ class Dashboard(commands.Cog):
         if not local_now().date() <= busy_date <= local_now().date() + timedelta(days=180):
             return web.json_response({"error": "Chỉ chỉnh từ hôm nay đến 180 ngày tới"}, status=400)
         whole_day = bool(body.get("wholeDay", False))
-        start = None if whole_day else self._valid_time(body.get("start"))
-        end = None if whole_day else self._valid_time(body.get("end"))
-        if not whole_day and (not start or not end or start >= end):
+        free_day = bool(body.get("freeDay", False))
+        if whole_day and free_day:
+            return web.json_response({"error": "Hãy chọn bận hoặc rảnh cả ngày."}, status=400)
+        start = None if free_day else "00:00" if whole_day else self._valid_time(body.get("start"))
+        end = None if free_day else "23:59" if whole_day else self._valid_time(body.get("end"))
+        if not (whole_day or free_day) and (not start or not end or start >= end):
             return web.json_response({"error": "Khung giờ không hợp lệ"}, status=400)
+        is_public = 1 if body.get("isPublic", True) else 0
         async with connection() as db:
+            await ensure_calendar_privacy_columns(db)
             await db.execute(
-                "INSERT OR REPLACE INTO busy_date_overrides"
-                "(discord_id, busy_date, start_time, end_time, updated_at) "
-                "VALUES(?,?,?,?,CURRENT_TIMESTAMP)",
-                (user_id, busy_date.isoformat(), start, end),
+                "INSERT INTO busy_date_overrides"
+                "(discord_id, busy_date, start_time, end_time, title, reason, color, is_public, updated_at) "
+                "VALUES(?,?,?,?,COALESCE(?,''),COALESCE(?,''),COALESCE(?,''),?,CURRENT_TIMESTAMP) "
+                "ON CONFLICT(discord_id,busy_date) DO UPDATE SET start_time=excluded.start_time, end_time=excluded.end_time, "
+                "title=COALESCE(?,busy_date_overrides.title), reason=COALESCE(?,busy_date_overrides.reason), color=COALESCE(?,busy_date_overrides.color), "
+                "is_public=excluded.is_public, updated_at=CURRENT_TIMESTAMP",
+                (user_id, busy_date.isoformat(), start, end, title, reason, color, is_public, title, reason, color),
             )
             await db.commit()
+        bump_calendar_version()
         return web.json_response({"ok": True, "data": await calendar_data(user_id)})
+
+    async def api_calendar_delete(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({'error': 'Liên kết đã hết hạn'}, status=403)
+        try:
+            body = await request.json()
+            if not isinstance(body, dict) or body.get('scope') not in ('day', 'recurring'):
+                raise ValueError('Hãy chọn xóa một ngày hoặc lịch lặp lại.')
+            scope = body['scope']
+            selected_day = date.fromisoformat(str(body.get('date', ''))) if scope == 'day' else None
+            if selected_day and not 1900 <= selected_day.year <= 2100:
+                raise ValueError('Ngày không hợp lệ.')
+        except (ValueError, web.HTTPBadRequest) as exc:
+            return web.json_response({'error': str(exc)}, status=400)
+        async with connection() as db:
+            await db.execute('BEGIN IMMEDIATE')
+            if scope == 'recurring':
+                cursor = await db.execute('DELETE FROM user_busy_schedule WHERE discord_id=?', (user_id,))
+                removed = cursor.rowcount > 0
+            else:
+                day_key = selected_day.isoformat()
+                recurring = await db.execute_fetchall('SELECT 1 FROM user_busy_schedule WHERE discord_id=?', (user_id,))
+                cursor = await db.execute('DELETE FROM busy_date_overrides WHERE discord_id=? AND busy_date=?', (user_id, day_key))
+                removed = cursor.rowcount > 0 or bool(recurring)
+                if recurring:
+                    # Suppress this day; deleting an override alone would reveal the repeating slot.
+                    await db.execute(
+                        'INSERT INTO busy_date_overrides(discord_id,busy_date,start_time,end_time) VALUES(?,?,NULL,NULL)',
+                        (user_id, day_key),
+                    )
+            if not removed:
+                return web.json_response({'error': 'Không tìm thấy lịch của bạn để xóa.'}, status=404)
+            await db.commit()
+        bump_calendar_version()
+        return web.json_response({'ok': True, 'data': await calendar_data(user_id)})
 
     async def _sync_streak_cards(self, user_id: str):
         for guild in self.bot.guilds:
             if guild.get_member(int(user_id)):
-                try:
-                    await update_member_streak_board(self.bot, guild, user_id)
-                except (discord.HTTPException, discord.Forbidden):
-                    pass
+                schedule_member_streak_board_update(self.bot, guild, user_id, delay=1.5)
 
     async def _render_private(self, request: web.Request, template_name: str, data_loader=None):
         token = request.query.get("token", "")
-        user_id = verify_token(request.query.get("token", ""))
+        user_id = self._request_user(request)
         if not user_id:
             return web.Response(text="Liên kết đã hết hạn. Hãy dùng /db để lấy liên kết mới.", status=403)
         data = await data_loader(user_id) if data_loader else {"today": local_now().date().isoformat()}
         encoded = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
-        html = (WEB_DIR / template_name).read_text(encoding="utf-8")
-        html = html.replace("__DASHBOARD_DATA__", encoded).replace("__TOKEN__", quote(token))
-        return web.Response(text=html, content_type="text/html")
+        html, _ = _read_cached_text(WEB_DIR / template_name)
+        if template_name == 'calendar.html':
+            cal_import, _ = _read_cached_text(WEB_DIR / 'calendar_import.html')
+            html = html.replace('__CALENDAR_IMPORT__', cal_import)
+        active = ' class="active" aria-current="page"'
+        links = ''.join(
+            f'<a{active if template_name == fname else ""} href="/{route}?token=__TOKEN__">{label}</a>'
+            for route, fname, label in (
+                ('note', 'note.html', 'Note'),
+                ('battle-gym', 'battle-gym.html', 'Gacha'),
+                ('study', 'study.html', 'Study'),
+                ('notepad', 'notepad_page.html', 'Notepad'),
+                ('translate', 'translate.html', 'Translate'),
+            )
+        )
+        html = re.sub(r'(<a\b[^>]*href="/guide\?token=__TOKEN__"[^>]*>)', lambda m: links+m[0], html, count=1)
+        if not token:
+            html = html.replace('</head>','<meta name="xyallia-session" content="active"></head>',1)
+        user_ident = await resolve_user_identity(self.bot, user_id)
+        user_meta = (
+            json.dumps(user_ident, ensure_ascii=False)
+            .replace("&", "&amp;")
+            .replace('"', "&quot;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+        )
+        html = html.replace('</head>', f'<meta name="xyallia-user" content="{user_meta}"></head>', 1)
+        html = html.replace("__TOKEN__", quote(token)).replace("__DASHBOARD_DATA__", encoded)
+        return web.Response(text=html, content_type="text/html", headers={
+            'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
+        })
 
-    def _page_view(self, user_id: int, selected: str = "dashboard") -> discord.ui.View:
-        return create_page_view(user_id)
+    async def _async_page_view(self, user_id: int, selected: str = "dashboard") -> discord.ui.View:
+        return await async_create_page_view(user_id)
 
     @commands.hybrid_command(name="db", description="Mở dashboard cá nhân")
     @commands.cooldown(1, 10, commands.BucketType.user)
@@ -460,18 +914,72 @@ class Dashboard(commands.Cog):
             )
             await db.commit()
         await ctx.reply(
-            "Không gian web cá nhân của bạn. Liên kết có hiệu lực 15 phút.",
-            view=self._page_view(ctx.author.id),
+            "Không gian web cá nhân. Mở liên kết trong 15 phút; phiên trên trình duyệt kéo dài tối đa 12 giờ. Chỉ dùng trên thiết bị tin cậy.",
+            view=await self._async_page_view(ctx.author.id),
             ephemeral=True,
         )
 
-    @commands.hybrid_command(name="guide", description="Mở hướng dẫn sử dụng dạng web")
+    @commands.hybrid_command(name="guide", description="Xem hướng dẫn sử dụng bot")
     async def guide(self, ctx: commands.Context):
-        await ctx.reply("Hướng dẫn sử dụng.", view=self._page_view(ctx.author.id, "guide"), ephemeral=True)
+        embed = discord.Embed(
+            title="HƯỚNG DẪN SỬ DỤNG XYALLIA",
+            color=discord.Colour(0x2B2D31),
+        )
+        embed.add_field(
+            name="Lệnh chính trên Discord",
+            value=(
+                "- `/db` — Mở không gian web cá nhân (Dashboard, Streak, Calendar, Ghi nhận, Thực đơn, Note, Study With Me).\n"
+                "- `/done` — Hiện 3 nút điều khiển phòng học/tập (Xem thời gian, Tính giờ Study, Tính giờ Gym).\n"
+                "- `/streak` — Xem số ngày streak hiện tại và kỷ lục cá nhân.\n"
+                "- `/calendar` — Xem lịch bận theo tháng trực tiếp trên Discord.\n"
+                "- `/stats` — Xem thẻ tiến độ và biểu đồ hoạt động cá nhân.\n"
+                "- `/freeze` — Dùng 1 lượt đóng băng để bảo vệ chuỗi streak.\n"
+                "- `/music` — Tìm bài hát, tra lời (LRCLIB), nhận diện tệp mp3/mp4/ogg và đề xuất nhạc theo tâm trạng."
+            ),
+            inline=False,
+        )
+        embed.add_field(
+            name="Phòng Voice & Web Study",
+            value=(
+                "- Vào kênh `Creator Channel` để tạo phòng riêng; dùng 3 nút trong phòng hoặc lệnh `/done` để xem thời gian và đổi giữa Study / Gym.\n"
+                "- Mở mục **Study** trong `/db` để dùng nhạc nền, âm thanh môi trường, bộ đếm Pomodoro và Ghi chú.\n"
+                "- Thời hạn chốt ngày là **23:00** mỗi tối; rời phòng hoặc tắt tiếng (self-deaf) sẽ tạm dừng tính giờ."
+            ),
+            inline=False,
+        )
+        await ctx.reply(embed=embed, ephemeral=True)
 
-    @commands.hybrid_command(name="streak", description="Mở lịch streak dạng web")
+    @commands.hybrid_command(name="streak", description="Xem chuỗi streak cá nhân")
     async def streak(self, ctx: commands.Context):
-        await ctx.reply("Thống kê streak cá nhân.", view=self._page_view(ctx.author.id, "streak"), ephemeral=True)
+        uid = str(ctx.author.id)
+        async with connection() as db:
+            await db.execute(
+                "INSERT OR IGNORE INTO users(discord_id, username, joined_at) VALUES(?,?,CURRENT_TIMESTAMP)",
+                (uid, ctx.author.name),
+            )
+            await db.commit()
+            u_rows = await db.execute_fetchall(
+                "SELECT current_streak, max_streak, streak_freeze_available FROM users WHERE discord_id=?",
+                (uid,),
+            )
+            total_rows = await db.execute_fetchall(
+                "SELECT COUNT(*) AS cnt FROM daily_completion WHERE discord_id=? AND all_tasks_done=1",
+                (uid,),
+            )
+        u = dict(u_rows[0]) if u_rows else {}
+        curr = int(u.get("current_streak") or 0)
+        best = int(u.get("max_streak") or 0)
+        freezes = int(u.get("streak_freeze_available") or 0)
+        total_done = int(total_rows[0]["cnt"]) if total_rows else 0
+
+        text = (
+            f"**Streak của {ctx.author.display_name}**\n"
+            f"- Chuỗi hiện tại: **{curr} ngày**\n"
+            f"- Kỷ lục cao nhất: **{best} ngày**\n"
+            f"- Tổng số ngày hoàn thành: **{total_done} ngày**\n"
+            f"- Lượt đóng băng còn lại: **{freezes}**"
+        )
+        await ctx.reply(text, ephemeral=True)
 
     @commands.hybrid_command(name="calendar", description="Xem lịch bận cá nhân và đồng bộ Google Calendar")
     async def calendar(self, ctx: commands.Context):
@@ -519,7 +1027,7 @@ class Dashboard(commands.Cog):
         embed.add_field(name="Thay đổi riêng trong tháng", value=f"{len(busy_dates)} ngày", inline=False)
         embed.set_image(url=f"attachment://{cal_filename}")
         embed.set_footer(text="UTC+7 · Dữ liệu đồng bộ với dashboard cá nhân")
-        await ctx.reply(embed=embed, file=file, view=self._page_view(ctx.author.id, "calendar"), ephemeral=True)
+        await ctx.reply(embed=embed, file=file, view=await self._async_page_view(ctx.author.id, "calendar"), ephemeral=True)
 
 
 async def setup(bot: commands.Bot):

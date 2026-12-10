@@ -1,7 +1,9 @@
 """Helper to maintain persistent, auto-updating GitHub Heatmap cards in #streak."""
 from __future__ import annotations
 
+import asyncio
 from datetime import date, timedelta
+import weakref
 import discord
 from discord.ext import commands
 
@@ -9,6 +11,115 @@ from config import local_now
 from db.database import connection
 from utils.channel_resolver import resolve_channel
 from utils.github_heatmap_renderer import render_github_heatmap
+
+
+DEFAULT_MIN_INTERVAL = 0.4
+
+
+class _StreakBoardCoordinator:
+    def __init__(self, min_interval: float = DEFAULT_MIN_INTERVAL):
+        self.pending_timers: dict[tuple[int, str], asyncio.Task] = {}
+        self.active_tasks: dict[tuple[int, str], asyncio.Task] = {}
+        self.latest_args: dict[tuple[int, str], tuple[commands.Bot, discord.Guild]] = {}
+        self.in_flight: set[tuple[int, str]] = set()
+        self.dirty: set[tuple[int, str]] = set()
+        self.rate_lock = asyncio.Lock()
+        self.last_dispatch_mono: float = 0.0
+        self.min_interval = min_interval
+
+
+_coordinators: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _StreakBoardCoordinator] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_coordinator() -> _StreakBoardCoordinator:
+    loop = asyncio.get_running_loop()
+    coord = _coordinators.get(loop)
+    if coord is None:
+        coord = _StreakBoardCoordinator()
+        _coordinators[loop] = coord
+    return coord
+
+
+async def _run_paced_update(
+    coord: _StreakBoardCoordinator,
+    bot: commands.Bot,
+    guild: discord.Guild,
+    uid: str,
+) -> bool:
+    loop = asyncio.get_running_loop()
+    async with coord.rate_lock:
+        if coord.last_dispatch_mono > 0.0:
+            wait = coord.min_interval - (loop.time() - coord.last_dispatch_mono)
+            if wait > 0:
+                await asyncio.sleep(wait)
+        coord.last_dispatch_mono = loop.time()
+        return await update_member_streak_board(bot, guild, uid)
+
+
+async def _debounced_worker(
+    coord: _StreakBoardCoordinator,
+    key: tuple[int, str],
+    delay: float,
+) -> None:
+    try:
+        if delay > 0:
+            await asyncio.sleep(delay)
+    except asyncio.CancelledError:
+        return
+    finally:
+        if coord.pending_timers.get(key) is asyncio.current_task():
+            coord.pending_timers.pop(key, None)
+
+    coord.in_flight.add(key)
+    try:
+        while True:
+            coord.dirty.discard(key)
+            bot, guild = coord.latest_args[key]
+            uid = key[1]
+            try:
+                await _run_paced_update(coord, bot, guild, uid)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[StreakBoard] Scheduled update failed for {uid}: {exc}")
+            if key not in coord.dirty:
+                break
+    finally:
+        coord.in_flight.discard(key)
+        coord.dirty.discard(key)
+        if coord.active_tasks.get(key) is asyncio.current_task():
+            coord.active_tasks.pop(key, None)
+
+
+def schedule_member_streak_board_update(
+    bot: commands.Bot,
+    guild: discord.Guild | None,
+    discord_id: str | int,
+    *,
+    delay: float = 1.5,
+) -> asyncio.Task | None:
+    """Schedule a debounced, per-user coalesced, rate-paced streak card update."""
+    if not guild:
+        return None
+    uid = str(discord_id)
+    key = (guild.id, uid)
+    coord = _get_coordinator()
+    coord.latest_args[key] = (bot, guild)
+
+    if key in coord.in_flight:
+        coord.dirty.add(key)
+        return coord.active_tasks.get(key)
+
+    old_task = coord.pending_timers.pop(key, None)
+    if old_task and not old_task.done():
+        old_task.cancel()
+
+    task = asyncio.create_task(_debounced_worker(coord, key, delay))
+    coord.pending_timers[key] = task
+    coord.active_tasks[key] = task
+    return task
 
 
 async def update_member_streak_board(
@@ -86,8 +197,9 @@ async def update_member_streak_board(
             (uid,),
         )
 
-    # Render GitHub Heatmap PNG
-    buf = render_github_heatmap(
+    # Render GitHub Heatmap PNG off the event loop
+    buf = await asyncio.to_thread(
+        render_github_heatmap,
         username=username,
         daily_done_counts=daily_counts,
         current_streak=current_streak,
@@ -173,10 +285,11 @@ async def sync_all_streak_cards(bot: commands.Bot, guild: discord.Guild) -> int:
     for r in rows:
         user_ids.add(str(r["discord_id"]))
 
+    coord = _get_coordinator()
     success_count = 0
     for uid in user_ids:
         try:
-            ok = await update_member_streak_board(bot, guild, uid)
+            ok = await _run_paced_update(coord, bot, guild, uid)
             if ok:
                 success_count += 1
         except Exception as e:
