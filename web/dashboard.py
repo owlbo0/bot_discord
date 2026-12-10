@@ -544,6 +544,7 @@ class Dashboard(commands.Cog):
             async def asset(request, filename=name, content_type=ctype):
                 return _static_text_response(request, filename, content_type)
             app.router.add_get('/'+name, asset)
+        app.router.add_get("/", self.handle_dashboard)
         app.router.add_get("/dashboard", self.handle_dashboard)
         app.router.add_get("/guide", self.handle_guide)
         app.router.add_get("/streak", self.handle_streak)
