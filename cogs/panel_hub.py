@@ -930,7 +930,7 @@ class PanelHub(commands.Cog):
             }
             if guild.me:
                 huongdan_overwrites[guild.me] = discord.PermissionOverwrite(
-                    view_channel=True, send_messages=True, embed_links=True, manage_messages=True
+                    view_channel=True, send_messages=True, embed_links=True
                 )
             host_member = guild.get_member(settings.host_id) if settings.host_id else None
             if host_member:
@@ -946,9 +946,12 @@ class PanelHub(commands.Cog):
                 if not target_ch:
                     try:
                         if p_key == "huongdan":
-                            target_ch = await guild.create_text_channel(
-                                name=ch_name, category=category, overwrites=huongdan_overwrites
-                            )
+                            try:
+                                target_ch = await guild.create_text_channel(
+                                    name=ch_name, category=category, overwrites=huongdan_overwrites
+                                )
+                            except discord.Forbidden:
+                                target_ch = await guild.create_text_channel(name=ch_name, category=category)
                         else:
                             target_ch = await guild.create_text_channel(name=ch_name, category=category)
                     except Exception as e:
