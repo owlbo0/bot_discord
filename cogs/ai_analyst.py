@@ -224,7 +224,7 @@ def get_system_prompt(mode: str = "ask") -> str:
 
     # Mode: ask (Trợ lý đa năng, thấu cảm, triết học, khoa học, đời sống)
     return (
-        f"Bạn là Xyallia — trợ lý AI thông minh, sâu sắc, trực diện và đa năng. Thời gian hiện tại: {now_str} (UTC+7).\n\n"
+        f"Bạn là Owl — trợ lý AI thông minh, sâu sắc, trực diện và đa năng. Thời gian hiện tại: {now_str} (UTC+7).\n\n"
         "NGUYÊN TẮC TRẢ LỜI:\n"
         "1. Trực diện & Tự nhiên: Đi thẳng vào vấn đề, không mở bài hay chào hỏi sáo rỗng. Viết bằng ngôn ngữ của người dùng.\n"
         "2. Thích ứng linh hoạt theo ngữ cảnh câu hỏi:\n"

@@ -107,7 +107,7 @@ async def on_command_error(ctx, error):
 
 
 async def run_bots():
-    logging.getLogger(__name__).info("Đang khởi động Bot Xyallia")
+    logging.getLogger(__name__).info("Đang khởi động Bot Owl")
     await bot.start(settings.token)
 
 

@@ -920,7 +920,7 @@ class PanelHub(commands.Cog):
         except discord.HTTPException:
             logging.getLogger(__name__).warning("Không thể cập nhật nút mở web trên panel Discord.")
 
-    @commands.hybrid_command(name="setup", aliases=["setup_panel"], description="Tạo hệ thống kênh Xyallia và bảng điều khiển tại #huong-dan")
+    @commands.hybrid_command(name="setup", aliases=["setup_panel"], description="Tạo hệ thống kênh Owl và bảng điều khiển tại #huong-dan")
     async def setup_panel(self, ctx, auto_create_all_channels: bool = True):
         if not is_server_admin(ctx.author):
             return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền chạy `/setup`.", ephemeral=True)

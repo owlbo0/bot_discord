@@ -244,7 +244,7 @@ Không tìm thấy biểu tượng.|No matching icons.|找不到匹配的图标�
 Không đọc được ảnh. Hãy dùng JPG, PNG hoặc WebP.|Could not open the image. Use JPG, PNG, or WebP.|无法读取图片。请使用 JPG、PNG 或 WebP。
 JPG, PNG hoặc WebP · tối đa 2 MB mỗi ảnh · chỉ bạn xem.|JPG, PNG or WebP · up to 2 MB per image · private.|JPG、PNG 或 WebP · 每张最多 2 MB · 仅自己可见。`.split('\n').map(row=>{const [vi,en,zh]=row.split('|');return [vi,[en,zh]]}));
   function read(key,fallback){try{return localStorage.getItem(key)||fallback}catch(_){return fallback}}
-  const english=Object.fromEntries(`Hướng dẫn Xyallia|Xyallia Guide
+  const english=Object.fromEntries(`Hướng dẫn Owl|Owl Guide
 Một nơi để theo dõi và cải thiện thói quen mỗi ngày|Track and improve your daily habits in one place
 1 · Thiết lập mục tiêu|1 · Set your goals
 Study và Gym|Study and Gym
@@ -394,7 +394,7 @@ Xác nhận & đưa vào Calendar|Confirm and add to Calendar
 Bỏ bản xem trước|Discard preview
 Chỉ lưu lịch của bạn. Thành viên cùng server sẽ thấy trên Calendar. Không nhân đôi mục giống hệt hoặc ghi đè lịch cũ.|This saves your schedule for members of your server to see on Calendar. Existing entries are preserved and exact duplicates are skipped.
 Lịch đã nhập của tôi|My imported schedule
-Ghi nhận · Xyallia|Log · Xyallia
+Ghi nhận · Owl|Log · Owl
 Ghi nhận mỗi ngày|Daily log
 · Giờ Việt Nam · UTC+7|· Vietnam time · UTC+7
 Ghi lại bữa ăn, đồ uống, lượng nước và gửi bằng chứng tập Gym. Đồng bộ lịch bận đã chuyển sang nút “Đồng bộ lịch” trên Calendar.|Log meals, drinks, and water, or submit Gym evidence. To import your busy schedule, use “Import schedule” on Calendar.
@@ -447,7 +447,7 @@ Xyallia · Không cộng giờ voice giả · Liên kết cá nhân hết hạn 
 Xóa ghi nhận này?|Delete this entry?
 Chỉ xóa mục đã chọn khỏi nhật ký của bạn.|Only the selected entry will be removed from your log.
 Xóa ghi nhận|Delete entry
-Lên thực đơn · Xyallia|Meal plan · Xyallia
+Lên thực đơn · Owl|Meal plan · Owl
 Lên thực đơn dinh dưỡng|Nutrition meal planner
 Nhập hồ sơ một lần, tạo thực đơn bằng một chạm. Bạn có thể sửa món và khẩu phần trước khi chốt. Các số liệu dinh dưỡng là ước tính, không thay thế tư vấn chuyên môn.|Set up your profile once and generate a meal plan in one click. Edit dishes and portions before confirming. Nutrition figures are estimates and cannot replace professional advice.
 Cá nhân hóa theo thể trạng|Personalized for your profile
@@ -1061,7 +1061,7 @@ Không tải được hướng dẫn.|加载烹饪指南失败。
 Đang chốt thực đơn & soạn sẵn nguyên liệu, cách nấu cho các món…|正在确认食谱并预先生成各道菜的做法与替换建议…
 Đã chốt thực đơn hôm nay kèm sẵn cách nấu & nguyên liệu thay thế trong nút >.|今日食谱已确认，点击 > 按钮即可直接查看做法与替换食材。
 Tác giả|作者
-Hướng dẫn Xyallia|Xyallia 使用指南
+Hướng dẫn Owl|Owl 使用指南
 Toàn bộ tính năng theo dõi thói quen, học tập, thực đơn, lịch trình và trợ lý AI cá nhân|集习惯追踪、沉浸学习、AI 食谱、日程同步与个人 AI 助手于一体
 1 · Mục tiêu & Dashboard|1 · 每日目标与仪表盘
 Study và Gym|学习（Study）与健身（Gym）
@@ -1631,7 +1631,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
           document.body.style.overflow='hidden';
           frame=document.createElement('iframe');
           frame.id='xyAppFrame';
-          frame.title='Xyallia Workspace';
+          frame.title='Owl Workspace';
           frame.setAttribute('allow','camera; microphone; fullscreen; clipboard-read; clipboard-write; autoplay');
           frame.setAttribute('allowfullscreen','');
           Object.assign(frame.style,{position:'fixed',inset:'0',width:'100%',height:'100%',border:'0',zIndex:'1',background:'var(--paper)'});
@@ -1764,7 +1764,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
         }
         if(um)userObj=JSON.parse(um.getAttribute('content')||'{}')||{};
       }catch(_){}
-      const profNameText=String(userObj.displayName||userObj.username||'Xyallia').trim()||'Xyallia';
+      const profNameText=String(userObj.displayName||userObj.username||'Owl').trim()||'Owl';
       const profSubText=userObj.username?('@'+String(userObj.username).trim()):'Workspace';
       const avWrap=el('span');avWrap.className='xy-user-avatar-wrap';
       if(userObj.avatarUrl){

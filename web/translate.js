@@ -3625,7 +3625,7 @@ async function exportReflowPdfDocument() {
   }
 </style></head><body>
 <div class="rf-toolbar">
-  <span><strong>Xyallia Translate · PDF Reflow</strong> — Bấm <em>In / Lưu PDF</em> rồi chọn máy in <em>Save as PDF</em></span>
+  <span><strong>Owl Translate · PDF Reflow</strong> — Bấm <em>In / Lưu PDF</em> rồi chọn máy in <em>Save as PDF</em></span>
   <div class="rf-toolbar-acts">
     <button class="rf-btn primary" onclick="window.print()">In / Lưu thành PDF</button>
     <button class="rf-btn ghost" id="dlHtmlBtn">Tải .HTML</button>
@@ -3717,7 +3717,7 @@ function exportBilingualPdfHtml() {
 h1{font-size:22px;margin-bottom:18px}h2{font-size:15px;color:#475569;border-bottom:1px dashed #cbd5e1;padding-bottom:6px;margin-top:26px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding:10px 0;border-bottom:1px solid #ece7dc}.src{color:#475569}.dst{color:#0f172a;font-weight:500}
 @media print{body{background:#fff}.pg{page-break-after:always}}</style></head>
-<body><h1>${escapeHtml(pdfName)} · Bản dịch song ngữ (Xyallia Translate)</h1>${sections}</body></html>`;
+<body><h1>${escapeHtml(pdfName)} · Bản dịch song ngữ (Owl Translate)</h1>${sections}</body></html>`;
 
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
