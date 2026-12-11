@@ -784,87 +784,28 @@ async def build_dashboard_embed(
 # ── The Primary 3-Row Logical Dashboard Panel View ─────────────────────
 
 
-def build_tempvoice_interface_embed() -> tuple[discord.Embed, discord.File]:
-    """Build the TempVoice-style embed with red left accent bar, clean typography and rendered pill button image."""
+def build_tempvoice_interface_embed() -> tuple[discord.Embed, discord.File | None]:
+    """Build the clean 2-action interface embed for #huong-dan."""
     embed = discord.Embed(
-        title="HABIT & MISSION INTERFACE",
-        description="Bảng Quản Trị Mục Tiêu & Rèn Luyện Thói Quen",
+        title="OWL · BẢNG ĐIỀU KHIỂN",
+        description=(
+            "• Bấm **Tham gia** để đăng ký giữ Streak chung cùng mọi người.\n"
+            "• Bấm **Mở web cá nhân** (hoặc dùng `/db`) để mở Dashboard, Streak, Calendar, Study và Gacha.\n"
+            "• Dùng `/done` để đánh dấu nhanh mục tiêu và `/leave` nếu muốn rời bảng Streak."
+        ),
         color=discord.Colour(0xED4245),
     )
-    buf = get_guide_panel_image()
-    file = discord.File(buf, filename="interface_render.png")
-    embed.set_image(url="attachment://interface_render.png")
-    return embed, file
-
-
-# ── The TempVoice Style Icon-Only Dashboard Panel View ─────────────────
+    return embed, None
 
 
 class DashboardPanelView(discord.ui.View):
-    """
-    TempVoice-style Basic Icon-Only Button Panel (2 Rows x 5 Columns):
-    - Row 0: [ 🚀 ] [ 📚 ] [ 💪 ] [ 🍲 ] [ 💧 ]
-    - Row 1: [ 😴 ] [ 🔥 ] [ 📅 ] [ 📖 ] [ 🔄 ]
-    All buttons use matching secondary (grey) style for authentic TempVoice minimalist aesthetic.
-    """
+    """Minimal 2-button persistent panel: [Mở web cá nhân] [Tham gia]."""
 
     def __init__(self, is_admin: bool = False):
         super().__init__(timeout=None)
         self.is_admin = is_admin
 
-    # ── Row 0 (5 basic icon buttons) ──
-    @discord.ui.button(emoji="🚀", style=discord.ButtonStyle.secondary, custom_id="panel_start", row=0)
-    async def btn_start(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_start(interaction)
-
-    @discord.ui.button(emoji="📚", style=discord.ButtonStyle.secondary, custom_id="panel_study", row=0)
-    async def btn_study(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await _require_allowed(interaction):
-            return
-        await interaction.response.send_modal(StudyGymModal("study"))
-
-    @discord.ui.button(emoji="💪", style=discord.ButtonStyle.secondary, custom_id="panel_gym", row=0)
-    async def btn_gym(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await _require_allowed(interaction):
-            return
-        await interaction.response.send_modal(StudyGymModal("gym"))
-
-    @discord.ui.button(emoji="🍲", style=discord.ButtonStyle.secondary, custom_id="panel_meal", row=0)
-    async def btn_meal(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await _require_allowed(interaction):
-            return
-        await interaction.response.send_message("**Cài đặt hoặc xác nhận hoàn thành Meal:**", view=TargetActionSubView("meal"), ephemeral=True)
-
-    @discord.ui.button(emoji="💧", style=discord.ButtonStyle.secondary, custom_id="panel_drink", row=0)
-    async def btn_drink(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await _require_allowed(interaction):
-            return
-        await interaction.response.send_message("**Cài đặt hoặc xác nhận hoàn thành Drink:**", view=TargetActionSubView("drink"), ephemeral=True)
-
-    # ── Row 1 (5 basic icon buttons) ──
-    @discord.ui.button(emoji="😴", style=discord.ButtonStyle.secondary, custom_id="panel_sleep", row=1)
-    async def btn_sleep(self, interaction: discord.Interaction, button: discord.ui.Button):
-        if not await _require_allowed(interaction):
-            return
-        await interaction.response.send_message("**Cài đặt hoặc xác nhận hoàn thành Sleep:**", view=TargetActionSubView("sleep"), ephemeral=True)
-
-    @discord.ui.button(emoji="🔥", style=discord.ButtonStyle.secondary, custom_id="panel_streak", row=1)
-    async def btn_streak(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_streak(interaction)
-
-    @discord.ui.button(emoji="📅", style=discord.ButtonStyle.secondary, custom_id="panel_calendar", row=1)
-    async def btn_calendar(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_calendar(interaction)
-
-    @discord.ui.button(emoji="📖", style=discord.ButtonStyle.secondary, custom_id="panel_rule", row=1)
-    async def btn_rule(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_rule(interaction)
-
-    @discord.ui.button(emoji="🔄", style=discord.ButtonStyle.secondary, custom_id="panel_reset", row=1)
-    async def btn_reset(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await handle_reset(interaction)
-
-    @discord.ui.button(label="Mở web cá nhân", emoji="🌐", style=discord.ButtonStyle.primary, custom_id="panel_open_web", row=2)
+    @discord.ui.button(label="Mở web cá nhân", style=discord.ButtonStyle.primary, custom_id="panel_open_web", row=0)
     async def btn_open_web(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True, thinking=True)
         async with connection() as db:
@@ -876,6 +817,31 @@ class DashboardPanelView(discord.ui.View):
             await db.commit()
         view = await async_create_page_view(interaction.user.id)
         await interaction.followup.send("Link cá nhân có 15 phút để mở. Đừng chia sẻ link này.", view=view, ephemeral=True)
+
+    @discord.ui.button(label="Tham gia", style=discord.ButtonStyle.success, custom_id="panel_join", row=0)
+    async def btn_join(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        uid = str(interaction.user.id)
+        async with connection() as db:
+            already = await db.execute_fetchall("SELECT 1 FROM allowed_users WHERE discord_id=?", (uid,))
+            if already:
+                return await interaction.followup.send(
+                    "Bạn đã tham gia bảng giữ Streak chung rồi. Nếu muốn rời, hãy dùng `/leave`.",
+                    ephemeral=True,
+                )
+            await ensure_user_record(db, interaction.user)
+            await db.execute(
+                "INSERT OR IGNORE INTO allowed_users(discord_id, added_by) VALUES(?,?)",
+                (uid, uid),
+            )
+            await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (uid,))
+            await db.commit()
+        if interaction.guild:
+            await update_member_streak_board(interaction.client, interaction.guild, interaction.user.id)
+        await interaction.followup.send(
+            "Bạn đã tham gia bảng giữ Streak chung! Bấm **Mở web cá nhân** hoặc dùng `/db` để theo dõi tiến độ mỗi ngày.",
+            ephemeral=True,
+        )
 
 
 # ── Cog Definition & Slash Commands ────────────────────────────────────
@@ -912,11 +878,12 @@ class PanelHub(commands.Cog):
                     message = await channel.fetch_message(int(message_id))
                 except discord.NotFound:
                     pass
-            if not message or not {"panel_start", "panel_reset"} <= panel_buttons(message):
+            if not message or not ({"panel_open_web", "panel_join"} <= panel_buttons(message)):
                 message = next((m for m in [m async for m in channel.history(limit=50)]
-                                if {"panel_start", "panel_reset"} <= panel_buttons(m)), None)
-            if message and "panel_open_web" not in panel_buttons(message):
-                await message.edit(view=DashboardPanelView(is_admin=True))
+                                if ({"panel_start", "panel_reset"} <= panel_buttons(m)) or ("panel_open_web" in panel_buttons(m))), None)
+            if message and panel_buttons(message) != {"panel_open_web", "panel_join"}:
+                embed, _ = build_tempvoice_interface_embed()
+                await message.edit(embed=embed, attachments=[], view=DashboardPanelView(is_admin=True))
         except discord.HTTPException:
             logging.getLogger(__name__).warning("Không thể cập nhật nút mở web trên panel Discord.")
 
@@ -1013,7 +980,10 @@ class PanelHub(commands.Cog):
         except Exception as e:
             print(f"[SetupPanel] Purge huongdan error: {e}")
 
-        new_msg = await target_channel.send(embed=embed, file=file, view=view)
+        send_kwargs: dict[str, Any] = {"embed": embed, "view": view}
+        if file is not None:
+            send_kwargs["file"] = file
+        new_msg = await target_channel.send(**send_kwargs)
         async with connection() as db:
             await set_setting(db, "panel_message_id", str(new_msg.id))
             await db.commit()
