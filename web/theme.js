@@ -1,5 +1,34 @@
 /* Shared theme and appearance preferences. */
 (() => {
+  (function isolateUserStorage(){
+    try{
+      const meta=document.querySelector('meta[name="xyallia-user"]');
+      const uid=meta?String((JSON.parse(meta.getAttribute('content')||'{}')||{}).id||''):'';
+      if(!uid)return;
+      const prev=localStorage.getItem('xyallia-active-uid')||'';
+      if(prev&&prev!==uid){
+        const keys=[
+          'xyallia-ai-config-v1',
+          'xyallia-study-player-v1',
+          'xyallia-study-custom-yt-v1',
+          'xyallia-study-pomo-v1',
+          'xyallia-gacha-used-food-v2',
+          'xyallia-gacha-used-gym-v2',
+          'xyallia-gacha-history-v1',
+          'xyallia-translate-settings-v1'
+        ];
+        for(const k of keys){
+          const cur=localStorage.getItem(k);
+          if(cur!==null)localStorage.setItem('xyallia-u:'+prev+':'+k,cur);
+          else localStorage.removeItem('xyallia-u:'+prev+':'+k);
+          const next=localStorage.getItem('xyallia-u:'+uid+':'+k);
+          if(next!==null)localStorage.setItem(k,next);
+          else localStorage.removeItem(k);
+        }
+      }
+      localStorage.setItem('xyallia-active-uid',uid);
+    }catch(_){}
+  })();
   const root=document.documentElement;
   const langs={vi:'Tiếng Việt',en:'English','zh-CN':'简体中文'};
   const styleDefs={

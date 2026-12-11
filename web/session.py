@@ -13,7 +13,7 @@ from db.database import connection
 import db.database as database
 
 COOKIE = 'xyallia_web'
-SESSION_TTL = 12 * 60 * 60
+SESSION_TTL = 30 * 24 * 60 * 60
 SESSION_CACHE_TTL = 30.0
 PAGE_PATHS = frozenset('/'+name for name in ('dashboard','streak','calendar','record','meal','guide','note','battle-gym','pet','study','notepad','translate'))
 IDENTITY = 'dashboard_session_user'
@@ -47,6 +47,7 @@ def install_sessions(app, verify_token):
         raw = request.cookies.get(COOKIE, '')
         now = int(time.time())
         current = None
+        current_exp = 0
         if re.fullmatch(r'[A-Za-z0-9_-]{43}', raw):
             tok_hash = _digest(raw)
             cache_key = (str(database.DB_PATH), tok_hash)
@@ -54,6 +55,7 @@ def install_sessions(app, verify_token):
             cached = _SESSION_CACHE.get(cache_key)
             if cached and cached[2] > now_mono and cached[1] > now:
                 current = cached[0]
+                current_exp = cached[1]
             else:
                 if cached:
                     _SESSION_CACHE.pop(cache_key, None)
@@ -64,9 +66,10 @@ def install_sessions(app, verify_token):
                     )
                     if rows:
                         current = rows[0]['discord_id']
+                        current_exp = int(rows[0]['expires_at'])
                         if len(_SESSION_CACHE) > 512:
                             _SESSION_CACHE.clear()
-                        _SESSION_CACHE[cache_key] = (current, int(rows[0]['expires_at']), now_mono + SESSION_CACHE_TTL)
+                        _SESSION_CACHE[cache_key] = (current, current_exp, now_mono + SESSION_CACHE_TTL)
         session_transport = request.secure or _loopback(request) or request.headers.get('X-Forwarded-Proto') == 'https'
         if page and session_transport and query_token and (user := verify_token(query_token)):
             # Preserve calendar imports/edit query keys, but remove the Discord bearer from the address.
@@ -86,10 +89,27 @@ def install_sessions(app, verify_token):
                 _SESSION_CACHE[(str(database.DB_PATH), new_hash)] = (user, new_exp, time.monotonic() + SESSION_CACHE_TTL)
                 response.set_cookie(COOKIE,value,max_age=SESSION_TTL,httponly=True,secure=request.secure or not _loopback(request),samesite='Lax',path='/')
             raise response
+        if page and current and query_token:
+            params = [(k,v) for k,v in request.query.items() if k!='token']
+            raise web.HTTPSeeOther(
+                request.path + ('?'+urlencode(params) if params else ''),
+                headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'},
+            )
         if current and not query_token:
             if request.method not in {'GET','HEAD','OPTIONS'} and not _same_origin(request):
-                return web.json_response({'error':'Yêu cầu không đến từ trang Xyallia.'},status=403)
+                return web.json_response({'error':'Yêu cầu không đến từ trang Owl.'},status=403)
             request[IDENTITY] = current
+            if page and current_exp - now < SESSION_TTL - 24 * 3600 and re.fullmatch(r'[A-Za-z0-9_-]{43}', raw):
+                tok_hash = _digest(raw)
+                new_exp = now + SESSION_TTL
+                async with connection() as db:
+                    await db.execute('UPDATE dashboard_web_sessions SET expires_at=? WHERE token_hash=?',(new_exp,tok_hash))
+                    await db.commit()
+                _SESSION_CACHE[(str(database.DB_PATH), tok_hash)] = (current, new_exp, time.monotonic() + SESSION_CACHE_TTL)
+                resp = await handler(request)
+                if isinstance(resp, web.Response) and not resp.prepared:
+                    resp.set_cookie(COOKIE,raw,max_age=SESSION_TTL,httponly=True,secure=request.secure or not _loopback(request),samesite='Lax',path='/')
+                return resp
         return await handler(request)
 
     async def logout(request):

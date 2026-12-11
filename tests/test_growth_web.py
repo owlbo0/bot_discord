@@ -46,6 +46,8 @@ class GrowthWebTests(unittest.IsolatedAsyncioTestCase):
         with patch('web.dashboard.time.time',return_value=time.time()+10):
             self.assertIsNone(verify_token(link))
             self.assertEqual((await self.web.get('/api/dashboard')).status,200)
+            expired_page=await self.web.get('/dashboard?token='+link,allow_redirects=False)
+            self.assertEqual(expired_page.status,303);self.assertEqual(expired_page.headers['Location'],'/dashboard')
             self.assertEqual((await self.web.get('/api/dashboard?token='+link)).status,403)
             self.assertEqual((await self.web.post('/api/complete',headers={'Origin':'https://outside.invalid'},json={'category':'drink','done':True})).status,403)
             origin=str(self.web.make_url('/').origin())
@@ -58,7 +60,7 @@ class GrowthWebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.headers['Location'],'/battle-gym?room=012345abcdef')
         await self.web.get('/dashboard?token='+create_token(2))
         self.assertEqual((await (await self.web.get('/api/dashboard')).json())['username'],'Lan')
-        with patch('web.session.time.time',return_value=time.time()+13*3600):
+        with patch('web.session.time.time',return_value=time.time()+31*24*3600):
             self.assertEqual((await self.web.get('/api/dashboard')).status,403)
 
     async def test_battle_lifecycle_retry_reload_and_single_gym_credit(self):
