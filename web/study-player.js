@@ -1492,10 +1492,15 @@
           const shouldAdvanceNow = recommendWantsAdvance;
           const list = Array.isArray(data && data.tracks) ? data.tracks.map(sanitizeCustomTrack).filter(Boolean) : [];
           if (!list.length) {
-            if (shouldAdvanceNow) {
-              state.currentTime = 0;
-              pausePlayback();
-              showLinkNotice(tr('Không tìm thêm được bài tương tự.'));
+          if (shouldAdvanceNow) {
+              const curPool = getTracks();
+              if (curPool.length > 1) {
+                selectTrack(curPool[0].id, true);
+              } else {
+                state.currentTime = 0;
+                pausePlayback();
+                showLinkNotice(tr('Không tìm thêm được bài tương tự.'));
+              }
             }
             return [];
           }
@@ -1505,8 +1510,13 @@
           const fresh = list.filter(function (t) { return !seenIds[t.id]; });
           if (!fresh.length) {
             if (shouldAdvanceNow) {
-              state.currentTime = 0;
-              pausePlayback();
+              const curPool = getTracks();
+              if (curPool.length > 1) {
+                selectTrack(curPool[0].id, true);
+              } else {
+                state.currentTime = 0;
+                pausePlayback();
+              }
             }
             return [];
           }
@@ -1523,8 +1533,13 @@
         })
         .catch(function () {
           if (recommendWantsAdvance) {
-            state.currentTime = 0;
-            pausePlayback();
+            const curPool = getTracks();
+            if (curPool.length > 1) {
+              selectTrack(curPool[0].id, true);
+            } else {
+              state.currentTime = 0;
+              pausePlayback();
+            }
           }
           return [];
         })
@@ -1764,18 +1779,23 @@
       };
 
       const startProgressiveHtmlAudio = function (absoluteSrc, targetTime) {
-        if (htmlAudio.src !== absoluteSrc) {
+        if (htmlAudio.src !== absoluteSrc || htmlAudio.error) {
           htmlAudio.src = absoluteSrc;
+          if (htmlAudio.error) {
+            try { htmlAudio.load(); } catch (_) {}
+          }
         }
         if (htmlAudio.readyState === 0) {
           pendingSeekHandler = function () {
             pendingSeekHandler = null;
             if (targetTime > 0.5) {
               try { htmlAudio.currentTime = targetTime; } catch (_) {}
+            } else if ((htmlAudio.currentTime || 0) > 0.5) {
+              try { htmlAudio.currentTime = 0; } catch (_) {}
             }
           };
           htmlAudio.addEventListener('loadedmetadata', pendingSeekHandler, { once: true });
-        } else if (targetTime > 0.5 && Math.abs((htmlAudio.currentTime || 0) - targetTime) > 1.5) {
+        } else if (htmlAudio.ended || Math.abs((htmlAudio.currentTime || 0) - targetTime) > 1.5) {
           try { htmlAudio.currentTime = targetTime; } catch (_) {}
         }
         triggerPlayPromise();
@@ -1925,15 +1945,19 @@
       consecutiveStreamErrors += 1;
       const list = filterTracksByMood(getTracks(), state.mood);
       const pool = list.length ? list : getTracks();
-      if (failedTrack && failedTrack.isCustom && pool.length > 1 && consecutiveStreamErrors <= 4) {
-        addStatusText = tr('Không phát được "' + failedTrack.title + '" — đang chuyển sang bài tiếp theo…');
+      if (failedTrack && failedTrack.isCustom) {
+        if (pool.length > 1 && consecutiveStreamErrors <= 4) {
+          addStatusText = tr('Không phát được "' + failedTrack.title + '" — đang chuyển sang bài tiếp theo…');
+          addStatusError = true;
+          render();
+          window.setTimeout(function () {
+            if (expectedGen !== playbackGen) return;
+            stepTrack(1, true);
+          }, 350);
+          return;
+        }
+        addStatusText = tr('Không phát được "' + failedTrack.title + '" (nguồn âm thanh tạm lỗi hoặc hết hạn).');
         addStatusError = true;
-        render();
-        window.setTimeout(function () {
-          if (expectedGen !== playbackGen) return;
-          stepTrack(1, true);
-        }, 350);
-        return;
       }
       isPlaying = false;
       stopProgressLoop();
