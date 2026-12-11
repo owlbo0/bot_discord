@@ -804,7 +804,7 @@ class Dashboard(commands.Cog):
                     )
                     if cat in ("study", "gym"):
                         await db.execute(
-                            "UPDATE daily_mission_logs SET target_seconds=? "
+                            "UPDATE voice_time_tracking SET target_seconds=? "
                             "WHERE discord_id=? AND category_name=? AND calendar_date=?",
                             (_target_seconds(val), user_id, cat, today),
                         )
