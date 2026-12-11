@@ -33,7 +33,6 @@ from utils.calendar_board import (
 from utils.ai_router import reset_request_user_ai_config, set_request_user_ai_config
 from web.session import IDENTITY, install_sessions
 from web.note import install_note
-from web.battle_gym import install_battle
 from web.gacha import install_gacha
 from web.study_audio import install_study_audio
 from web.study_presence import install_study_presence, resolve_user_identity
@@ -531,7 +530,6 @@ class Dashboard(commands.Cog):
         self.intake = IntakeAPI(self)
         await self.intake.install(app)
         install_note(app,self)
-        install_battle(app,self)
         install_gacha(app,self)
         install_study_audio(app, self)
         install_study_presence(app, self)
@@ -539,7 +537,7 @@ class Dashboard(commands.Cog):
         install_notepad(app, self)
         install_translate(app, self)
         install_notifications(app, self)
-        for name in ('growth.css','note.css','note.js','battle-gym.js','battle-counter.js','ai-widget.css','ai-widget.js','notif-widget.css','notif-widget.js'):
+        for name in ('growth.css','note.css','note.js','ai-widget.css','ai-widget.js','notif-widget.css','notif-widget.js'):
             ctype = 'text/css' if name.endswith('.css') else 'application/javascript'
             async def asset(request, filename=name, content_type=ctype):
                 return _static_text_response(request, filename, content_type)

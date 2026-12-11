@@ -12,7 +12,6 @@ from aiohttp import web
 
 from db.database import connection
 from utils.ai_router import complete_json
-from web.battle_gym import battle_data
 
 WEB_DIR = Path(__file__).resolve().parent
 GACHA_ALLOWED_USER_IDS = frozenset({"756384220825518190"})
@@ -362,7 +361,9 @@ def install_gacha(app: web.Application, dashboard) -> None:
         return uid
 
     async def gacha_page(request: web.Request) -> web.StreamResponse:
-        return await dashboard._render_private(request, "battle-gym.html", battle_data)
+        async def _gacha_page_data(uid: str) -> dict[str, Any]:
+            return {"gachaAllowed": is_gacha_allowed(uid)}
+        return await dashboard._render_private(request, "battle-gym.html", _gacha_page_data)
 
     async def gacha_css(request: web.Request) -> web.Response:
         text = (WEB_DIR / "gacha.css").read_text(encoding="utf-8")
@@ -600,6 +601,7 @@ def install_gacha(app: web.Application, dashboard) -> None:
         return web.json_response(payload, headers={"Cache-Control": "private, max-age=300"})
 
     app.router.add_get("/gacha", gacha_page)
+    app.router.add_get("/battle-gym", gacha_page)
     app.router.add_get("/gacha.css", gacha_css)
     app.router.add_get("/gacha.js", gacha_js)
     app.router.add_get("/machine3d.js", machine3d_js)
