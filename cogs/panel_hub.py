@@ -815,7 +815,7 @@ class DashboardPanelView(discord.ui.View):
                 (str(interaction.user.id), interaction.user.name),
             )
             await db.commit()
-        view = await async_create_page_view(interaction.user.id)
+        view = await async_create_page_view(interaction.user.id, only="dashboard")
         await interaction.followup.send("Link cá nhân có 15 phút để mở. Đừng chia sẻ link này.", view=view, ephemeral=True)
 
     @discord.ui.button(label="Tham gia", style=discord.ButtonStyle.success, custom_id="panel_join", row=0)

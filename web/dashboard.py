@@ -968,7 +968,7 @@ class Dashboard(commands.Cog):
         })
 
     async def _async_page_view(self, user_id: int, selected: str = "dashboard") -> discord.ui.View:
-        return await async_create_page_view(user_id)
+        return await async_create_page_view(user_id, only="dashboard")
 
     @commands.hybrid_command(name="db", description="Mở dashboard cá nhân")
     @commands.cooldown(1, 10, commands.BucketType.user)
@@ -981,7 +981,7 @@ class Dashboard(commands.Cog):
             )
             await db.commit()
         await ctx.reply(
-            "Không gian web cá nhân. Mở liên kết trong 15 phút; phiên trên trình duyệt kéo dài tối đa 12 giờ. Chỉ dùng trên thiết bị tin cậy.",
+            "Không gian web cá nhân. Mở liên kết trong 15 phút; phiên trên trình duyệt tự gia hạn 30 ngày. Chỉ dùng trên thiết bị tin cậy.",
             view=await self._async_page_view(ctx.author.id),
             ephemeral=True,
         )
@@ -989,7 +989,7 @@ class Dashboard(commands.Cog):
     @commands.hybrid_command(name="guide", description="Xem hướng dẫn sử dụng bot")
     async def guide(self, ctx: commands.Context):
         embed = discord.Embed(
-            title="HƯỚNG DẪN SỬ DỤNG XYALLIA",
+            title="HƯỚNG DẪN SỬ DỤNG OWL",
             color=discord.Colour(0x2B2D31),
         )
         embed.add_field(
