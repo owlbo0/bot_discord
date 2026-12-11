@@ -909,12 +909,11 @@ class PanelHub(commands.Cog):
                     print(f"[SetupCategory] Error: {e}")
                     category = None
 
-            enable_entertainment = os.getenv("ENABLE_ENTERTAINMENT_COGS", "0").strip().lower() in (
+            enable_entertainment = os.getenv("ENABLE_ENTERTAINMENT_COGS", "1").strip().lower() in (
                 "1", "true", "yes", "on",
             )
             required_channels = [
                 ("huongdan", "🧭・huong-dan"),
-                ("streak", "🔥・streak"),
                 ("calendar", "📅・calendar"),
                 ("deadline", "🚨・deadline"),
             ]
@@ -926,6 +925,19 @@ class PanelHub(commands.Cog):
                     ("book", "📚・book"),
                 ])
 
+            huongdan_overwrites = {
+                guild.default_role: discord.PermissionOverwrite(view_channel=True, send_messages=False, add_reactions=False),
+            }
+            if guild.me:
+                huongdan_overwrites[guild.me] = discord.PermissionOverwrite(
+                    view_channel=True, send_messages=True, embed_links=True, manage_messages=True
+                )
+            host_member = guild.get_member(settings.host_id) if settings.host_id else None
+            if host_member:
+                huongdan_overwrites[host_member] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
+            if isinstance(ctx.author, discord.Member):
+                huongdan_overwrites[ctx.author] = discord.PermissionOverwrite(view_channel=True, send_messages=True)
+
             for p_key, ch_name in required_channels:
                 target_ch = None
                 if category:
@@ -933,9 +945,19 @@ class PanelHub(commands.Cog):
 
                 if not target_ch:
                     try:
-                        target_ch = await guild.create_text_channel(name=ch_name, category=category)
+                        if p_key == "huongdan":
+                            target_ch = await guild.create_text_channel(
+                                name=ch_name, category=category, overwrites=huongdan_overwrites
+                            )
+                        else:
+                            target_ch = await guild.create_text_channel(name=ch_name, category=category)
                     except Exception as e:
                         print(f"[SetupChannels] Error creating {ch_name}: {e}")
+                elif p_key == "huongdan":
+                    try:
+                        await target_ch.edit(overwrites=huongdan_overwrites)
+                    except Exception as e:
+                        print(f"[SetupChannels] Error locking {ch_name}: {e}")
 
                 if target_ch:
                     created_channels[p_key] = target_ch
