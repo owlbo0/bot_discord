@@ -17,6 +17,8 @@
 @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
 @media(max-width:1050px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.grid,.radar-grid,.metric-grid,.missed-grid{grid-template-columns:1fr}.focus{grid-template-columns:1fr}.page{padding:8px}.head{align-items:start;gap:8px}.head h1{font-size:20px}.matrix-card{padding-bottom:14px}.missed-note{position:static;display:block;margin-top:8px}.matrix-legend{position:static;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}}
+.goal-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.goal-card-head h2{margin:0}.targets-btn{border:2px solid var(--ink);border-radius:8px;background:var(--card-subtle,#fff);color:var(--ink);font:inherit;font-size:12px;font-weight:800;padding:5px 10px;cursor:pointer}.targets-btn:hover{background:var(--hover-bg,rgba(0,0,0,.05))}
+#targetsDialog{width:min(440px,calc(100% - 28px));box-sizing:border-box;border:2.5px solid var(--ink);border-radius:14px;padding:18px;color:var(--ink);font:inherit;background:var(--card);box-shadow:5px 6px 0 var(--ink);margin:auto}#targetsDialog::backdrop{background:#0007;backdrop-filter:blur(3px)}#targetsDialog h3{margin:0 0 6px;font-size:16px}#targetsDialog .t-sub{margin:0 0 12px;font-size:12.5px;color:var(--muted)}#targetsDialog .t-grid{display:grid;gap:10px}#targetsDialog label{display:grid;gap:4px;font-size:12.5px;font-weight:700}#targetsDialog input{width:100%;font:inherit;padding:8px 10px;border:1.8px solid var(--border);border-radius:8px;background:var(--input-bg,var(--paper));color:var(--ink)}#targetsDialog .t-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#targetsDialog .t-btn{border:2px solid var(--ink);border-radius:8px;padding:7px 13px;font:inherit;font-weight:800;cursor:pointer;background:var(--card-subtle,var(--paper));color:var(--ink)}#targetsDialog .t-btn.primary{background:var(--ink);color:var(--paper)}#targetsStatus{font-size:12px;color:#ef4444;min-height:16px;margin-top:6px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main class="page">
 <nav class="nav"><a class="active" href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a href="/record?token=__TOKEN__">Ghi nhận</a><a href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
@@ -24,12 +26,30 @@
 <div class="head"><div><h1 id="user">Dashboard</h1><div class="muted">Dashboard cá nhân · UTC+7</div></div><b id="today"></b></div>
 <section class="grid"><div class="stack">
  <article class="card"><h2>Focus</h2><div class="focus"><div>Chuỗi hiện tại<b id="streak">0</b></div><div>Kỷ lục<b id="maxStreak">0</b></div><div>Mục tiêu hôm nay<b id="goalCount">0</b></div></div></article>
- <article class="card"><h2>Mục tiêu hôm nay</h2><div class="goals" id="goals"></div></article>
+ <article class="card"><div class="goal-card-head"><h2>Mục tiêu hôm nay</h2><button type="button" id="editTargetsBtn" class="targets-btn">Thiết lập mục tiêu</button></div><div class="goals" id="goals"></div></article>
 </div><article class="card matrix-card"><div class="matrix-head"><h2>Ma trận kỷ luật · 30 ngày</h2><div class="ranges"><button data-days="7">7D</button><button class="active" data-days="30">30D</button><button data-days="90">90D</button></div></div><span class="missed-note" id="missedNote"></span><div class="matrix-legend"><span><i class="swatch zero"></i>0%</span><span><i class="swatch p25"></i>25%</span><span><i class="swatch p50"></i>50%</span><span><i class="swatch p75"></i>75%</span><span><i class="swatch p100"></i>100%</span></div><div class="matrix-wrap"><div class="matrix" id="matrix"></div></div><div class="missed-grid" id="missedGrid"></div></article></section>
 <section class="metric-grid" id="metricGrid"></section>
 <section class="radar-grid"><article class="card"><div class="chart-head"><h2>Tổng quan tiến độ</h2><div class="ranges"><button data-days="7">7D</button><button class="active" data-days="30">30D</button><button data-days="90">90D</button></div></div><div class="chart-box"><canvas class="chart" id="overview"></canvas><div class="tooltip" id="overview-tip"></div></div></article>
 <article class="card"><h2>Cân bằng mục tiêu · 30 ngày</h2><canvas class="chart" id="radar"></canvas></article></section>
 <div class="foot">Study/Gym dùng thời gian tích lũy. Meal, Drink, Sleep và các mục khác dùng trạng thái hoàn thành mỗi ngày.</div></main><div class="tooltip" id="matrix-tip" style="position:fixed;z-index:150"></div>
+<dialog id="targetsDialog" aria-labelledby="targetsTitle">
+  <h3 id="targetsTitle">Thiết lập mục tiêu mỗi ngày</h3>
+  <p class="t-sub">Để trống mục nào nếu bạn không muốn theo dõi mục đó.</p>
+  <form id="targetsForm">
+    <div class="t-grid">
+      <label><span>Học tập (Study)</span><input id="tgStudy" placeholder="vd: 2h hoặc 90m" autocomplete="off"></label>
+      <label><span>Luyện tập (Gym)</span><input id="tgGym" placeholder="vd: 1h hoặc 45m" autocomplete="off"></label>
+      <label><span>Ăn uống (Meal)</span><input id="tgMeal" placeholder="vd: 3 bữa" autocomplete="off"></label>
+      <label><span>Uống nước (Drink)</span><input id="tgDrink" placeholder="vd: 2L" autocomplete="off"></label>
+      <label><span>Giấc ngủ (Sleep)</span><input id="tgSleep" placeholder="vd: 8h" autocomplete="off"></label>
+    </div>
+    <div id="targetsStatus" role="status"></div>
+    <div class="t-actions">
+      <button type="button" class="t-btn" id="targetsCancel">Đóng</button>
+      <button type="submit" class="t-btn primary" id="targetsSave">Lưu mục tiêu</button>
+    </div>
+  </form>
+</dialog>
 <script>
 window.xyalliaLocalizeTemplate();
 const tr=window.xyalliaTranslate,countLabel=window.xyalliaCount;
@@ -67,6 +87,49 @@ if(mtip){
 }
 document.querySelectorAll('[data-complete]').forEach(b=>b.onclick=()=>toggleComplete(b))}
 async function toggleComplete(button){button.disabled=true;const response=await fetch('/api/complete'+location.search,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({category:button.dataset.complete,done:button.dataset.done==='1'})}),payload=await response.json();if(!response.ok){button.disabled=false;alert(payload.error||tr('Không thể cập nhật'));return}D=payload.data;renderStatic();render()}
+(function setupTargetsModal(){
+  const btn=$('editTargetsBtn'),dlg=$('targetsDialog'),form=$('targetsForm'),cancel=$('targetsCancel'),save=$('targetsSave'),st=$('targetsStatus');
+  if(!btn||!dlg||!form)return;
+  const mapVal=k=>(D.goals||[]).find(g=>g.key===k)?.target||'';
+  btn.onclick=()=>{
+    $('tgStudy').value=mapVal('study');
+    $('tgGym').value=mapVal('gym');
+    $('tgMeal').value=mapVal('meal');
+    $('tgDrink').value=mapVal('drink');
+    $('tgSleep').value=mapVal('sleep');
+    st.textContent='';
+    dlg.showModal();
+  };
+  cancel.onclick=()=>dlg.close();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    save.disabled=true;
+    st.textContent='';
+    try{
+      const r=await fetch('/api/targets'+location.search,{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          study:$('tgStudy').value.trim(),
+          gym:$('tgGym').value.trim(),
+          meal:$('tgMeal').value.trim(),
+          drink:$('tgDrink').value.trim(),
+          sleep:$('tgSleep').value.trim()
+        })
+      });
+      const p=await r.json();
+      if(!r.ok){st.textContent=p.error||tr('Không thể lưu mục tiêu');save.disabled=false;return}
+      D=p.data;
+      renderStatic();
+      render();
+      dlg.close();
+    }catch(_){
+      st.textContent=tr('Lỗi kết nối máy chủ');
+    }finally{
+      save.disabled=false;
+    }
+  };
+})();
 async function pull(){try{const response=await fetch('/api/dashboard'+location.search,{cache:'no-store'});if(!response.ok)return;const next=await response.json();if(JSON.stringify(next)!==JSON.stringify(D)){D=next;renderStatic();render()}}catch(_){}}
 function fit(c){const ratio=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*ratio;c.height=h*ratio;const x=c.getContext('2d');x.scale(ratio,ratio);return{x,w,h}}
 function curve(x,pts){if(!pts.length)return;x.beginPath();x.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++){const p=pts[i-1],q=pts[i],mx=(p[0]+q[0])/2;x.bezierCurveTo(mx,p[1],mx,q[1],q[0],q[1])}}

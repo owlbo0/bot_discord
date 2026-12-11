@@ -563,6 +563,7 @@ class Dashboard(commands.Cog):
         app.router.add_get("/api/calendar", self.api_calendar)
         app.router.add_get("/api/calendar/community", self.api_community_calendar)
         app.router.add_post("/api/complete", self.api_complete)
+        app.router.add_post("/api/targets", self.api_targets)
         app.router.add_post("/api/calendar/recurring", self.api_calendar_recurring)
         app.router.add_post("/api/calendar/override", self.api_calendar_override)
         app.router.add_post("/api/calendar/delete", self.api_calendar_delete)
@@ -758,6 +759,65 @@ class Dashboard(commands.Cog):
             await db.commit()
         asyncio.create_task(self._sync_streak_cards(user_id))
         return web.json_response({"ok": True, "done": done_value, "data": await dashboard_data(user_id)})
+
+    async def api_targets(self, request: web.Request):
+        user_id = self._request_user(request)
+        if not user_id:
+            return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "Dữ liệu không hợp lệ"}, status=400)
+        if not isinstance(body, dict):
+            return web.json_response({"error": "Dữ liệu không hợp lệ"}, status=400)
+
+        updates: dict[str, str] = {}
+        for cat in ("study", "gym", "meal", "drink", "sleep"):
+            if cat not in body:
+                continue
+            val = str(body.get(cat) or "").strip()
+            if len(val) > 40:
+                return web.json_response({"error": f"Giá trị {cat} quá dài."}, status=400)
+            if val and cat in ("study", "gym"):
+                if re.fullmatch(r"\d+(?:\.\d+)?", val):
+                    num = float(val)
+                    val = f"{int(num) if num.is_integer() else num}{'h' if num <= 12 else 'm'}"
+                if _target_seconds(val) <= 0:
+                    return web.json_response(
+                        {"error": f"Mục tiêu {cat.capitalize()} không hợp lệ (ví dụ: 2h hoặc 90m)."},
+                        status=400,
+                    )
+            updates[cat] = val
+
+        today_date = local_now().date()
+        today = today_date.isoformat()
+        async with connection() as db:
+            if not await is_user_allowed(db, user_id):
+                return web.json_response({"error": "Bạn chưa được phép tham gia challenge."}, status=403)
+            await db.execute("BEGIN IMMEDIATE")
+            for cat, val in updates.items():
+                if val:
+                    await db.execute(
+                        "INSERT INTO user_targets(discord_id, category_name, target_value) VALUES(?,?,?) "
+                        "ON CONFLICT(discord_id, category_name) DO UPDATE SET target_value=excluded.target_value",
+                        (user_id, cat, val),
+                    )
+                    if cat in ("study", "gym"):
+                        await db.execute(
+                            "UPDATE daily_mission_logs SET target_seconds=? "
+                            "WHERE discord_id=? AND category_name=? AND calendar_date=?",
+                            (_target_seconds(val), user_id, cat, today),
+                        )
+                else:
+                    await db.execute(
+                        "DELETE FROM user_targets WHERE discord_id=? AND category_name=?",
+                        (user_id, cat),
+                    )
+            await evaluate_daily_completion(db, user_id, today)
+            await refresh_user_streak(db, user_id, today_date)
+            await db.commit()
+        asyncio.create_task(self._sync_streak_cards(user_id))
+        return web.json_response({"ok": True, "data": await dashboard_data(user_id)})
 
     async def api_calendar_recurring(self, request: web.Request):
         user_id = self._request_user(request)
