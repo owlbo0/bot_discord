@@ -178,7 +178,80 @@ def _cookie_file_path() -> str:
     return ""
 
 
-def _extract_ytdlp_sync(query: str) -> dict[str, Any]:
+_NON_MUSIC_RE = re.compile(
+    r"\b(reaction|podcast|interview|tutorial|explained|vlog|episode|full movie|"
+    r"trailer|review|audiobook|gameplay|shorts|unboxing|lesson|news|highlight)\b",
+    re.IGNORECASE,
+)
+
+
+def _norm_tokens(text: str) -> list[str]:
+    cleaned = re.sub(r"[^\w\s]", " ", (text or "").lower())
+    return [t for t in cleaned.split() if len(t) >= 2]
+
+
+def _score_audio_candidate(
+    entry: dict[str, Any],
+    expected_title: str = "",
+    expected_artist: str = "",
+    expected_duration: int = 0,
+) -> float:
+    cand_title = str(entry.get("title") or "").strip()
+    cand_uploader = str(entry.get("uploader") or entry.get("channel") or "").strip()
+    cand_text = f"{cand_title} {cand_uploader}".lower()
+    cand_title_low = cand_title.lower()
+    cand_dur = int(entry.get("duration") or 0)
+
+    score = 0.0
+    title_tokens = _norm_tokens(expected_title)
+    if title_tokens:
+        matched_title = sum(1 for tok in title_tokens if tok in cand_title_low)
+        ratio = matched_title / len(title_tokens)
+        if ratio >= 0.99:
+            score += 55.0
+        elif ratio >= 0.5:
+            score += 25.0 * ratio
+        else:
+            score -= 60.0
+
+    artist_tokens = _norm_tokens(expected_artist)
+    if artist_tokens:
+        matched_artist = sum(1 for tok in artist_tokens if tok in cand_text)
+        aratio = matched_artist / len(artist_tokens)
+        if aratio >= 0.99:
+            score += 65.0
+        elif aratio >= 0.5:
+            score += 30.0 * aratio
+        else:
+            score -= 55.0
+        if " - topic" in cand_uploader.lower() and aratio >= 0.5:
+            score += 25.0
+
+    if any(kw in cand_title_low for kw in ("official audio", "audio", "lyric", "topic")):
+        score += 8.0
+
+    if _NON_MUSIC_RE.search(cand_title) and not _NON_MUSIC_RE.search(expected_title or ""):
+        score -= 80.0
+
+    if expected_duration > 0 and cand_dur > 0:
+        diff = abs(cand_dur - expected_duration)
+        if cand_dur < 20 or cand_dur > max(int(expected_duration * 2.2), expected_duration + 180):
+            score -= 120.0
+        elif diff <= 15:
+            score += 45.0
+        elif diff <= 35:
+            score += 20.0
+        elif diff > 90:
+            score -= 35.0
+    return score
+
+
+def _extract_ytdlp_sync(
+    query: str,
+    expected_title: str = "",
+    expected_artist: str = "",
+    expected_duration: int = 0,
+) -> dict[str, Any]:
     import yt_dlp
 
     is_url = query.startswith(("http://", "https://"))
@@ -187,17 +260,22 @@ def _extract_ytdlp_sync(query: str) -> dict[str, Any]:
     clean_query = _normalize_youtube_url(query) if is_url else (
         sc_search_match.group(1).strip() if sc_search_match else query.strip()
     )
-    search_prefix = "scsearch3:" if sc_search_match else "ytsearch3:"
+    has_expected = bool(expected_title or expected_artist)
+    search_prefix = "scsearch5:" if sc_search_match else ("ytsearch5:" if has_expected else "ytsearch3:")
 
-    # For text searches, first run a fast flat search (extract_flat=True) to gather up to 3 candidate URLs
-    # so one region-blocked / unavailable item doesn't stall or abort the whole search.
+    # For text searches, first run a fast flat search (extract_flat=True) to gather candidate URLs
+    # and score them by title, artist/Topic channel, and duration so unrelated videos are rejected.
     candidate_urls: list[str] = []
     if is_url:
         candidate_urls = [clean_query]
     else:
         search_queries = [clean_query]
+        if expected_title and expected_artist:
+            topic_q = f"{expected_title} {expected_artist} topic".strip()
+            if topic_q.lower() != clean_query.lower():
+                search_queries.insert(0, topic_q)
         stripped = re.sub(r"\s+audio$", "", clean_query, flags=re.IGNORECASE).strip()
-        if stripped and stripped.lower() != clean_query.lower():
+        if stripped and stripped.lower() != clean_query.lower() and stripped not in search_queries:
             search_queries.append(stripped)
         flat_opts = {
             "quiet": True,
@@ -210,25 +288,48 @@ def _extract_ytdlp_sync(query: str) -> dict[str, Any]:
         cookie_path = _cookie_file_path()
         if cookie_path:
             flat_opts["cookiefile"] = cookie_path
-        seen_urls: set[str] = set()
-        for sq in search_queries:
+        scored_candidates: dict[str, tuple[float, str]] = {}
+
+        def _collect_flat(prefix: str, sq: str) -> None:
             try:
                 with yt_dlp.YoutubeDL(flat_opts) as ydl:
-                    flat = ydl.extract_info(f"{search_prefix}{sq}", download=False)
+                    flat = ydl.extract_info(f"{prefix}{sq}", download=False)
                 for entry in (flat or {}).get("entries") or []:
                     if not isinstance(entry, dict) or entry.get("live_status") == "is_live":
                         continue
                     vid = str(entry.get("id") or "").strip()
                     u = str(entry.get("url") or "").strip()
-                    if not sc_search_match and _YT_ID_RE.fullmatch(vid):
+                    if prefix.startswith("ytsearch") and _YT_ID_RE.fullmatch(vid):
                         u = f"https://www.youtube.com/watch?v={vid}"
-                    if u and u not in seen_urls:
-                        seen_urls.add(u)
-                        candidate_urls.append(u)
-                if candidate_urls:
-                    break
+                    if not u:
+                        continue
+                    sc = _score_audio_candidate(entry, expected_title, expected_artist, expected_duration) if has_expected else 0.0
+                    prev = scored_candidates.get(u)
+                    if prev is None or sc > prev[0]:
+                        scored_candidates[u] = (sc, u)
             except Exception:
-                continue
+                pass
+
+        for sq in search_queries:
+            _collect_flat(search_prefix, sq)
+            if has_expected and any(sc >= 60.0 for sc, _ in scored_candidates.values()):
+                break
+            if not has_expected and scored_candidates:
+                break
+
+        # If YouTube candidates don't match artist/title/duration well, try SoundCloud search fallback.
+        best_score = max((sc for sc, _ in scored_candidates.values()), default=-999.0)
+        if not sc_search_match and has_expected and best_score < 15.0:
+            _collect_flat("scsearch5:", clean_query)
+
+        if has_expected:
+            ranked = sorted(scored_candidates.values(), key=lambda x: x[0], reverse=True)
+            min_accept = 10.0 if expected_artist else -10.0
+            candidate_urls = [u for sc, u in ranked if sc >= min_accept]
+            if not candidate_urls:
+                raise ValueError("Không tìm thấy đúng bản nhạc khớp tên và nghệ sĩ.")
+        else:
+            candidate_urls = [u for _, u in scored_candidates.values()]
 
     if not candidate_urls:
         raise ValueError("Không tìm thấy kết quả nào trên SoundCloud." if sc_search_match else "Không tìm thấy kết quả nào trên YouTube.")
@@ -332,9 +433,17 @@ def _extract_ytdlp_sync(query: str) -> dict[str, Any]:
     }
 
 
-async def _extract_ytdlp(query: str) -> dict[str, Any]:
+async def _extract_ytdlp(
+    query: str,
+    expected_title: str = "",
+    expected_artist: str = "",
+    expected_duration: int = 0,
+) -> dict[str, Any]:
     async with _YTDLP_SEM:
-        return await asyncio.wait_for(asyncio.to_thread(_extract_ytdlp_sync, query), timeout=22.0)
+        return await asyncio.wait_for(
+            asyncio.to_thread(_extract_ytdlp_sync, query, expected_title, expected_artist, expected_duration),
+            timeout=22.0,
+        )
 
 
 def _stream_id_for(source_key: str) -> str:
@@ -526,7 +635,10 @@ async def resolve_spotify_url(kind: str, spotify_id: str) -> tuple[str, list[dic
                 "title": item["title"],
                 "artist": item["artist"],
                 "cover": item["cover"],
-                "audioUrl": f"/api/study/stream/{sid}?q={quote(search_q)}",
+                "audioUrl": (
+                    f"/api/study/stream/{sid}?q={quote(search_q)}"
+                    f"&title={quote(item['title'])}&artist={quote(item['artist'])}&dur={int(item['duration'] or 0)}"
+                ),
                 "sourceUrl": "",
                 "shareUrl": sp_share,
                 "searchQuery": search_q,
@@ -544,7 +656,13 @@ async def resolve_spotify_url(kind: str, spotify_id: str) -> tuple[str, list[dic
     async def _warm_first() -> tuple[int, dict[str, Any] | None]:
         for idx in range(min(3, len(tracks))):
             try:
-                info = await _extract_ytdlp(tracks[idx]["searchQuery"])
+                t = tracks[idx]
+                info = await _extract_ytdlp(
+                    t["searchQuery"],
+                    expected_title=t.get("title", ""),
+                    expected_artist=t.get("artist", ""),
+                    expected_duration=int(t.get("duration") or 0),
+                )
                 return idx, info
             except Exception:
                 continue
@@ -1756,6 +1874,9 @@ def install_study_audio(app: web.Application, dashboard) -> None:
             return web.json_response({"ok": False}, status=400)
         source_url = str(body.get("sourceUrl") or "").strip()
         search_q = str(body.get("searchQuery") or "").strip()
+        title_hint = str(body.get("title") or "").strip()
+        artist_hint = str(body.get("artist") or "").strip()
+        dur_hint = int(body.get("duration") or 0)
         if not source_url and not search_q:
             return web.json_response({"ok": False}, status=200)
         is_sc = "soundcloud.com" in source_url.lower()
@@ -1770,7 +1891,10 @@ def install_study_audio(app: web.Application, dashboard) -> None:
                     return web.json_response({"ok": False}, status=400)
                 info = await asyncio.wait_for(_extract_ytdlp(source_url), timeout=20.0)
             else:
-                info = await asyncio.wait_for(_extract_ytdlp(search_q), timeout=20.0)
+                info = await asyncio.wait_for(
+                    _extract_ytdlp(search_q, expected_title=title_hint, expected_artist=artist_hint, expected_duration=dur_hint),
+                    timeout=20.0,
+                )
             _cache_resolved_info(sid, info)
             return web.json_response({"ok": True, "cached": False}, headers={"Cache-Control": "no-store"})
         except Exception:
@@ -1781,6 +1905,12 @@ def install_study_audio(app: web.Application, dashboard) -> None:
             return web.Response(text="Unauthorized", status=403)
         sid = request.match_info.get("sid", "").strip()
         search_q = request.query.get("q", "").strip()
+        title_hint = request.query.get("title", "").strip()
+        artist_hint = request.query.get("artist", "").strip()
+        try:
+            dur_hint = int(request.query.get("dur") or 0)
+        except ValueError:
+            dur_hint = 0
         entry = _STREAM_CACHE.get(sid)
         if not entry:
             source_hint = request.query.get("source", "").strip()
@@ -1792,7 +1922,12 @@ def install_study_audio(app: web.Application, dashboard) -> None:
                     entry = None
             elif search_q and len(search_q) <= 240:
                 try:
-                    info = await _extract_ytdlp(search_q)
+                    info = await _extract_ytdlp(
+                        search_q,
+                        expected_title=title_hint,
+                        expected_artist=artist_hint,
+                        expected_duration=dur_hint,
+                    )
                     _cache_resolved_info(sid, info)
                     entry = _STREAM_CACHE.get(sid)
                 except Exception:

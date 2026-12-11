@@ -1432,7 +1432,10 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sourceUrl: nextTrack.sourceUrl || '',
-          searchQuery: nextTrack.searchQuery || ''
+          searchQuery: nextTrack.searchQuery || '',
+          title: nextTrack.title || '',
+          artist: nextTrack.artist || '',
+          duration: nextTrack.duration || 0
         })
       }).catch(function () {});
     }

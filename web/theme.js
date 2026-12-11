@@ -1611,7 +1611,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
         document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/study-player.css?v=19'}));
       }
       if(!document.querySelector('script[src^="/study-player.js"]')){
-        document.head.append(Object.assign(document.createElement('script'),{src:'/study-player.js?v=27',defer:true}));
+        document.head.append(Object.assign(document.createElement('script'),{src:'/study-player.js?v=28',defer:true}));
       }
       if(!document.querySelector('script[src^="/ai-widget.js"]')){
         document.head.append(Object.assign(document.createElement('script'),{src:'/ai-widget.js?v=9',defer:true}));
