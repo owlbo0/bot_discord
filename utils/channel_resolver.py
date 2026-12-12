@@ -41,7 +41,7 @@ async def resolve_channel(
     2. Channels inside '✨ HABIT & MISSION ✨' category
     3. Exact or fuzzy match on channel name against PURPOSE_ALIASES
     4. Global config settings.channel_id (for huongdan/mission)
-    5. Guild system channel or first writable text channel as fallback
+    5. None when nothing matches (server owner must run /setup first)
     """
     if not guild:
         if bot and bot.guilds:
@@ -84,10 +84,5 @@ async def resolve_channel(
         if isinstance(ch, discord.TextChannel):
             return ch
 
-    # 4. Fallback to system channel or first text channel
-    if guild.system_channel and isinstance(guild.system_channel, discord.TextChannel):
-        return guild.system_channel
-    if guild.text_channels:
-        return guild.text_channels[0]
-
+    # No matching channel: never fall back to system/first channel (would spam #main-chat before /setup).
     return None
