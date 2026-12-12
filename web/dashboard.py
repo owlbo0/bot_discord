@@ -22,7 +22,6 @@ from discord.ext import commands
 from config import local_now
 import db.database as database
 from db.database import connection
-from utils.streak_board import schedule_member_streak_board_update
 from utils.streak_helper import evaluate_daily_completion, is_user_allowed, refresh_user_streak
 from utils.calendar_board import (
     bump_calendar_version,
@@ -755,7 +754,6 @@ class Dashboard(commands.Cog):
             await evaluate_daily_completion(db, user_id, today)
             await refresh_user_streak(db, user_id, today_date)
             await db.commit()
-        asyncio.create_task(self._sync_streak_cards(user_id))
         return web.json_response({"ok": True, "done": done_value, "data": await dashboard_data(user_id)})
 
     async def api_targets(self, request: web.Request):
@@ -814,7 +812,6 @@ class Dashboard(commands.Cog):
             await evaluate_daily_completion(db, user_id, today)
             await refresh_user_streak(db, user_id, today_date)
             await db.commit()
-        asyncio.create_task(self._sync_streak_cards(user_id))
         return web.json_response({"ok": True, "data": await dashboard_data(user_id)})
 
     async def api_calendar_recurring(self, request: web.Request):
@@ -922,11 +919,6 @@ class Dashboard(commands.Cog):
             await db.commit()
         bump_calendar_version()
         return web.json_response({'ok': True, 'data': await calendar_data(user_id)})
-
-    async def _sync_streak_cards(self, user_id: str):
-        for guild in self.bot.guilds:
-            if guild.get_member(int(user_id)):
-                schedule_member_streak_board_update(self.bot, guild, user_id, delay=1.5)
 
     async def _render_private(self, request: web.Request, template_name: str, data_loader=None):
         token = request.query.get("token", "")

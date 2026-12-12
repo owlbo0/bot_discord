@@ -26,12 +26,6 @@ from utils.streak_helper import ensure_user_record, is_server_admin, is_user_all
 from utils.channel_resolver import resolve_channel
 from utils.interface_renderer import render_tempvoice_interface_image, get_guide_panel_image
 from utils.github_heatmap_renderer import render_github_heatmap
-from utils.streak_board import (
-    schedule_member_streak_board_update,
-    update_member_streak_board,
-    sync_all_streak_cards,
-    remove_member_streak_card,
-)
 from cogs.voice_creator import pending_voice_intents, parse_time_to_seconds
 from web.dashboard import async_create_page_view
 from utils.calendar_image import render_month_calendar
@@ -316,9 +310,6 @@ class TargetActionSubView(discord.ui.View):
             await evaluate_daily_completion(db, uid, today_str)
             await db.commit()
 
-        if interaction.guild:
-            schedule_member_streak_board_update(interaction.client, interaction.guild, interaction.user.id)
-
         await interaction.response.send_message(
             f"Đã ghi nhận hoàn thành **{self.cfg['label']}** ({t_row[0]['target_value']}) hôm nay!",
             ephemeral=True,
@@ -342,9 +333,6 @@ async def handle_start(interaction: discord.Interaction):
             )
         await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (uid,))
         await db.commit()
-
-    if interaction.guild:
-        schedule_member_streak_board_update(interaction.client, interaction.guild, interaction.user.id)
 
     await interaction.response.send_message(
         "**Bạn đã kích hoạt tham gia thử thách thành công!**\n\n"
@@ -495,9 +483,6 @@ async def handle_reset(interaction: discord.Interaction):
         await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=? AND calendar_date=?", (uid, today_str))
         await db.execute("DELETE FROM daily_target_completion WHERE discord_id=? AND calendar_date=?", (uid, today_str))
         await db.commit()
-
-    if interaction.guild:
-        schedule_member_streak_board_update(interaction.client, interaction.guild, interaction.user.id)
 
     await interaction.response.send_message(
         "🔄 **Đã đặt lại toàn bộ mục tiêu & tiến độ hôm nay của bạn.**\n"
@@ -836,8 +821,6 @@ class DashboardPanelView(discord.ui.View):
             )
             await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (uid,))
             await db.commit()
-        if interaction.guild:
-            await update_member_streak_board(interaction.client, interaction.guild, interaction.user.id)
         await interaction.followup.send(
             "Bạn đã tham gia bảng giữ Streak chung! Bấm **Mở web cá nhân** hoặc dùng `/db` để theo dõi tiến độ mỗi ngày.",
             ephemeral=True,
@@ -1029,8 +1012,6 @@ class PanelHub(commands.Cog):
             )
             await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (str(target.id),))
             await db.commit()
-        if ctx.guild:
-            await update_member_streak_board(self.bot, ctx.guild, target.id)
         if target.id == ctx.author.id:
             await ctx.send("Bạn đã tham gia bảng giữ Streak chung! Dùng `/db` để mở web theo dõi tiến độ mỗi ngày.", ephemeral=True)
         else:
@@ -1042,8 +1023,6 @@ class PanelHub(commands.Cog):
         async with connection() as db:
             await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(ctx.author.id),))
             await db.commit()
-        if ctx.guild:
-            await remove_member_streak_card(self.bot, ctx.guild, ctx.author.id)
         await ctx.send("Bạn đã rời khỏi bảng giữ Streak chung. Khi nào muốn quay lại chỉ cần gõ `/join`.", ephemeral=True)
 
     @commands.command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
@@ -1080,10 +1059,6 @@ class PanelHub(commands.Cog):
             )
             await db.commit()
 
-        # Immediately create or update streak card for the new member in #streak
-        if ctx.guild:
-            await update_member_streak_board(self.bot, ctx.guild, member.id)
-
         await ctx.reply(f"Đã thực hiện thêm {member.display_name} vào danh sách thành công.", ephemeral=True)
 
     @commands.command(name="member_remove", description="Admin xóa người khỏi bảng giữ Streak")
@@ -1093,10 +1068,6 @@ class PanelHub(commands.Cog):
         async with connection() as db:
             await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(member.id),))
             await db.commit()
-
-        # Delete streak card from #streak
-        if ctx.guild:
-            await remove_member_streak_card(self.bot, ctx.guild, member.id)
 
         await ctx.reply(f"Đã thực hiện xóa {member.display_name} khỏi danh sách thành công.", ephemeral=True)
 

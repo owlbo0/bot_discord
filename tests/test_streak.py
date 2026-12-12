@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, patch
 
 import db.database as database
 import cogs.streak as streak_cog
-import utils.streak_board as streak_board
 from config import local_now
 
 
@@ -171,7 +170,7 @@ class StreakBoardNonBlockingAndDebounceTests(unittest.IsolatedAsyncioTestCase):
         self.db_patch.stop()
         self.temp.cleanup()
 
-    async def test_build_duolingo_stats_and_streak_board_offload_heatmap_to_worker_thread(self):
+    async def test_build_duolingo_stats_offloads_heatmap_to_worker_thread(self):
         seen_threads = []
         ticks = 0
 
@@ -187,54 +186,16 @@ class StreakBoardNonBlockingAndDebounceTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.005)
 
         member = SimpleNamespace(id=1, name="Khoa", display_name="Khoa", display_avatar=None)
-        streak_ch = SimpleNamespace(id=99, send=AsyncMock(return_value=SimpleNamespace(id=500)))
-        guild = SimpleNamespace(id=10, get_member=lambda uid: member if uid == 1 else None)
-        bot = SimpleNamespace()
 
         hb = asyncio.create_task(heartbeat())
-        with patch.object(streak_cog, "render_github_heatmap", side_effect=fake_render), patch.object(
-            streak_board, "render_github_heatmap", side_effect=fake_render
-        ), patch.object(streak_board, "resolve_channel", AsyncMock(return_value=streak_ch)):
+        with patch.object(streak_cog, "render_github_heatmap", side_effect=fake_render):
             async with database.connection() as db:
                 await streak_cog._build_duolingo_stats(db, member)
-            ok = await streak_board.update_member_streak_board(bot, guild, 1)
         await hb
 
-        self.assertTrue(ok)
-        self.assertEqual(len(seen_threads), 2)
+        self.assertEqual(len(seen_threads), 1)
         self.assertTrue(all(t is not threading.main_thread() for t in seen_threads))
-        self.assertGreaterEqual(ticks, 6)
-
-    async def test_streak_board_debounces_burst_per_user_and_paces_multiple_users(self):
-        calls: list[tuple[str, float]] = []
-
-        async def fake_update(bot, guild, uid):
-            calls.append((str(uid), asyncio.get_running_loop().time()))
-            return True
-
-        guild = SimpleNamespace(id=77)
-        bot = SimpleNamespace()
-
-        with patch.object(streak_board, "update_member_streak_board", side_effect=fake_update):
-            # 5 rapid bursts for same user collapse to 1 call
-            last_task = None
-            for _ in range(5):
-                last_task = streak_board.schedule_member_streak_board_update(bot, guild, 1, delay=0.03)
-            await last_task
-            self.assertEqual([uid for uid, _ in calls], ["1"])
-
-            calls.clear()
-            tasks = [
-                streak_board.schedule_member_streak_board_update(bot, guild, uid, delay=0.01)
-                for uid in (10, 11, 12)
-            ]
-            await asyncio.gather(*tasks)
-
-        self.assertEqual(len(calls), 3)
-        self.assertEqual({uid for uid, _ in calls}, {"10", "11", "12"})
-        times = [t for _, t in calls]
-        self.assertGreaterEqual(times[1] - times[0], streak_board.DEFAULT_MIN_INTERVAL * 0.8)
-        self.assertGreaterEqual(times[2] - times[1], streak_board.DEFAULT_MIN_INTERVAL * 0.8)
+        self.assertGreaterEqual(ticks, 3)
 
 
 if __name__ == "__main__":

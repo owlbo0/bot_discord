@@ -27,6 +27,9 @@
       resultTitle: 'Kết quả',
       resultSub: 'Bấm vào thẻ sau khi lật để xem công thức hoặc hướng dẫn GIF chi tiết.',
       claim: 'Nhận',
+      flipAll: 'Lật thẻ thường',
+      flipHintPending: 'Bấm từng thẻ để lật · còn {n} thẻ',
+      flipHintDone: 'Đã lật hết! Bấm vào thẻ để xem công thức / GIF chi tiết.',
       close: 'Đóng',
       leftCounter: 'Còn {left}/{total} chưa trúng',
       doneCounter: 'Đã quay hết {total}/{total} · Có thể làm mới kho',
@@ -96,6 +99,9 @@
       resultTitle: 'Results',
       resultSub: 'Click a revealed card to view the full recipe or animated GIF guide.',
       claim: 'Claim',
+      flipAll: 'Flip Common',
+      flipHintPending: 'Tap each card to flip · {n} left',
+      flipHintDone: 'All revealed! Tap any card to view recipe or GIF guide.',
       close: 'Close',
       leftCounter: '{left}/{total} remaining',
       doneCounter: 'All {total}/{total} drawn · Ready to reset',
@@ -177,6 +183,9 @@
       resultTitle: '抽取结果',
       resultSub: '点击翻开的卡片可查看详细食谱或 GIF 动作指导。',
       claim: '收下',
+      flipAll: '翻开普通卡',
+      flipHintPending: '点击卡片翻开 · 剩余 {n} 张',
+      flipHintDone: '已全部翻开！点击卡片查看食谱或 GIF 指导。',
       close: '关闭',
       leftCounter: '剩余 {left}/{total} 未抽中',
       doneCounter: '已抽完 {total}/{total} · 可重置奖池',
@@ -307,6 +316,47 @@
 
   let soundEnabled = true;
   let audioCtx = null;
+
+  const SFX_URLS = {
+    nut: '/gacha-sound/1-van-nut.mp3',
+    spin: '/gacha-sound/2-xao-goi-mu.mp3',
+    flip: '/gacha-sound/3-lat-the.mp3',
+    ss: '/gacha-sound/4-lat-ss.mp3',
+    chargeSS: '/gacha-sound/5-tich-luc-ss.mp3',
+    chargeSSS: '/gacha-sound/6-tich-luc-sss.mp3',
+    chimeS: '/gacha-sound/7-chuong-s.mp3',
+    sss: '/gacha-sound/8-lat-sss.mp3'
+  };
+  const sfxCache = {};
+  let sfxReady = true;
+  for (const [k, url] of Object.entries(SFX_URLS)) {
+    try {
+      const a = new Audio(url);
+      a.preload = 'auto';
+      a.addEventListener('error', () => { sfxReady = false; });
+      sfxCache[k] = a;
+    } catch (_) {
+      sfxReady = false;
+    }
+  }
+  function playSfx(k, rate, delaySec) {
+    if (!soundEnabled) return;
+    if (!sfxReady || !sfxCache[k]) {
+      playTone(k === 'spin' || k === 'nut' ? 'spin' : 'reveal', k === 'sss' ? 5 : (k === 'ss' ? 4 : 2));
+      return;
+    }
+    const go = () => {
+      try {
+        const a = sfxCache[k].cloneNode();
+        a.playbackRate = rate || 1;
+        a.volume = 0.9;
+        const p = a.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
+    };
+    if (delaySec) setTimeout(go, delaySec * 1000);
+    else go();
+  }
 
   function playTone(kind, rarity) {
     if (!soundEnabled) return;
@@ -462,36 +512,137 @@
   const resultTitle = el('h2', { textContent: t('resultTitle') });
   const resultSub = el('p', { className: 'gacha-result-sub', textContent: t('resultSub') });
   const resultCards = el('div', { className: 'gacha-flip-cards' });
+  const flipAllBtn = el('button', { type: 'button', className: 'gacha-all-btn', textContent: t('flipAll') });
   const resultOk = el('button', { type: 'button', className: 'gacha-ok-btn', textContent: t('claim'), onclick: () => resultDialog.close() });
-  resultDialog.append(resultTitle, resultSub, resultCards, resultOk);
+  const resultBtns = el('div', { className: 'gacha-result-btns' }, [flipAllBtn, resultOk]);
+  resultDialog.append(resultTitle, resultSub, resultCards, resultBtns);
 
   const catalogDialog = el('dialog', { className: 'gacha-dialog' });
   const detailDialog = el('dialog', { className: 'gacha-dialog' });
   document.body.append(wobbleSvg, resultDialog, catalogDialog, detailDialog);
 
+  const RARE_TIME = { 4: { charge: 1.7, flip: 1.4 }, 5: { charge: 2.8, flip: 2.2 } };
+  const isRareItem = (item) => Number(item && item.rarity) >= 4;
+  let flipLock = false;
+  let flipPending = 0;
+  let flipItems = [];
+
+  resultDialog.addEventListener('cancel', (e) => {
+    if (flipLock) e.preventDefault();
+  });
+
+  function updateFlipHint() {
+    resultSub.textContent = flipPending > 0
+      ? t('flipHintPending', { n: flipPending })
+      : t('flipHintDone');
+    flipAllBtn.disabled = flipLock || !resultCards.querySelector('.gacha-flip:not(.is-open)');
+    resultOk.disabled = flipLock;
+  }
+
+  function flipCardNode(card, item) {
+    if (flipLock || card.classList.contains('is-open')) return;
+    const rNum = Number(item.rarity) || 1;
+    const rName = item.rarityName || 'B';
+    if (!isRareItem(item)) {
+      card.style.setProperty('--ft', '.55s');
+      card.classList.add('is-open');
+      playSfx('flip', rName === 'A' ? 1.12 : 1);
+      if (rNum === 3 || rName === 'S') {
+        playSfx('chimeS', 1, 0.15);
+        card.classList.add('is-shine');
+      }
+      flipPending = Math.max(0, flipPending - 1);
+      updateFlipHint();
+      return;
+    }
+
+    const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+    const timing = RARE_TIME[rNum] || RARE_TIME[4];
+    const ch = calm ? 0.3 : timing.charge;
+    const fl = calm ? 0.01 : timing.flip;
+    flipLock = true;
+    resultDialog.classList.add('is-rare');
+    resultCards.classList.add('is-focus');
+    card.classList.add('is-active', 'is-big');
+
+    const rc = card.getBoundingClientRect();
+    const dr = resultDialog.getBoundingClientRect();
+    const burst = el('div', {
+      className: 'gacha-burst',
+      style: `left:${rc.left - dr.left + rc.width / 2}px;top:${rc.top - dr.top + rc.height / 2}px;--r-color:${item.rarityColor || '#ff7a2b'};--ct:${ch}s`
+    });
+    resultDialog.appendChild(burst);
+    card.style.setProperty('--ct', ch + 's');
+    card.classList.add('is-charging');
+    playSfx(rNum === 5 ? 'chargeSSS' : 'chargeSS');
+    updateFlipHint();
+
+    setTimeout(() => {
+      if (!resultDialog.open) {
+        burst.remove();
+        flipLock = false;
+        return;
+      }
+      card.classList.remove('is-charging');
+      card.style.setProperty('--ft', fl + 's');
+      card.classList.add('is-open');
+      playSfx(rNum === 5 ? 'sss' : 'ss', 1, fl * 0.45);
+      setTimeout(() => {
+        burst.classList.add('is-pop');
+        card.classList.add('is-shine');
+      }, fl * 450);
+      setTimeout(() => {
+        card.classList.remove('is-big', 'is-active');
+        resultCards.classList.remove('is-focus');
+        resultDialog.classList.remove('is-rare');
+        burst.remove();
+        flipLock = false;
+        flipPending = Math.max(0, flipPending - 1);
+        updateFlipHint();
+      }, fl * 1000 + 900);
+    }, ch * 1000);
+  }
+
+  flipAllBtn.onclick = () => {
+    if (flipLock) return;
+    [...resultCards.querySelectorAll('.gacha-flip:not(.is-open)')].forEach((card, i) => {
+      const idx = Number(card.dataset.idx);
+      const it = flipItems[idx];
+      if (it && !isRareItem(it)) {
+        setTimeout(() => flipCardNode(card, it), i * 90);
+      }
+    });
+  };
+
   function showFlipResults(title, items) {
     if (resultDialog.open) resultDialog.close();
+    resultDialog.querySelectorAll('.gacha-burst').forEach((b) => b.remove());
+    flipLock = false;
+    flipPending = items.length;
+    flipItems = items;
+    resultDialog.className = 'gacha-result-dlg';
+    resultCards.className = 'gacha-flip-cards';
     resultTitle.textContent = title || t('resultTitle');
-    resultSub.textContent = t('resultSub');
+    flipAllBtn.textContent = t('flipAll');
     resultOk.textContent = t('claim');
+
     resultCards.replaceChildren(...items.map((item, idx) => {
+      const rName = item.rarityName || 'B';
       const picChildren = [createItemVisual(item, item.machine === 'gym')];
       if (item.slot) picChildren.push(el('span', { className: 'gacha-flip-slot', textContent: tSlot(item.slot) }));
       picChildren.push(el('span', {
-        className: 'gacha-flip-rarity',
-        style: '--r-color:' + (item.rarityColor || '#4b69ff') + (item.rarity === 5 ? ';color:#181a1f' : ''),
-        textContent: item.rarityName || 'B'
+        className: 'gacha-flip-rarity rk-' + rName,
+        style: '--r-color:' + (item.rarityColor || '#4b69ff') + (item.rarity === 5 ? ';color:#2b2420' : ''),
+        textContent: rName
       }));
 
       const metaText = item.machine === 'food'
         ? tCountry(item.country, item.countryName || '')
         : (tMuscle(item.bodyPart, item.bodyPartVi) || item.equipment || '');
 
-      const front = el('button', {
-        type: 'button',
+      const front = el('div', {
         className: 'gacha-flip-face gacha-flip-front',
-        style: '--r-color:' + (item.rarityColor || '#4b69ff'),
-        onclick: () => openDetailModal(item)
+        style: '--r-color:' + (item.rarityColor || '#4b69ff')
       }, [
         el('div', { className: 'gacha-flip-pic' }, picChildren),
         el('div', { className: 'gacha-flip-name', textContent: item.name }),
@@ -499,14 +650,31 @@
       ]);
 
       const back = el('div', { className: 'gacha-flip-face gacha-flip-back', innerHTML: DOODLE.bag });
-      return el('div', { className: 'gacha-flip', style: '--d:' + (idx * 0.18) + 's' }, [back, front]);
+      const card = el('div', {
+        className: 'gacha-flip',
+        'data-idx': String(idx),
+        role: 'button',
+        tabindex: '0',
+        style: '--d:' + (idx * 0.18) + 's;--r-color:' + (item.rarityColor || '#ff7a2b')
+      }, [back, front]);
+      card.onclick = () => {
+        if (!card.classList.contains('is-open')) {
+          flipCardNode(card, item);
+        } else if (!flipLock) {
+          openDetailModal(item);
+        }
+      };
+      card.onkeydown = (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          card.click();
+        }
+      };
+      return card;
     }));
 
+    updateFlipHint();
     resultDialog.showModal();
-    const maxRarity = items.reduce((mx, it) => Math.max(mx, it.rarity || 1), 1);
-    setTimeout(() => {
-      if (resultDialog.open) playTone('reveal', maxRarity);
-    }, 520);
   }
 
   function updateMachineUi(machine) {
@@ -533,7 +701,8 @@
     if (state[busyKey]) return;
     state[busyKey] = true;
     updateMachineUi(machine);
-    playTone('spin', 1);
+    playSfx('nut');
+    playSfx('spin');
     if (state.machines3d[machine]) state.machines3d[machine].spin();
 
     const excludeIds = machine === 'food' ? state.usedFood : state.usedGym;

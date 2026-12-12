@@ -396,6 +396,18 @@ def install_gacha(app: web.Application, dashboard) -> None:
             headers={"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=604800", "X-Content-Type-Options": "nosniff"},
         )
 
+    async def gacha_sound(request: web.Request) -> web.StreamResponse:
+        filename = request.match_info.get("filename", "")
+        if not re.fullmatch(r"[a-z0-9-]+\.mp3", filename):
+            return web.Response(status=404)
+        target = WEB_DIR / "gacha-sound" / filename
+        if not target.is_file():
+            return web.Response(status=404)
+        return web.FileResponse(
+            target,
+            headers={"Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=604800"},
+        )
+
     async def api_bootstrap(request: web.Request) -> web.Response:
         if not _require_owner(request):
             return _deny()
@@ -606,6 +618,7 @@ def install_gacha(app: web.Application, dashboard) -> None:
     app.router.add_get("/gacha.js", gacha_js)
     app.router.add_get("/machine3d.js", machine3d_js)
     app.router.add_get("/three.min.js", three_min_js)
+    app.router.add_get("/gacha-sound/{filename}", gacha_sound)
     app.router.add_get("/api/gacha/bootstrap", api_bootstrap)
     app.router.add_post("/api/gacha/roll", api_roll)
     app.router.add_get("/api/gacha/catalog", api_catalog)

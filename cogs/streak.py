@@ -14,7 +14,6 @@ from db.database import connection
 from utils.stats_card import build_streak_embed, format_display_val
 from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
 from utils.github_heatmap_renderer import render_github_heatmap
-from utils.streak_board import schedule_member_streak_board_update, update_member_streak_board
 
 CATEGORY_CONFIG = {
     "meal": {"label": "Meal", "emoji": "🍲"},
@@ -164,9 +163,6 @@ class DoneView(discord.ui.View):
             await evaluate_daily_completion(db, uid, today_str)
             await db.commit()
 
-        if interaction.guild:
-            schedule_member_streak_board_update(interaction.client, interaction.guild, self.user_id)
-
         # If user is currently in a Mission Voice room, sync completed_categories and offer 3 voice control buttons
         reply_view = None
         note = ""
@@ -290,35 +286,7 @@ class Streak(commands.Cog):
             await refresh_user_streak(db, uid, today)
             await db.commit()
 
-        if ctx.guild:
-            schedule_member_streak_board_update(self.bot, ctx.guild, ctx.author.id)
-
         await ctx.reply("Đã thực hiện đóng băng streak thành công.", ephemeral=True)
-
-    @commands.command(name="streak_board_sync", description="Host/Admin: Đồng bộ và làm mới bảng vàng GitHub Heatmap trong #streak")
-    async def streak_board_sync(self, ctx):
-        await ctx.defer(ephemeral=True)
-        is_host = ctx.author.id == settings.host_id
-        is_admin = ctx.author.guild_permissions.administrator or ctx.author.guild_permissions.manage_guild
-        if not (is_host or is_admin):
-            return await ctx.send("Lệnh này chỉ dành cho Host hoặc Quản trị viên.", ephemeral=True)
-
-        async with connection() as db:
-            rows = await db.execute_fetchall("SELECT discord_id FROM allowed_users")
-
-        user_ids = {str(settings.host_id)}
-        for r in rows:
-            user_ids.add(str(r["discord_id"]))
-
-        for idx, uid in enumerate(user_ids):
-            if idx > 0:
-                await asyncio.sleep(0.4)
-            try:
-                await update_member_streak_board(self.bot, ctx.guild, uid)
-            except Exception as e:
-                print(f"[StreakSync] Error updating {uid}: {e}")
-
-        await ctx.send("Đã thực hiện đồng bộ bảng streak thành công.", ephemeral=True)
 
     @commands.command(name="leaderboard", description="Xem bảng xếp hạng streak")
     async def leaderboard(self, ctx):

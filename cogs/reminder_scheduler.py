@@ -14,7 +14,6 @@ from db.database import connection, get_setting, set_setting
 from utils.stats_card import format_display_val
 from utils.streak_helper import is_server_admin, is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
-from utils.streak_board import schedule_member_streak_board_update
 from cogs.voice_creator import active_sessions
 
 CATEGORY_EMOJIS = {
@@ -227,10 +226,6 @@ class ReminderScheduler(commands.Cog):
             )
             embed.set_footer(text="Kết quả được cập nhật trực tiếp vào bảng Streak.")
             await channel.send(embed=embed)
-
-        if channel and channel.guild:
-            for uid in updated_uids:
-                schedule_member_streak_board_update(self.bot, channel.guild, uid, delay=0.5)
 
     @tasks.loop(minutes=15)
     async def hourly_free_time_check(self):
@@ -469,14 +464,7 @@ class ReminderScheduler(commands.Cog):
             except Exception as e:
                 print(f"[DailyReset] huongdan cleanup error: {e}")
 
-            # 2. Reset #streak: Update GitHub Heatmap cards for all active members into new day
-            try:
-                from utils.streak_board import sync_all_streak_cards
-                await sync_all_streak_cards(self.bot, guild)
-            except Exception as e:
-                print(f"[DailyReset] streak cards refresh error: {e}")
-
-            # 3. Reset #calender: Purge old month posts and publish refreshed month calendar
+            # 2. Reset #calender: Purge old month posts and publish refreshed month calendar
             try:
                 cal_ch = await resolve_channel(guild, "calendar", bot=self.bot)
                 if cal_ch:
