@@ -37,6 +37,7 @@ Thumbs.db
 # Executables, Caches & Local Dev Artifacts (not for public release)
 *.exe
 *.mp3
+!web/gacha-sound/*.mp3
 *.m4a
 *.webm
 audio_cache/
