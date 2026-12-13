@@ -80,10 +80,10 @@
   pointer-events: auto;
   width: 84px;
   height: 84px;
-  border-radius: 50%;
-  border: none;
-  background: transparent;
-  box-shadow: none;
+  border-radius: 0 !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -94,11 +94,15 @@
 
 .xy-ai-fab.is-mascot:hover {
   transform: translateY(-4px) scale(1.05);
-  box-shadow: none;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .xy-ai-fab.is-mascot[aria-expanded="true"] {
-  background: transparent;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
   transform: translateY(-2px) scale(1.03);
 }
 
@@ -139,9 +143,7 @@
 }
 
 .xy-ai-fab.is-mascot .xy-ai-fab-dot {
-  top: auto;
-  bottom: 8px;
-  right: 12px;
+  display: none !important;
 }
 
 .xy-ai-head-owl {
@@ -779,22 +781,22 @@
 
 
 /* Light Theme Adaptation (Synced with Notification FAB & Xyallia Light Mode) */
-:root:not([data-theme="dark"]) .xy-ai-fab,
-[data-theme="light"] .xy-ai-fab {
+:root:not([data-theme="dark"]) .xy-ai-fab:not(.is-mascot),
+[data-theme="light"] .xy-ai-fab:not(.is-mascot) {
   background: var(--card, rgba(255, 255, 255, 0.96));
   color: var(--ink, #1f2937);
   border-color: var(--border-subtle, rgba(15, 23, 42, 0.18));
   box-shadow: 0 8px 22px rgba(15, 23, 42, 0.12);
 }
 
-:root:not([data-theme="dark"]) .xy-ai-fab:hover,
-[data-theme="light"] .xy-ai-fab:hover {
+:root:not([data-theme="dark"]) .xy-ai-fab:not(.is-mascot):hover,
+[data-theme="light"] .xy-ai-fab:not(.is-mascot):hover {
   border-color: var(--orange, #ff8c42);
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.18);
 }
 
-:root:not([data-theme="dark"]) .xy-ai-fab[aria-expanded="true"],
-[data-theme="light"] .xy-ai-fab[aria-expanded="true"] {
+:root:not([data-theme="dark"]) .xy-ai-fab:not(.is-mascot)[aria-expanded="true"],
+[data-theme="light"] .xy-ai-fab:not(.is-mascot)[aria-expanded="true"] {
   background: var(--ink, #1f2937);
   color: #ffffff;
   border-color: transparent;

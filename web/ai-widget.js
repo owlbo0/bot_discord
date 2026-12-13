@@ -560,7 +560,8 @@
     function updateMascotPose() {
       let pose = perfPose;
       if (isCelebrating) pose = 'celebrating';
-      else if (isHovering || !panel.hidden) pose = 'thinking';
+      else if (isHovering) pose = 'surprised';
+      else if (!panel.hidden) pose = 'thinking';
       const nextSrc = '/owlbo/' + pose + '.png';
       if (mascotImg && !mascotImg.src.endsWith(nextSrc)) {
         mascotImg.src = nextSrc;
@@ -674,6 +675,15 @@
 
     window.addEventListener('xyallia:dashboard-data', (e) => {
       if (e && e.detail) applyDashboardEval(e.detail);
+    });
+    window.addEventListener('message', (e) => {
+      if (e.origin === location.origin && e.data && e.data.type === 'xyallia-dashboard-data' && e.data.detail) {
+        applyDashboardEval(e.data.detail);
+      }
+    });
+    ['surprised', 'thinking', 'celebrating', 'excited', 'listening-idle'].forEach((name) => {
+      const pre = new Image();
+      pre.src = '/owlbo/' + name + '.png';
     });
     window.addEventListener('xyallia:mascot-celebrate', (e) => {
       triggerCelebration(e && e.detail ? e.detail : null);

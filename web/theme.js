@@ -1608,7 +1608,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
     mountGlobalTranslate();
     const inShell=(()=>{try{return window.self!==window.top&&Boolean(window.parent&&window.parent.__xyalliaShell)}catch(_){return false}})();
     if(!document.querySelector('link[href^="/ai-widget.css"]')){
-      document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/ai-widget.css?v=8'}));
+      document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/ai-widget.css?v=9'}));
     }
     if(!inShell){
       if(!document.querySelector('link[href^="/study-player.css"]')){
@@ -1618,7 +1618,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
         document.head.append(Object.assign(document.createElement('script'),{src:'/study-player.js?v=28',defer:true}));
       }
       if(!document.querySelector('script[src^="/ai-widget.js"]')){
-        document.head.append(Object.assign(document.createElement('script'),{src:'/ai-widget.js?v=10',defer:true}));
+        document.head.append(Object.assign(document.createElement('script'),{src:'/ai-widget.js?v=11',defer:true}));
       }
       if(!document.querySelector('link[href^="/notif-widget.css"]')){
         document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/notif-widget.css?v=3'}));
@@ -1654,7 +1654,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
           window.__xyalliaShell=true;
           window.dispatchEvent(new Event('xyallia-shell-suspend'));
           for(const child of Array.from(document.body.children)){
-            if(!child.matches||!child.matches('.xy-study-player,.xy-ai-fab,.xy-ai-panel,.xy-notif-fab,.xy-notif-panel'))child.remove();
+            if(!child.matches||!child.matches('.xy-study-player,.xy-mascot-wrap,.xy-ai-fab,.xy-ai-panel,.xy-notif-fab,.xy-notif-panel'))child.remove();
           }
           document.documentElement.style.height='100%';
           document.documentElement.style.overflow='hidden';
@@ -1961,7 +1961,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
         if(!tgt||!tgt.closest)return;
         if(!flyout.hidden&&!tgt.closest('.xy-sb-flyout,.xy-sb-group-btn'))hideFlyout();
         if(root.classList.contains('xy-sb-collapsed'))return;
-        if(tgt.closest('.nav,.xy-sb-edge-btn,.xy-sb-flyout,dialog,.xy-ai-fab,.xy-ai-panel,.xy-notif-fab,.xy-notif-panel,.xy-study-player,.xy-choice-popover,.xy-color-popover,.time-popover,.xy-notify-popover'))return;
+        if(tgt.closest('.nav,.xy-sb-edge-btn,.xy-sb-flyout,dialog,.xy-mascot-wrap,.xy-ai-fab,.xy-ai-panel,.xy-notif-fab,.xy-notif-panel,.xy-study-player,.xy-choice-popover,.xy-color-popover,.time-popover,.xy-notify-popover'))return;
         setSidebarCollapsed(true);
       },true);
 

@@ -1124,7 +1124,7 @@ html[data-theme="dark"]::-webkit-scrollbar-thumb:hover {
   background: var(--card) !important;
   box-shadow: 2px 3px 0 var(--shadow) !important;
 }
-[data-style="notebook"] .xy-ai-fab {
+[data-style="notebook"] .xy-ai-fab:not(.is-mascot) {
   border: 1.6px solid var(--border) !important;
   box-shadow: 2px 2px 0 var(--shadow) !important;
 }
