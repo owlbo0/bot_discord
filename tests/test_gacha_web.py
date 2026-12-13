@@ -38,21 +38,22 @@ class GachaWebTests(unittest.IsolatedAsyncioTestCase):
         countries = {f["c"] for f in foods}
         self.assertTrue({"vn", "cn", "jp", "kr", "fr", "gb"}.issubset(countries))
 
-    async def test_other_user_sees_under_development_and_gets_403_on_gacha_apis(self):
+    async def test_other_user_can_access_gacha_and_unauthenticated_gets_403(self):
         tok = create_token(12345)
         for route in ("/battle-gym", "/gacha"):
             res = await self.web.get(f"{route}?token={tok}")
             self.assertEqual(res.status, 200)
             html = await res.text()
-            self.assertIn('"gachaAllowed": false', html)
+            self.assertIn('"gachaAllowed": true', html)
             self.assertIn(">Gacha</a>", html)
 
         r_boot = await self.web.get(f"/api/gacha/bootstrap?token={tok}")
-        self.assertEqual(r_boot.status, 403)
-        r_roll = await self.web.post(f"/api/gacha/roll?token={tok}", json={"machine": "food", "mode": "single"})
-        self.assertEqual(r_roll.status, 403)
-        r_cat = await self.web.get(f"/api/gacha/catalog?machine=gym&token={tok}")
-        self.assertEqual(r_cat.status, 403)
+        self.assertEqual(r_boot.status, 200)
+        self.web.session.cookie_jar.clear()
+        r_anon = await self.web.get("/api/gacha/bootstrap")
+        self.assertEqual(r_anon.status, 403)
+        r_roll_anon = await self.web.post("/api/gacha/roll", json={"machine": "food", "mode": "single"})
+        self.assertEqual(r_roll_anon.status, 403)
 
     async def test_owner_can_use_food_and_gym_gacha_machines(self):
         tok = create_token(OWNER_UID)

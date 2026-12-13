@@ -1,4 +1,4 @@
-"""Gacha Food & Gym Blind Box + CS2 Crate API, strictly gated for owner access."""
+"""Gacha Food & Gym Blind Box + CS2 Crate API."""
 from __future__ import annotations
 
 import json
@@ -216,7 +216,7 @@ async def _translate_recipe_if_needed(
 
 
 def is_gacha_allowed(user_id: object) -> bool:
-    return str(user_id or "").strip() in GACHA_ALLOWED_USER_IDS
+    return bool(str(user_id or "").strip())
 
 
 def _load_food() -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
@@ -352,7 +352,7 @@ def _serialize_gym(item: dict[str, Any], include_gif: bool = False, slot: str = 
 
 
 def install_gacha(app: web.Application, dashboard) -> None:
-    def _deny(message: str = "Tính năng đang phát triển.", status: int = 403) -> web.Response:
+    def _deny(message: str = "Liên kết đã hết hạn. Hãy dùng /db để lấy liên kết mới.", status: int = 403) -> web.Response:
         return web.json_response({"error": message}, status=status, headers={"Cache-Control": "no-store"})
 
     def _require_owner(request: web.Request) -> str | None:
