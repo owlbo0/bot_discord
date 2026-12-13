@@ -22,7 +22,14 @@ from utils.stats_card import (
     format_display_val,
     generate_progress_bar,
 )
-from utils.streak_helper import ensure_user_record, is_server_admin, is_user_allowed, refresh_user_streak, evaluate_daily_completion
+from utils.streak_helper import (
+    ensure_user_record,
+    is_guild_participant,
+    is_server_admin,
+    is_user_allowed,
+    refresh_user_streak,
+    evaluate_daily_completion,
+)
 from utils.channel_resolver import resolve_channel
 from utils.interface_renderer import render_tempvoice_interface_image, get_guide_panel_image
 from utils.github_heatmap_renderer import render_github_heatmap
@@ -149,7 +156,7 @@ class StudyGymModal(discord.ui.Modal):
         creator_channel = None
         if interaction.guild:
             async with connection() as db:
-                creator_id = await get_setting(db, "creator_channel_id")
+                creator_id = await get_setting(db, "creator_channel_id", interaction.guild.id)
             if creator_id:
                 creator_channel = interaction.guild.get_channel(int(creator_id))
 
@@ -581,12 +588,24 @@ async def handle_end(interaction: discord.Interaction):
         return await interaction.response.send_message("❌ Chỉ Chủ server hoặc Quản trị viên mới có quyền kết thúc thử thách.", ephemeral=True)
 
     await interaction.response.defer()
+    gid = str(interaction.guild.id) if interaction.guild else "0"
     async with connection() as db:
         await db.execute(
-            "UPDATE challenge SET ended_at=? WHERE id=1", (local_now().isoformat(),)
+            "INSERT INTO challenge(guild_id, started_at, ended_at) VALUES(?,?,?) "
+            "ON CONFLICT(guild_id) DO UPDATE SET ended_at=excluded.ended_at",
+            (gid, local_now().isoformat(), local_now().isoformat()),
         )
         await db.commit()
-        users = await db.execute_fetchall("SELECT discord_id, username, current_streak, max_streak FROM users WHERE is_active=1 ORDER BY current_streak DESC")
+        users = await db.execute_fetchall(
+            "SELECT discord_id, username, current_streak, max_streak FROM users WHERE is_active=1 ORDER BY current_streak DESC"
+        )
+        if interaction.guild:
+            filtered = []
+            for u in users:
+                uid = str(u["discord_id"])
+                if interaction.guild.get_member(int(uid)) is not None and await is_guild_participant(db, gid, uid):
+                    filtered.append(u)
+            users = filtered
 
     embed = discord.Embed(
         title="🏁 Báo Cáo Tổng Hợp Thử Thách",
@@ -807,8 +826,12 @@ class DashboardPanelView(discord.ui.View):
     async def btn_join(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True, thinking=True)
         uid = str(interaction.user.id)
+        gid = str(interaction.guild.id) if interaction.guild else "0"
         async with connection() as db:
-            already = await db.execute_fetchall("SELECT 1 FROM allowed_users WHERE discord_id=?", (uid,))
+            already = await db.execute_fetchall(
+                "SELECT 1 FROM allowed_users WHERE guild_id=? AND discord_id=?",
+                (gid, uid),
+            )
             if already:
                 return await interaction.followup.send(
                     "Bạn đã tham gia bảng giữ Streak chung rồi. Nếu muốn rời, hãy dùng `/leave`.",
@@ -816,8 +839,8 @@ class DashboardPanelView(discord.ui.View):
                 )
             await ensure_user_record(db, interaction.user)
             await db.execute(
-                "INSERT OR IGNORE INTO allowed_users(discord_id, added_by) VALUES(?,?)",
-                (uid, uid),
+                "INSERT OR IGNORE INTO allowed_users(guild_id, discord_id, added_by) VALUES(?,?,?)",
+                (gid, uid, uid),
             )
             await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (uid,))
             await db.commit()
@@ -840,35 +863,37 @@ class PanelHub(commands.Cog):
         if self._panel_checked:
             return
         self._panel_checked = True
-        async with connection() as db:
-            channel_id = await get_setting(db, "channel_huongdan_id") or await get_setting(db, "mission_channel_id")
-            message_id = await get_setting(db, "panel_message_id")
-        if not channel_id or not channel_id.isdecimal():
-            return
-        channel = self.bot.get_channel(int(channel_id))
-        if not isinstance(channel, discord.TextChannel):
-            return
 
         def panel_buttons(message):
             if message.author.id != self.bot.user.id:
                 return set()
             return {getattr(item, "custom_id", None) for row in message.components for item in getattr(row, "children", ())}
 
-        try:
-            message = None
-            if message_id and message_id.isdecimal():
-                try:
-                    message = await channel.fetch_message(int(message_id))
-                except discord.NotFound:
-                    pass
-            if not message or not ({"panel_open_web", "panel_join"} <= panel_buttons(message)):
-                message = next((m for m in [m async for m in channel.history(limit=50)]
-                                if ({"panel_start", "panel_reset"} <= panel_buttons(m)) or ("panel_open_web" in panel_buttons(m))), None)
-            if message and panel_buttons(message) != {"panel_open_web", "panel_join"}:
-                embed, _ = build_tempvoice_interface_embed()
-                await message.edit(embed=embed, attachments=[], view=DashboardPanelView(is_admin=True))
-        except discord.HTTPException:
-            logging.getLogger(__name__).warning("Không thể cập nhật nút mở web trên panel Discord.")
+        for guild in self.bot.guilds:
+            async with connection() as db:
+                channel_id = await get_setting(db, "channel_huongdan_id", guild.id) or await get_setting(db, "mission_channel_id", guild.id)
+                message_id = await get_setting(db, "panel_message_id", guild.id)
+            channel = guild.get_channel(int(channel_id)) if channel_id and channel_id.isdecimal() else None
+            if not isinstance(channel, discord.TextChannel):
+                channel = await resolve_channel(guild, "huongdan", bot=self.bot)
+            if not isinstance(channel, discord.TextChannel):
+                continue
+
+            try:
+                message = None
+                if message_id and message_id.isdecimal():
+                    try:
+                        message = await channel.fetch_message(int(message_id))
+                    except discord.NotFound:
+                        pass
+                if not message or not ({"panel_open_web", "panel_join"} <= panel_buttons(message)):
+                    message = next((m for m in [m async for m in channel.history(limit=50)]
+                                    if ({"panel_start", "panel_reset"} <= panel_buttons(m)) or ("panel_open_web" in panel_buttons(m))), None)
+                if message and panel_buttons(message) != {"panel_open_web", "panel_join"}:
+                    embed, _ = build_tempvoice_interface_embed()
+                    await message.edit(embed=embed, attachments=[], view=DashboardPanelView(is_admin=True))
+            except discord.HTTPException:
+                logging.getLogger(__name__).warning("Không thể cập nhật nút mở web trên panel Discord (%s).", guild.id)
 
     @commands.hybrid_command(name="setup", aliases=["setup_panel"], description="Tạo hệ thống kênh Owl và bảng điều khiển tại #huong-dan")
     async def setup_panel(self, ctx, auto_create_all_channels: bool = True):
@@ -956,7 +981,8 @@ class PanelHub(commands.Cog):
                 if target_ch:
                     created_channels[p_key] = target_ch
                     async with connection() as db:
-                        await set_setting(db, f"channel_{p_key}_id", str(target_ch.id))
+                        await set_setting(db, f"channel_{p_key}_id", str(target_ch.id), guild.id)
+                        await db.commit()
 
             voice_ch = None
             if category:
@@ -968,7 +994,7 @@ class PanelHub(commands.Cog):
                     pass
             if voice_ch:
                 async with connection() as db:
-                    await set_setting(db, "creator_channel_id", str(voice_ch.id))
+                    await set_setting(db, "creator_channel_id", str(voice_ch.id), guild.id)
                     await db.commit()
 
         # Target is specifically #huong-dan inside ✨ HABIT & MISSION ✨ (never leak to ctx.channel)
@@ -983,11 +1009,11 @@ class PanelHub(commands.Cog):
             )
 
         async with connection() as db:
-            await set_setting(db, "mission_channel_id", str(target_channel.id))
-            await set_setting(db, "channel_huongdan_id", str(target_channel.id))
+            await set_setting(db, "mission_channel_id", str(target_channel.id), guild.id)
+            await set_setting(db, "channel_huongdan_id", str(target_channel.id), guild.id)
             await db.execute(
-                "INSERT OR IGNORE INTO challenge(id, started_at, ended_at) VALUES(1,?,NULL)",
-                (local_now().isoformat(),),
+                "INSERT OR IGNORE INTO challenge(guild_id, started_at, ended_at) VALUES(?,?,NULL)",
+                (str(guild.id), local_now().isoformat()),
             )
             await db.commit()
 
@@ -1005,7 +1031,7 @@ class PanelHub(commands.Cog):
             send_kwargs["file"] = file
         new_msg = await target_channel.send(**send_kwargs)
         async with connection() as db:
-            await set_setting(db, "panel_message_id", str(new_msg.id))
+            await set_setting(db, "panel_message_id", str(new_msg.id), guild.id)
             await db.commit()
 
         await ctx.send("Đã thực hiện thiết lập hệ thống kênh thành công.", ephemeral=True)
@@ -1016,11 +1042,12 @@ class PanelHub(commands.Cog):
         if member and member.id != ctx.author.id and not is_server_admin(ctx.author):
             return await ctx.reply("Bạn chỉ có thể tự dùng `/join` cho chính mình (Admin mới thêm hộ người khác).", ephemeral=True)
         await ctx.defer(ephemeral=True)
+        gid = str(ctx.guild.id) if ctx.guild else "0"
         async with connection() as db:
             await ensure_user_record(db, target)
             await db.execute(
-                "INSERT OR IGNORE INTO allowed_users(discord_id, added_by) VALUES(?,?)",
-                (str(target.id), str(ctx.author.id)),
+                "INSERT OR IGNORE INTO allowed_users(guild_id, discord_id, added_by) VALUES(?,?,?)",
+                (gid, str(target.id), str(ctx.author.id)),
             )
             await db.execute("UPDATE users SET is_active=1 WHERE discord_id=?", (str(target.id),))
             await db.commit()
@@ -1032,16 +1059,25 @@ class PanelHub(commands.Cog):
     @commands.hybrid_command(name="leave", description="Rời khỏi bảng giữ Streak chung của server")
     async def leave_streak(self, ctx):
         await ctx.defer(ephemeral=True)
+        gid = str(ctx.guild.id) if ctx.guild else "0"
         async with connection() as db:
-            await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(ctx.author.id),))
+            await db.execute(
+                "DELETE FROM allowed_users WHERE discord_id=? AND guild_id IN (?, '0')",
+                (str(ctx.author.id), gid),
+            )
             await db.commit()
         await ctx.send("Bạn đã rời khỏi bảng giữ Streak chung. Khi nào muốn quay lại chỉ cần gõ `/join`.", ephemeral=True)
 
     @commands.command(name="panel", description="Mở Bảng điều khiển thử thách cá nhân")
     async def panel(self, ctx):
         is_admin = is_server_admin(ctx.author)
+        gid = str(ctx.guild.id) if ctx.guild else "0"
         async with connection() as db:
-            ch_row = await db.execute_fetchall("SELECT started_at, ended_at FROM challenge WHERE id=1")
+            ch_row = await db.execute_fetchall(
+                "SELECT started_at, ended_at FROM challenge WHERE guild_id IN (?, '0') "
+                "ORDER BY CASE WHEN guild_id=? THEN 0 ELSE 1 END LIMIT 1",
+                (gid, gid),
+            )
             is_running = bool(ch_row and ch_row[0]["started_at"] and not ch_row[0]["ended_at"])
             embed = await build_dashboard_embed(db, is_running=is_running, user=ctx.author)
 
@@ -1064,10 +1100,12 @@ class PanelHub(commands.Cog):
     async def member_add(self, ctx, member: discord.Member):
         if not is_server_admin(ctx.author):
             return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền thực hiện thao tác này.", ephemeral=True)
+        gid = str(ctx.guild.id) if ctx.guild else "0"
         async with connection() as db:
+            await ensure_user_record(db, member)
             await db.execute(
-                "INSERT OR IGNORE INTO allowed_users(discord_id, added_by) VALUES(?,?)",
-                (str(member.id), str(ctx.author.id)),
+                "INSERT OR IGNORE INTO allowed_users(guild_id, discord_id, added_by) VALUES(?,?,?)",
+                (gid, str(member.id), str(ctx.author.id)),
             )
             await db.commit()
 
@@ -1077,8 +1115,12 @@ class PanelHub(commands.Cog):
     async def member_remove(self, ctx, member: discord.Member):
         if not is_server_admin(ctx.author):
             return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền thực hiện thao tác này.", ephemeral=True)
+        gid = str(ctx.guild.id) if ctx.guild else "0"
         async with connection() as db:
-            await db.execute("DELETE FROM allowed_users WHERE discord_id=?", (str(member.id),))
+            await db.execute(
+                "DELETE FROM allowed_users WHERE discord_id=? AND guild_id IN (?, '0')",
+                (str(member.id), gid),
+            )
             await db.commit()
 
         await ctx.reply(f"Đã thực hiện xóa {member.display_name} khỏi danh sách thành công.", ephemeral=True)
@@ -1087,25 +1129,42 @@ class PanelHub(commands.Cog):
     async def member_list(self, ctx):
         if not is_server_admin(ctx.author):
             return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền xem danh sách này.", ephemeral=True)
+        gid = str(ctx.guild.id) if ctx.guild else "0"
         async with connection() as db:
-            rows = await db.execute_fetchall("SELECT discord_id, added_at FROM allowed_users")
+            rows = await db.execute_fetchall(
+                "SELECT discord_id, MIN(added_at) AS added_at FROM allowed_users "
+                "WHERE guild_id IN (?, '0') GROUP BY discord_id",
+                (gid,),
+            )
+        if ctx.guild:
+            rows = [r for r in rows if ctx.guild.get_member(int(r["discord_id"])) is not None]
         if not rows:
-            return await ctx.reply("Chưa có thành viên nào trong danh sách thử nghiệm (ngoài Host).", ephemeral=True)
+            return await ctx.reply("Chưa có thành viên nào trong danh sách tham gia ở server này.", ephemeral=True)
 
-        lines = [f"- <@{r['discord_id']}> ({r['added_at'][:10]})" for r in rows]
-        await ctx.reply("Danh sách thành viên thử nghiệm:\n" + "\n".join(lines), ephemeral=True)
+        lines = [f"- <@{r['discord_id']}> ({str(r['added_at'])[:10]})" for r in rows]
+        await ctx.reply("Danh sách thành viên tham gia giữ Streak:\n" + "\n".join(lines), ephemeral=True)
 
     @commands.command(name="challenge_start", description="Admin bắt đầu một challenge mới")
     async def challenge_start(self, ctx):
         if not is_server_admin(ctx.author):
             return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có quyền bắt đầu challenge mới.", ephemeral=True)
+        gid = str(ctx.guild.id) if ctx.guild else "0"
         async with connection() as db:
             await db.execute(
-                "INSERT INTO challenge(id, started_at, ended_at) VALUES(1,?,NULL) "
-                "ON CONFLICT(id) DO UPDATE SET started_at=excluded.started_at, ended_at=NULL",
-                (local_now().isoformat(),),
+                "INSERT INTO challenge(guild_id, started_at, ended_at) VALUES(?,?,NULL) "
+                "ON CONFLICT(guild_id) DO UPDATE SET started_at=excluded.started_at, ended_at=NULL",
+                (gid, local_now().isoformat()),
             )
-            await db.execute("UPDATE users SET current_streak=0, is_active=0")
+            if ctx.guild:
+                member_ids = [str(m.id) for m in ctx.guild.members if not m.bot]
+                if member_ids:
+                    ph = ",".join("?" for _ in member_ids)
+                    await db.execute(
+                        f"UPDATE users SET current_streak=0, is_active=0 WHERE discord_id IN ({ph})",
+                        member_ids,
+                    )
+            else:
+                await db.execute("UPDATE users SET current_streak=0, is_active=0")
             await db.commit()
         await ctx.reply("Đã thực hiện bắt đầu thử thách mới thành công.", ephemeral=True)
 
@@ -1123,12 +1182,18 @@ class PanelHub(commands.Cog):
         target_uid = str(target_user.id) if target_user else None
 
         async with connection() as db:
+            guild_member_ids = [str(m.id) for m in ctx.guild.members if not m.bot] if ctx.guild else []
             if scope == "today":
                 if target_uid:
                     await db.execute("DELETE FROM voice_time_tracking WHERE discord_id=? AND calendar_date=?", (target_uid, today_str))
                     await db.execute("DELETE FROM daily_target_completion WHERE discord_id=? AND calendar_date=?", (target_uid, today_str))
                     await db.execute("DELETE FROM user_targets WHERE discord_id=?", (target_uid,))
-                else:
+                elif guild_member_ids:
+                    ph = ",".join("?" for _ in guild_member_ids)
+                    await db.execute(f"DELETE FROM voice_time_tracking WHERE calendar_date=? AND discord_id IN ({ph})", [today_str, *guild_member_ids])
+                    await db.execute(f"DELETE FROM daily_target_completion WHERE calendar_date=? AND discord_id IN ({ph})", [today_str, *guild_member_ids])
+                    await db.execute(f"DELETE FROM user_targets WHERE discord_id IN ({ph})", guild_member_ids)
+                elif not ctx.guild:
                     await db.execute("DELETE FROM voice_time_tracking WHERE calendar_date=?", (today_str,))
                     await db.execute("DELETE FROM daily_target_completion WHERE calendar_date=?", (today_str,))
                     await db.execute("DELETE FROM user_targets")
@@ -1139,7 +1204,14 @@ class PanelHub(commands.Cog):
                     await db.execute("DELETE FROM daily_completion WHERE discord_id=?", (target_uid,))
                     await db.execute("DELETE FROM user_targets WHERE discord_id=?", (target_uid,))
                     await db.execute("UPDATE users SET current_streak=0, max_streak=0, is_active=0 WHERE discord_id=?", (target_uid,))
-                else:
+                elif guild_member_ids:
+                    ph = ",".join("?" for _ in guild_member_ids)
+                    await db.execute(f"DELETE FROM voice_time_tracking WHERE discord_id IN ({ph})", guild_member_ids)
+                    await db.execute(f"DELETE FROM daily_target_completion WHERE discord_id IN ({ph})", guild_member_ids)
+                    await db.execute(f"DELETE FROM daily_completion WHERE discord_id IN ({ph})", guild_member_ids)
+                    await db.execute(f"DELETE FROM user_targets WHERE discord_id IN ({ph})", guild_member_ids)
+                    await db.execute(f"UPDATE users SET current_streak=0, max_streak=0, is_active=0 WHERE discord_id IN ({ph})", guild_member_ids)
+                elif not ctx.guild:
                     await db.execute("DELETE FROM voice_time_tracking")
                     await db.execute("DELETE FROM daily_target_completion")
                     await db.execute("DELETE FROM daily_completion")

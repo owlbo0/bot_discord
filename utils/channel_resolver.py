@@ -54,7 +54,7 @@ async def resolve_channel(
     # 1. Check database setting (must live inside ✨ HABIT & MISSION ✨)
     try:
         async with connection() as db:
-            saved_id = await get_setting(db, f"channel_{purpose_key}_id")
+            saved_id = await get_setting(db, f"channel_{purpose_key}_id", guild.id)
             if saved_id:
                 ch = guild.get_channel(int(saved_id))
                 if isinstance(ch, discord.TextChannel) and ch.category and ch.category.name == "✨ HABIT & MISSION ✨":

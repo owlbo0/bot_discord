@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import discord
 
 from config import local_now, settings
+from db.database import normalize_guild_id
 
 
 def is_server_admin(member: discord.User | discord.Member | None) -> bool:
@@ -27,6 +28,34 @@ def is_server_admin(member: discord.User | discord.Member | None) -> bool:
 async def is_user_allowed(db, discord_id: str | int) -> bool:
     """Allow all server members to use Xyallia freely; opt-in to Streak board is handled via /join."""
     return True
+
+
+async def is_guild_participant(db, guild_id: str | int | None, discord_id: str | int) -> bool:
+    """Return True if user explicitly joined streak tracking in this guild (or legacy global list if no guild-specific joins exist)."""
+    gid = normalize_guild_id(guild_id)
+    uid = str(discord_id)
+    rows = await db.execute_fetchall(
+        "SELECT 1 FROM allowed_users WHERE discord_id=? AND guild_id IN (?, '0') LIMIT 1",
+        (uid, gid),
+    )
+    return bool(rows)
+
+
+def mutual_guild_member_ids(bot, user_id: str) -> set[str] | None:
+    """Return Discord IDs of members sharing at least one guild with user_id, or None when unavailable."""
+    if not bot or not str(user_id).isdecimal():
+        return None
+    uid_int = int(user_id)
+    guilds = getattr(bot, "guilds", None) or ()
+    mutual = [g for g in guilds if g.get_member(uid_int) is not None]
+    if not mutual:
+        return None
+    ids: set[str] = {str(user_id)}
+    for g in mutual:
+        for m in getattr(g, "members", ()) or ():
+            if not getattr(m, "bot", False):
+                ids.add(str(m.id))
+    return ids
 
 
 async def ensure_user_record(db, member: discord.User | discord.Member):

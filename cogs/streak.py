@@ -12,7 +12,7 @@ from discord.ext import commands
 from config import local_now, settings
 from db.database import connection
 from utils.stats_card import build_streak_embed, format_display_val
-from utils.streak_helper import is_user_allowed, refresh_user_streak, evaluate_daily_completion
+from utils.streak_helper import is_guild_participant, is_user_allowed, refresh_user_streak, evaluate_daily_completion
 from utils.github_heatmap_renderer import render_github_heatmap
 
 CATEGORY_CONFIG = {
@@ -293,8 +293,20 @@ class Streak(commands.Cog):
         async with connection() as db:
             rows = await db.execute_fetchall(
                 "SELECT discord_id, current_streak, max_streak "
-                "FROM users WHERE is_active=1 ORDER BY current_streak DESC, max_streak DESC LIMIT 10"
+                "FROM users WHERE is_active=1 ORDER BY current_streak DESC, max_streak DESC LIMIT 100"
             )
+            if ctx.guild:
+                scoped = []
+                for r in rows:
+                    uid = str(r["discord_id"])
+                    if uid.isdecimal() and ctx.guild.get_member(int(uid)) is not None:
+                        if await is_guild_participant(db, ctx.guild.id, uid):
+                            scoped.append(r)
+                    if len(scoped) >= 10:
+                        break
+                rows = scoped
+            else:
+                rows = list(rows[:10])
         if not rows:
             return await ctx.reply("Chưa có dữ liệu streak.", ephemeral=True)
 

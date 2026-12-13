@@ -35,20 +35,11 @@ class CalendarSync(commands.Cog):
         self.auto_sync_calendar.cancel()
 
     async def _match_user(self, db, tag: str, guild: discord.Guild | None) -> str | None:
-        """Match event tag (e.g. 'khoa', 'rippomap') to a discord_id."""
+        """Match event tag (e.g. 'khoa', 'rippomap') to a discord_id scoped to guild when available."""
         tag_norm = _normalize_name(tag)
         if not tag_norm:
             return None
 
-        # 1. Check in database users table
-        u_rows = await db.execute_fetchall("SELECT discord_id, username FROM users")
-        for r in u_rows:
-            uid = r["discord_id"]
-            uname = r["username"] or ""
-            if _normalize_name(uname) == tag_norm or tag_norm in _normalize_name(uname):
-                return uid
-
-        # 2. Check guild members (display_name, global_name)
         if guild:
             for m in guild.members:
                 if m.bot:
@@ -57,10 +48,17 @@ class CalendarSync(commands.Cog):
                 name_norm = _normalize_name(m.name)
                 if tag_norm in (disp_norm, name_norm) or tag_norm in disp_norm or disp_norm in tag_norm:
                     return str(m.id)
+            return None
 
+        u_rows = await db.execute_fetchall("SELECT discord_id, username FROM users")
+        for r in u_rows:
+            uid = r["discord_id"]
+            uname = r["username"] or ""
+            if _normalize_name(uname) == tag_norm or tag_norm in _normalize_name(uname):
+                return uid
         return None
 
-    async def sync_events(self, url: str) -> tuple[int, list[str]]:
+    async def sync_events(self, url: str, guild: discord.Guild | None = None) -> tuple[int, list[str]]:
         """Download iCal, parse events, and store busy overrides in Database."""
         ics_text = await fetch_ics_text(url)
         events = parse_ics_events(ics_text)
@@ -70,27 +68,23 @@ class CalendarSync(commands.Cog):
         synced_count = 0
         details: list[str] = []
 
-        guild = None
-        if settings.guild_id:
-            guild = self.bot.get_guild(settings.guild_id)
-        if not guild and self.bot.guilds:
-            guild = self.bot.guilds[0]
+        if guild is None:
+            if settings.guild_id:
+                guild = self.bot.get_guild(settings.guild_id)
+            if not guild and self.bot.guilds:
+                guild = self.bot.guilds[0]
 
         async with connection() as db:
             for ev in events:
-                # Filter events within 30 days
                 if ev.event_date < today or ev.event_date > cutoff:
                     continue
-
                 if not ev.user_tag:
                     continue
-
                 matched_uid = await self._match_user(db, ev.user_tag, guild)
                 if not matched_uid:
                     continue
 
                 date_str = ev.event_date.isoformat()
-                # Insert or update busy_date_overrides
                 await db.execute(
                     "INSERT INTO busy_date_overrides(discord_id, busy_date, start_time, end_time, updated_at) "
                     "VALUES(?,?,?,?,CURRENT_TIMESTAMP) "
@@ -108,18 +102,22 @@ class CalendarSync(commands.Cog):
 
     @tasks.loop(minutes=30)
     async def auto_sync_calendar(self):
-        """Automatically sync calendar feed every 30 minutes."""
+        """Automatically sync each guild's calendar feed every 30 minutes."""
         try:
-            async with connection() as db:
-                enabled = await get_setting(db, "calendar_auto_sync_enabled")
-                if enabled == "0":
-                    return
-                saved_url = await get_setting(db, "calendar_ics_url")
-                url = saved_url or DEFAULT_CALENDAR_URL
-
-            if not url:
-                return
-            await self.sync_events(url)
+            for guild in list(self.bot.guilds):
+                async with connection() as db:
+                    enabled = await get_setting(db, "calendar_auto_sync_enabled", guild.id, fallback_global=True)
+                    if enabled == "0":
+                        continue
+                    saved_url = await get_setting(db, "calendar_ics_url", guild.id)
+                    if not saved_url and (not settings.guild_id or guild.id == settings.guild_id):
+                        saved_url = DEFAULT_CALENDAR_URL
+                if not saved_url:
+                    continue
+                try:
+                    await self.sync_events(saved_url, guild=guild)
+                except Exception as ge:
+                    print(f"[CalendarSync] Lỗi tự động đồng bộ guild {guild.id}: {ge}")
         except Exception as e:
             print(f"[CalendarSync] Lỗi tự động đồng bộ: {e}")
 
@@ -135,19 +133,21 @@ class CalendarSync(commands.Cog):
 
         await ctx.defer(ephemeral=True)
 
+        gid = ctx.guild.id if ctx.guild else 0
         async with connection() as db:
             if url:
-                await set_setting(db, "calendar_ics_url", url.strip())
+                await set_setting(db, "calendar_ics_url", url.strip(), gid)
+                await db.commit()
                 target_url = url.strip()
             else:
-                saved = await get_setting(db, "calendar_ics_url")
+                saved = await get_setting(db, "calendar_ics_url", gid)
                 target_url = saved or DEFAULT_CALENDAR_URL
 
         if not target_url:
-            return await ctx.send("Chưa có link Google Calendar (.ics). Hãy nhập: `/calendar_link <url>`", ephemeral=True)
+            return await ctx.send("Chưa có link Google Calendar (.ics) cho server này. Hãy nhập: `/calendar_link <url>`", ephemeral=True)
 
         try:
-            count, details = await self.sync_events(target_url)
+            count, details = await self.sync_events(target_url, guild=ctx.guild)
             await ctx.send("Đã thực hiện đồng bộ lịch thành công.", ephemeral=True)
 
             # Also post update to #calender channel
@@ -172,13 +172,16 @@ class CalendarSync(commands.Cog):
     async def calendar_status(self, ctx):
         """Check current calendar integration status and upcoming busy overrides."""
         today_str = local_now().date().isoformat()
+        gid = ctx.guild.id if ctx.guild else 0
         async with connection() as db:
-            saved_url = await get_setting(db, "calendar_ics_url")
+            saved_url = await get_setting(db, "calendar_ics_url", gid)
             rows = await db.execute_fetchall(
                 "SELECT discord_id, busy_date, start_time, end_time FROM busy_date_overrides "
                 "WHERE busy_date >= ? ORDER BY busy_date, start_time LIMIT 15",
                 (today_str,),
             )
+        if ctx.guild:
+            rows = [r for r in rows if ctx.guild.get_member(int(r["discord_id"])) is not None]
 
         active_url = "Đã kết nối (Lịch nhóm)" if saved_url or DEFAULT_CALENDAR_URL else "Chưa cài đặt"
         embed = discord.Embed(
@@ -261,13 +264,16 @@ class CalendarBoardView(discord.ui.View):
     async def btn_sync(self, interaction: discord.Interaction, button: discord.ui.Button):
         await interaction.response.defer(ephemeral=True)
         today_str = local_now().date().isoformat()
+        gid = interaction.guild.id if interaction.guild else 0
         async with connection() as db:
-            saved_url = await get_setting(db, "calendar_ics_url")
+            saved_url = await get_setting(db, "calendar_ics_url", gid)
             rows = await db.execute_fetchall(
                 "SELECT discord_id, busy_date, start_time, end_time FROM busy_date_overrides "
                 "WHERE busy_date >= ? ORDER BY busy_date, start_time LIMIT 10",
                 (today_str,),
             )
+        if interaction.guild:
+            rows = [r for r in rows if interaction.guild.get_member(int(r["discord_id"])) is not None]
         status_lines = []
         for r in rows:
             time_disp = "Cả ngày" if not r["start_time"] else f"{r['start_time']}–{r['end_time']}"

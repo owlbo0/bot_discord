@@ -343,10 +343,13 @@ class VoiceCreator(commands.Cog):
                                 pass
                             else:
                                 # Check how many late completions user already used in this challenge
+                                gid = str(channel.guild.id) if channel and channel.guild else "0"
                                 late_cnt_row = await db.execute_fetchall(
                                     "SELECT COUNT(*) AS cnt FROM late_completions lc "
-                                    "WHERE lc.discord_id=? AND lc.completed_at >= COALESCE((SELECT started_at FROM challenge WHERE id=1), '2000-01-01')",
-                                    (uid,),
+                                    "WHERE lc.discord_id=? AND lc.completed_at >= COALESCE("
+                                    "(SELECT started_at FROM challenge WHERE guild_id IN (?, '0') "
+                                    "ORDER BY CASE WHEN guild_id=? THEN 0 ELSE 1 END LIMIT 1), '2000-01-01')",
+                                    (uid, gid, gid),
                                 )
                                 used_late_count = late_cnt_row[0]["cnt"] if late_cnt_row else 0
 

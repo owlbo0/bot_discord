@@ -27,9 +27,10 @@ Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn 
 - **Triển khai cực đơn giản:** Không cần cài PostgreSQL hay Redis — chỉ cần Python 3.11+, `ffmpeg` và một file SQLite (chế độ WAL) hoặc chạy thẳng qua `Dockerfile`.
 
 ### Điểm yếu / Hạn chế hiện tại
-- **Thiết kế ưu tiên mô hình Self-host 1 cộng đồng (Single-Server):** Lệnh `/setup`, cấu hình kênh, link Google Calendar chung (`/calendar_link`) và danh sách `/join` hiện lưu theo 1 DB dùng chung chưa tách riêng từng `guild_id` hoàn toàn; nếu nhiều server dùng chung 1 con bot công cộng có thể đè cấu hình kênh của nhau.
+- **Đồng bộ chéo tài khoản khi cùng 1 người ở nhiều server:** Do tiến độ thói quen gắn theo `discord_id` để dùng chung một không gian `/db`, nếu cùng 1 thành viên tham gia nhiều server dùng chung 1 con bot công cộng thì giờ học và chuỗi Streak của họ vẫn tính chung theo tài khoản Discord đó (cấu hình kênh, lịch `/calendar_link`, `/end`, challenge và Rank vẫn tách riêng từng server).
 - **Nhạc nền trên Study Web phụ thuộc `yt-dlp`:** Khi chạy trên IP máy chủ Cloud/VPS, YouTube đôi lúc yêu cầu xác minh bot hoặc thay đổi luồng tải (cần cập nhật `yt-dlp` hoặc nạp `cookies.txt`).
 - **Tốc độ & hạn mức AI phụ thuộc API Key:** Các tính năng dịch thuật / chấm ảnh Gym phụ thuộc hạn mức free-tier hoặc key của người vận hành.
+- **Hỗ trợ đa Server (Multi-Guild) an toàn:** Cấu hình `/setup`, kênh thông báo, `/calendar_link`, tắt nhắc `/end`, challenge, danh sách `/join` và bảng Rank/Leaderboard đều tách riêng theo từng `guild_id`; tiến độ cá nhân `/db` vẫn đồng bộ xuyên suốt theo `discord_id`.
 - **SQLite đơn node:** Chạy mượt cho server nhỏ–vừa (~100–300 thành viên), nhưng chưa phù hợp để scale ngang nhiều container song song.
 
 ---

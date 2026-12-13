@@ -12,7 +12,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from config import local_now, settings
 from db.database import connection, get_setting, prune_expired_targets, set_setting
 from utils.stats_card import format_display_val
-from utils.streak_helper import is_server_admin, is_user_allowed, evaluate_daily_completion
+from utils.streak_helper import is_guild_participant, is_server_admin, is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
 from cogs.voice_creator import active_sessions
 
@@ -60,19 +60,17 @@ class ReminderScheduler(commands.Cog):
                 return ch
         return None
 
-    async def _is_server_deadline_muted(self, db) -> bool:
-        return (await get_setting(db, "deadline_muted_server") or "0") == "1"
+    async def _is_server_deadline_muted(self, db, guild_id: str | int | None = None) -> bool:
+        return (await get_setting(db, "deadline_muted_server", guild_id) or "0") == "1"
 
-    async def _is_user_deadline_muted(self, db, uid: str | int) -> bool:
-        if await self._is_server_deadline_muted(db):
+    async def _is_user_deadline_muted(self, db, uid: str | int, guild_id: str | int | None = None) -> bool:
+        if guild_id is not None and await self._is_server_deadline_muted(db, guild_id):
             return True
-        return (await get_setting(db, f"deadline_muted_user_{uid}") or "0") == "1"
+        return (await get_setting(db, f"deadline_muted_user_{uid}", 0) or "0") == "1"
 
     async def morning_kickoff(self):
         """06:00 AM: Direct individual reminder to each member (only they see their own tasks, no icons)."""
         async with connection() as db:
-            if await self._is_server_deadline_muted(db):
-                return
             active_users = await db.execute_fetchall(
                 "SELECT discord_id, username FROM users WHERE is_active=1"
             )
@@ -102,7 +100,6 @@ class ReminderScheduler(commands.Cog):
 
                 msg_text = f"Lời nhắc <@{uid}> - {', '.join(target_parts)}"
 
-                # Send directly to the member so only they see their own message
                 user = self.bot.get_user(int(uid))
                 if not user:
                     try:
@@ -119,34 +116,36 @@ class ReminderScheduler(commands.Cog):
                         sent_dm = False
 
                 if not sent_dm:
-                    ch = await self._get_target_channel()
-                    if ch:
-                        try:
-                            await ch.send(msg_text)
-                        except Exception:
-                            pass
+                    for g in self.bot.guilds:
+                        if g.get_member(int(uid)) is None:
+                            continue
+                        if await self._is_server_deadline_muted(db, g.id):
+                            continue
+                        if not await is_guild_participant(db, g.id, uid):
+                            continue
+                        ch = await self._get_target_channel(g)
+                        if ch:
+                            try:
+                                await ch.send(msg_text)
+                                break
+                            except Exception:
+                                pass
 
     async def night_recap(self):
-        """23:00 PM: Announce daily completion recap & evaluate streak rules in #deadline."""
-        channel = await self._get_target_channel()
-        if not channel:
-            return
-
+        """23:00 PM: Announce daily completion recap per guild & evaluate streak rules."""
         today = local_now().date()
         today_str = today.isoformat()
 
+        user_recap: dict[str, str] = {}
         async with connection() as db:
-            server_muted = await self._is_server_deadline_muted(db)
             active_users = await db.execute_fetchall(
                 "SELECT discord_id, username, current_streak, max_streak FROM users WHERE is_active=1"
             )
             if not active_users:
                 return
 
-            lines = []
-            updated_uids: list[str] = []
             for u in active_users:
-                uid = u["discord_id"]
+                uid = str(u["discord_id"])
                 if not await is_user_allowed(db, uid):
                     continue
 
@@ -156,8 +155,6 @@ class ReminderScheduler(commands.Cog):
                 )
                 if not targets:
                     continue
-
-                updated_uids.append(uid)
 
                 comp_rows = await db.execute_fetchall(
                     "SELECT category_name FROM daily_target_completion "
@@ -174,9 +171,8 @@ class ReminderScheduler(commands.Cog):
                     status_lbl = "Xong" if is_done else "Chưa"
                     recap_parts.append(f"{cat.capitalize()} ({disp}) [{status_lbl}]")
 
-                # Check if user is currently inside an active voice room started before 23:00 (late completion in progress)
                 is_currently_in_late_voice = False
-                for ch_id, sess in active_sessions.items():
+                for _ch_id, sess in active_sessions.items():
                     if int(uid) in sess.get("members", {}):
                         m_info = sess["members"][int(uid)]
                         if m_info.get("is_late_eligible", False):
@@ -186,131 +182,134 @@ class ReminderScheduler(commands.Cog):
                 all_done = await evaluate_daily_completion(db, uid, today_str)
 
                 if all_done:
-                    lines.append(f"<@{uid}> — **Hoàn thành 100%** (" + ", ".join(recap_parts) + ")")
+                    user_recap[uid] = f"<@{uid}> — **Hoàn thành 100%** (" + ", ".join(recap_parts) + ")"
                 elif is_currently_in_late_voice:
-                    lines.append(f"<@{uid}> — **Đang trong phòng qua 23:00** (" + ", ".join(recap_parts) + ")")
+                    user_recap[uid] = f"<@{uid}> — **Đang trong phòng qua 23:00** (" + ", ".join(recap_parts) + ")"
                 else:
-                    # Failed today's challenge: streak resets to 0
-                    await db.execute(
-                        "UPDATE users SET current_streak=0 WHERE discord_id=?",
-                        (uid,),
-                    )
-                    lines.append(f"<@{uid}> — **Chưa hoàn thành đủ mục tiêu** (" + ", ".join(recap_parts) + ")")
+                    await db.execute("UPDATE users SET current_streak=0 WHERE discord_id=?", (uid,))
+                    user_recap[uid] = f"<@{uid}> — **Chưa hoàn thành đủ mục tiêu** (" + ", ".join(recap_parts) + ")"
 
             await db.commit()
 
-        if lines and not server_muted:
-            embed = discord.Embed(
-                title="TỔNG KẾT MỤC TIÊU TRONG NGÀY (23:00)",
-                description="Dưới đây là kết quả hoàn thành hôm nay của các thành viên:\n\n" + "\n".join(lines),
-                color=discord.Colour.purple(),
-                timestamp=local_now(),
-            )
-            embed.set_footer(text="Kết quả được cập nhật trực tiếp vào bảng Streak.")
-            await channel.send(embed=embed)
+            for guild in list(self.bot.guilds):
+                if await self._is_server_deadline_muted(db, guild.id):
+                    continue
+                channel = await self._get_target_channel(guild)
+                if not channel:
+                    continue
+                guild_lines = []
+                for uid, line in user_recap.items():
+                    if uid.isdecimal() and guild.get_member(int(uid)) is not None:
+                        if await is_guild_participant(db, guild.id, uid):
+                            guild_lines.append(line)
+                if not guild_lines:
+                    continue
+                embed = discord.Embed(
+                    title="TỔNG KẾT MỤC TIÊU TRONG NGÀY (23:00)",
+                    description="Dưới đây là kết quả hoàn thành hôm nay của các thành viên:\n\n" + "\n".join(guild_lines),
+                    color=discord.Colour.purple(),
+                    timestamp=local_now(),
+                )
+                embed.set_footer(text="Kết quả được cập nhật trực tiếp vào bảng Streak.")
+                try:
+                    await channel.send(embed=embed)
+                except Exception:
+                    pass
 
     @tasks.loop(minutes=15)
     async def hourly_free_time_check(self):
-        """Every 15 minutes, check if any active user is currently in their FREE TIME and has pending voice tasks."""
+        """Every 15 minutes, check per guild if any active member is free and has pending voice tasks."""
         now = local_now()
-        # Only remind between 07:00 and 22:30
         if now.hour < 7 or now.hour >= 23:
-            return
-
-        channel = await self._get_target_channel()
-        if not channel:
             return
 
         today_str = now.date().isoformat()
         current_time_str = now.strftime("%H:%M")
 
-        # Find all users currently inside voice channels in the guild
-        guild = channel.guild
-        voice_active_uids = {m.id for vc in guild.voice_channels for m in vc.members}
-
         async with connection() as db:
-            if await self._is_server_deadline_muted(db):
-                return
             active_users = await db.execute_fetchall(
                 "SELECT discord_id FROM users WHERE is_active=1"
             )
+            if not active_users:
+                return
 
-            for u in active_users:
-                uid = u["discord_id"]
-                if not await is_user_allowed(db, uid) or await self._is_user_deadline_muted(db, uid):
+            for guild in list(self.bot.guilds):
+                if await self._is_server_deadline_muted(db, guild.id):
                     continue
-
-                # If user is currently in voice, skip reminder
-                if int(uid) in voice_active_uids:
+                channel = await self._get_target_channel(guild)
+                if not channel:
                     continue
+                voice_active_uids = {m.id for vc in guild.voice_channels for m in vc.members}
 
-                # Check if user has incomplete Study or Gym tasks today
-                pending_voice_cats = []
-                for cat in ("study", "gym"):
-                    target_row = await db.execute_fetchall(
-                        "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
-                        (uid, cat),
-                    )
-                    if not target_row:
+                for u in active_users:
+                    uid = str(u["discord_id"])
+                    if not uid.isdecimal() or guild.get_member(int(uid)) is None:
+                        continue
+                    if not await is_user_allowed(db, uid) or await self._is_user_deadline_muted(db, uid, guild.id):
+                        continue
+                    if not await is_guild_participant(db, guild.id, uid):
+                        continue
+                    if int(uid) in voice_active_uids:
                         continue
 
-                    done_row = await db.execute_fetchall(
-                        "SELECT 1 FROM daily_target_completion WHERE discord_id=? AND category_name=? AND calendar_date=? AND done=1",
-                        (uid, cat, today_str),
+                    pending_voice_cats = []
+                    for cat in ("study", "gym"):
+                        target_row = await db.execute_fetchall(
+                            "SELECT target_value FROM user_targets WHERE discord_id=? AND category_name=?",
+                            (uid, cat),
+                        )
+                        if not target_row:
+                            continue
+
+                        done_row = await db.execute_fetchall(
+                            "SELECT 1 FROM daily_target_completion WHERE discord_id=? AND category_name=? AND calendar_date=? AND done=1",
+                            (uid, cat, today_str),
+                        )
+                        if not done_row:
+                            pending_voice_cats.append((cat, target_row[0]["target_value"]))
+
+                    if not pending_voice_cats:
+                        continue
+
+                    is_busy = False
+                    override = await db.execute_fetchall(
+                        "SELECT start_time, end_time FROM busy_date_overrides WHERE discord_id=? AND busy_date=?",
+                        (uid, today_str),
                     )
-                    if not done_row:
-                        pending_voice_cats.append((cat, target_row[0]["target_value"]))
-
-                if not pending_voice_cats:
-                    continue  # No pending study/gym
-
-                # Check user's schedule to see if they are currently FREE
-                is_busy = False
-                # 1. Check one-day override first
-                override = await db.execute_fetchall(
-                    "SELECT start_time, end_time FROM busy_date_overrides WHERE discord_id=? AND busy_date=?",
-                    (uid, today_str),
-                )
-                if override:
-                    sh, eh = override[0]["start_time"], override[0]["end_time"]
-                    if sh is not None and eh is not None:
-                        if sh <= current_time_str <= eh:
+                    if override:
+                        sh, eh = override[0]["start_time"], override[0]["end_time"]
+                        if sh is not None and eh is not None and sh <= current_time_str <= eh:
                             is_busy = True
-                else:
-                    # 2. Check general recurring busy schedule
-                    normal = await db.execute_fetchall(
-                        "SELECT start_time, end_time FROM user_busy_schedule WHERE discord_id=?",
-                        (uid,),
+                    else:
+                        normal = await db.execute_fetchall(
+                            "SELECT start_time, end_time FROM user_busy_schedule WHERE discord_id=?",
+                            (uid,),
+                        )
+                        if normal:
+                            sh, eh = normal[0]["start_time"], normal[0]["end_time"]
+                            if sh <= current_time_str <= eh:
+                                is_busy = True
+
+                    imported_busy = await db.execute_fetchall(
+                        'SELECT 1 FROM imported_busy_events WHERE discord_id=? AND busy_date=? '
+                        'AND start_time<=? AND end_time>=? LIMIT 1',
+                        (uid, today_str, current_time_str, current_time_str),
                     )
-                    if normal:
-                        sh, eh = normal[0]["start_time"], normal[0]["end_time"]
-                        if sh <= current_time_str <= eh:
-                            is_busy = True
+                    if is_busy or imported_busy:
+                        continue
 
-                # Imported schedules can contain several separate busy slots in a day.
-                imported_busy = await db.execute_fetchall(
-                    'SELECT 1 FROM imported_busy_events WHERE discord_id=? AND busy_date=? '
-                    'AND start_time<=? AND end_time>=? LIMIT 1',
-                    (uid, today_str, current_time_str, current_time_str),
-                )
-                if is_busy or imported_busy:
-                    continue  # User is in busy slot, do not disturb
+                    rate_key = f"{guild.id}:{uid}"
+                    last_time = self.last_free_reminded.get(rate_key)
+                    if last_time and (now - last_time) < timedelta(minutes=55):
+                        continue
 
-                # User is FREE and has unfinished tasks!
-                # Rate limit: remind at most once per 55 minutes
-                last_time = self.last_free_reminded.get(uid)
-                if last_time and (now - last_time) < timedelta(minutes=55):
-                    continue
-
-                self.last_free_reminded[uid] = now
-
-                # Send reminder to the channel
-                remind_parts = [f"{c.capitalize()} ({v})" for c, v in pending_voice_cats]
-                remind_msg = f"<@{uid}> - chưa hoàn thành nhiệm vụ: {', '.join(remind_parts)}"
-                try:
-                    await channel.send(remind_msg)
-                except Exception:
-                    pass
+                    self.last_free_reminded[rate_key] = now
+                    remind_parts = [f"{c.capitalize()} ({v})" for c, v in pending_voice_cats]
+                    remind_msg = f"<@{uid}> - chưa hoàn thành nhiệm vụ: {', '.join(remind_parts)}"
+                    try:
+                        await channel.send(remind_msg)
+                    except Exception:
+                        pass
 
     @hourly_free_time_check.before_loop
     async def before_hourly_check(self):
@@ -447,7 +446,7 @@ class ReminderScheduler(commands.Cog):
                 huongdan_ch = await resolve_channel(guild, "huongdan", bot=self.bot)
                 if huongdan_ch:
                     async with connection() as db:
-                        panel_msg_id = await get_setting(db, "panel_message_id")
+                        panel_msg_id = await get_setting(db, "panel_message_id", guild.id)
                     if panel_msg_id:
                         await huongdan_ch.purge(limit=50, check=lambda m: str(m.id) != str(panel_msg_id))
             except Exception as e:
@@ -479,11 +478,14 @@ class ReminderScheduler(commands.Cog):
         if scope == "server" and not is_server_admin(ctx.author):
             return await ctx.reply("Chỉ Chủ server hoặc Quản trị viên mới có thể tắt thông báo `#deadline` cho cả server. Bạn dùng `/end` (mặc định) để tắt riêng cho mình nhé.", ephemeral=True)
 
+        if scope == "server" and not ctx.guild:
+            return await ctx.reply("Lệnh tắt thông báo cấp server chỉ dùng trong Server.", ephemeral=True)
         key = "deadline_muted_server" if scope == "server" else f"deadline_muted_user_{ctx.author.id}"
+        gid = ctx.guild.id if (scope == "server" and ctx.guild) else 0
         async with connection() as db:
-            currently_muted = (await get_setting(db, key) or "0") == "1"
+            currently_muted = (await get_setting(db, key, gid) or "0") == "1"
             next_val = "0" if currently_muted else "1"
-            await set_setting(db, key, next_val)
+            await set_setting(db, key, next_val, gid)
             await db.commit()
 
         if scope == "server":

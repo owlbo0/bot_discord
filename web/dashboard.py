@@ -22,7 +22,12 @@ from discord.ext import commands
 from config import local_now
 import db.database as database
 from db.database import connection, prune_expired_targets
-from utils.streak_helper import evaluate_daily_completion, is_user_allowed, refresh_user_streak
+from utils.streak_helper import (
+    evaluate_daily_completion,
+    is_user_allowed,
+    mutual_guild_member_ids,
+    refresh_user_streak,
+)
 from utils.calendar_board import (
     bump_calendar_version,
     community_calendar_data,
@@ -224,9 +229,10 @@ def _target_seconds(value: str) -> int:
         return 0
 
 
-async def dashboard_data(user_id: str) -> dict:
+async def dashboard_data(user_id: str, *, bot=None) -> dict:
     today = local_now().date()
     start = today - timedelta(days=89)
+    mutual_ids = mutual_guild_member_ids(bot, user_id)
     async with connection() as db:
         await prune_expired_targets(db, today.isoformat(), user_id)
         await db.commit()
@@ -253,20 +259,37 @@ async def dashboard_data(user_id: str) -> dict:
             "GROUP BY category_name",
             (user_id,),
         )
-        rank_rows = await db.execute_fetchall(
-            "SELECT u.discord_id, COALESCE(u.current_streak, 0) AS current_streak, "
-            "COALESCE(u.max_streak, 0) AS max_streak, "
-            "COALESCE(v.total_seconds, 0) AS total_seconds "
-            "FROM users u "
-            "LEFT JOIN ("
-            "  SELECT discord_id, SUM(seconds_spent) AS total_seconds "
-            "  FROM voice_time_tracking WHERE category_name IN ('study', 'gym') "
-            "  GROUP BY discord_id"
-            ") v ON v.discord_id = u.discord_id "
-            "WHERE u.is_active = 1 OR u.discord_id = ? "
-            "ORDER BY total_seconds DESC, current_streak DESC, max_streak DESC, u.discord_id ASC",
-            (user_id,),
-        )
+        if mutual_ids:
+            ph = ",".join("?" for _ in mutual_ids)
+            rank_rows = await db.execute_fetchall(
+                "SELECT u.discord_id, COALESCE(u.current_streak, 0) AS current_streak, "
+                "COALESCE(u.max_streak, 0) AS max_streak, "
+                "COALESCE(v.total_seconds, 0) AS total_seconds "
+                "FROM users u "
+                "LEFT JOIN ("
+                "  SELECT discord_id, SUM(seconds_spent) AS total_seconds "
+                "  FROM voice_time_tracking WHERE category_name IN ('study', 'gym') "
+                "  GROUP BY discord_id"
+                ") v ON v.discord_id = u.discord_id "
+                f"WHERE (u.is_active = 1 AND u.discord_id IN ({ph})) OR u.discord_id = ? "
+                "ORDER BY total_seconds DESC, current_streak DESC, max_streak DESC, u.discord_id ASC",
+                [*mutual_ids, user_id],
+            )
+        else:
+            rank_rows = await db.execute_fetchall(
+                "SELECT u.discord_id, COALESCE(u.current_streak, 0) AS current_streak, "
+                "COALESCE(u.max_streak, 0) AS max_streak, "
+                "COALESCE(v.total_seconds, 0) AS total_seconds "
+                "FROM users u "
+                "LEFT JOIN ("
+                "  SELECT discord_id, SUM(seconds_spent) AS total_seconds "
+                "  FROM voice_time_tracking WHERE category_name IN ('study', 'gym') "
+                "  GROUP BY discord_id"
+                ") v ON v.discord_id = u.discord_id "
+                "WHERE u.is_active = 1 OR u.discord_id = ? "
+                "ORDER BY total_seconds DESC, current_streak DESC, max_streak DESC, u.discord_id ASC",
+                (user_id,),
+            )
 
     user = dict(user_rows[0]) if user_rows else {}
     targets = {r["category_name"]: r["target_value"] for r in targets_rows}
@@ -420,9 +443,10 @@ async def dashboard_data(user_id: str) -> dict:
     }
 
 
-async def streak_data(user_id: str) -> dict:
+async def streak_data(user_id: str, *, bot=None) -> dict:
     today = local_now().date()
     start = today - timedelta(days=167)
+    mutual_ids = mutual_guild_member_ids(bot, user_id)
     async with connection() as db:
         await prune_expired_targets(db, today.isoformat(), user_id)
         await db.commit()
@@ -447,10 +471,18 @@ async def streak_data(user_id: str) -> dict:
             "SELECT category_name FROM daily_target_completion "
             "WHERE discord_id=? AND calendar_date=? AND done=1", (user_id, today.isoformat()),
         )
-        leaders = await db.execute_fetchall(
-            "SELECT username, current_streak, max_streak FROM users WHERE is_active=1 "
-            "ORDER BY current_streak DESC, max_streak DESC LIMIT 10"
-        )
+        if mutual_ids:
+            ph = ",".join("?" for _ in mutual_ids)
+            leaders = await db.execute_fetchall(
+                f"SELECT username, current_streak, max_streak FROM users WHERE is_active=1 AND discord_id IN ({ph}) "
+                "ORDER BY current_streak DESC, max_streak DESC LIMIT 10",
+                list(mutual_ids),
+            )
+        else:
+            leaders = await db.execute_fetchall(
+                "SELECT username, current_streak, max_streak FROM users WHERE is_active=1 "
+                "ORDER BY current_streak DESC, max_streak DESC LIMIT 10"
+            )
     user = dict(user_rows[0]) if user_rows else {}
     done_counts = {str(r["calendar_date"]): int(r["amount"]) for r in done_rows}
     day_study: dict[str, int] = {}
@@ -597,13 +629,13 @@ class Dashboard(commands.Cog):
             await self.runner.cleanup()
 
     async def handle_dashboard(self, request: web.Request):
-        return await self._render_private(request, "dashboard.html", dashboard_data)
+        return await self._render_private(request, "dashboard.html", lambda uid: dashboard_data(uid, bot=self.bot))
 
     async def handle_guide(self, request: web.Request):
         return await self._render_private(request, "guide.html")
 
     async def handle_streak(self, request: web.Request):
-        return await self._render_private(request, "streak.html", streak_data)
+        return await self._render_private(request, "streak.html", lambda uid: streak_data(uid, bot=self.bot))
 
     async def handle_calendar(self, request: web.Request):
         return await self._render_private(request, "calendar.html", calendar_data)
@@ -709,7 +741,7 @@ class Dashboard(commands.Cog):
         user_id = self._request_user(request)
         if not user_id:
             return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
-        return web.json_response(await dashboard_data(user_id))
+        return web.json_response(await dashboard_data(user_id, bot=self.bot))
 
     async def api_calendar(self, request: web.Request):
         user_id = self._request_user(request)
@@ -743,7 +775,7 @@ class Dashboard(commands.Cog):
         user_id = self._request_user(request)
         if not user_id:
             return web.json_response({"error": "Liên kết đã hết hạn"}, status=403)
-        return web.json_response(await streak_data(user_id))
+        return web.json_response(await streak_data(user_id, bot=self.bot))
 
     async def api_complete(self, request: web.Request):
         user_id = self._request_user(request)
@@ -782,7 +814,7 @@ class Dashboard(commands.Cog):
             await evaluate_daily_completion(db, user_id, today)
             await refresh_user_streak(db, user_id, today_date)
             await db.commit()
-        return web.json_response({"ok": True, "done": done_value, "data": await dashboard_data(user_id)})
+        return web.json_response({"ok": True, "done": done_value, "data": await dashboard_data(user_id, bot=self.bot)})
 
     async def api_targets(self, request: web.Request):
         user_id = self._request_user(request)
@@ -844,7 +876,7 @@ class Dashboard(commands.Cog):
             await evaluate_daily_completion(db, user_id, today)
             await refresh_user_streak(db, user_id, today_date)
             await db.commit()
-        return web.json_response({"ok": True, "data": await dashboard_data(user_id)})
+        return web.json_response({"ok": True, "data": await dashboard_data(user_id, bot=self.bot)})
 
     async def api_calendar_recurring(self, request: web.Request):
         user_id = self._request_user(request)

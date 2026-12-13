@@ -67,21 +67,25 @@ CREATE TABLE IF NOT EXISTS voice_time_tracking (
 );
 
 CREATE TABLE IF NOT EXISTS challenge (
-    id INTEGER PRIMARY KEY CHECK(id=1),
+    guild_id TEXT PRIMARY KEY DEFAULT '0',
     started_at TIMESTAMP,
     ended_at TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS allowed_users (
-    discord_id TEXT PRIMARY KEY,
+    guild_id TEXT NOT NULL DEFAULT '0',
+    discord_id TEXT NOT NULL,
     added_by TEXT NOT NULL,
-    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (guild_id, discord_id)
 );
 
 CREATE TABLE IF NOT EXISTS server_settings (
-    setting_key TEXT PRIMARY KEY,
+    guild_id TEXT NOT NULL DEFAULT '0',
+    setting_key TEXT NOT NULL,
     setting_value TEXT NOT NULL,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (guild_id, setting_key)
 );
 
 CREATE TABLE IF NOT EXISTS user_busy_schedule (
@@ -308,27 +312,112 @@ async def connection():
         await db.close()
 
 
-async def get_setting(db, key: str) -> str | None:
+def normalize_guild_id(guild_id: str | int | None) -> str:
+    if guild_id in (None, "", 0, "0"):
+        return "0"
+    return str(guild_id).strip() or "0"
+
+
+async def get_setting(
+    db,
+    key: str,
+    guild_id: str | int | None = None,
+    *,
+    fallback_global: bool = False,
+) -> str | None:
+    gid = normalize_guild_id(guild_id)
     row = await db.execute_fetchall(
-        "SELECT setting_value FROM server_settings WHERE setting_key=?", (key,)
+        "SELECT setting_value FROM server_settings WHERE guild_id=? AND setting_key=?",
+        (gid, key),
     )
-    return row[0]["setting_value"] if row else None
+    if row:
+        return row[0]["setting_value"]
+    if fallback_global and gid != "0":
+        row = await db.execute_fetchall(
+            "SELECT setting_value FROM server_settings WHERE guild_id='0' AND setting_key=?",
+            (key,),
+        )
+        if row:
+            return row[0]["setting_value"]
+    return None
 
 
-async def set_setting(db, key: str, value: str) -> None:
+async def set_setting(
+    db,
+    key: str,
+    value: str,
+    guild_id: str | int | None = None,
+) -> None:
+    gid = normalize_guild_id(guild_id)
     await db.execute(
-        "INSERT INTO server_settings(setting_key, setting_value, updated_at) "
-        "VALUES(?,?,CURRENT_TIMESTAMP) "
-        "ON CONFLICT(setting_key) DO UPDATE SET "
+        "INSERT INTO server_settings(guild_id, setting_key, setting_value, updated_at) "
+        "VALUES(?,?,?,CURRENT_TIMESTAMP) "
+        "ON CONFLICT(guild_id, setting_key) DO UPDATE SET "
         "setting_value=excluded.setting_value, updated_at=CURRENT_TIMESTAMP",
-        (key, value),
+        (gid, key, value),
     )
+
+
+async def _migrate_multi_guild(db) -> None:
+    """Safely upgrade legacy single-server tables to guild-scoped primary keys without data loss."""
+    ss_cols = {row["name"] for row in await db.execute_fetchall("PRAGMA table_info(server_settings)")}
+    if "guild_id" not in ss_cols:
+        await db.executescript(
+            """
+            CREATE TABLE server_settings_v2 (
+                guild_id TEXT NOT NULL DEFAULT '0',
+                setting_key TEXT NOT NULL,
+                setting_value TEXT NOT NULL,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (guild_id, setting_key)
+            );
+            INSERT OR IGNORE INTO server_settings_v2(guild_id, setting_key, setting_value, updated_at)
+            SELECT '0', setting_key, setting_value, updated_at FROM server_settings;
+            DROP TABLE server_settings;
+            ALTER TABLE server_settings_v2 RENAME TO server_settings;
+            """
+        )
+
+    au_cols = {row["name"] for row in await db.execute_fetchall("PRAGMA table_info(allowed_users)")}
+    if "guild_id" not in au_cols:
+        await db.executescript(
+            """
+            CREATE TABLE allowed_users_v2 (
+                guild_id TEXT NOT NULL DEFAULT '0',
+                discord_id TEXT NOT NULL,
+                added_by TEXT NOT NULL,
+                added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (guild_id, discord_id)
+            );
+            INSERT OR IGNORE INTO allowed_users_v2(guild_id, discord_id, added_by, added_at)
+            SELECT '0', discord_id, added_by, added_at FROM allowed_users;
+            DROP TABLE allowed_users;
+            ALTER TABLE allowed_users_v2 RENAME TO allowed_users;
+            """
+        )
+
+    ch_cols = {row["name"] for row in await db.execute_fetchall("PRAGMA table_info(challenge)")}
+    if "guild_id" not in ch_cols:
+        await db.executescript(
+            """
+            CREATE TABLE challenge_v2 (
+                guild_id TEXT PRIMARY KEY DEFAULT '0',
+                started_at TIMESTAMP,
+                ended_at TIMESTAMP
+            );
+            INSERT OR IGNORE INTO challenge_v2(guild_id, started_at, ended_at)
+            SELECT '0', started_at, ended_at FROM challenge;
+            DROP TABLE challenge;
+            ALTER TABLE challenge_v2 RENAME TO challenge;
+            """
+        )
 
 
 async def initialize():
     """Create tables, run migrations, and seed default categories."""
     db = await connect()
     await db.executescript(SCHEMA)
+    await _migrate_multi_guild(db)
     await ensure_calendar_metadata(db)
 
     # Safe migrations for existing users table columns

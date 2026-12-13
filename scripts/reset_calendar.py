@@ -40,8 +40,8 @@ def reset_calendar(database: Path, backup_dir: Path):
         for table in CALENDAR_TABLES:
             db.execute(f'DELETE FROM {table}')
         db.execute(
-            'INSERT INTO server_settings(setting_key,setting_value,updated_at) VALUES(?,?,CURRENT_TIMESTAMP) '
-            'ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value, updated_at=CURRENT_TIMESTAMP',
+            "INSERT INTO server_settings(guild_id,setting_key,setting_value,updated_at) VALUES('0',?,?,CURRENT_TIMESTAMP) "
+            "ON CONFLICT(guild_id,setting_key) DO UPDATE SET setting_value=excluded.setting_value, updated_at=CURRENT_TIMESTAMP",
             ('calendar_auto_sync_enabled', '0'),
         )
         if protected != {table: fingerprint(table) for table in tables}:
