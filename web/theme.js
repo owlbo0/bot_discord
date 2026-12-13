@@ -964,6 +964,8 @@ Mở toàn bộ không gian web cá nhân|Open your full personal web workspace
 Mở nhanh từng trang web tương ứng|Jump directly to each web page
 Đánh dấu hoàn thành mục tiêu thủ công|Manually check off a daily goal
 Phát nhạc trong phòng thoại|Play music in your voice channel
+Thanh nhạc|Music player
+Linh vật|Mascot
 Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệt duy trì tối đa 12 giờ). Dùng /db trên Discord để lấy liên kết mới.|Personal links are valid for 15 minutes to open (browser sessions stay active for up to 12 hours). Use /db in Discord to generate a new link.`.split('\n').map(row=>row.split('|')));
   const chinese=Object.fromEntries(`Lên thực đơn · Xyallia|饮食计划 · Xyallia
 · AI Sports Nutritionist · BMR & TDEE|· AI 运动营养师 · BMR 与 TDEE
@@ -1140,6 +1142,8 @@ Mở toàn bộ không gian web cá nhân|打开个人网页工作台
 Mở nhanh từng trang web tương ứng|快速打开对应网页
 Đánh dấu hoàn thành mục tiêu thủ công|手动标记完成每日目标
 Phát nhạc trong phòng thoại|在语音频道播放音乐
+Thanh nhạc|音乐栏
+Linh vật|吉祥物
 Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệt duy trì tối đa 12 giờ). Dùng /db trên Discord để lấy liên kết mới.|个人链接 15 分钟内有效（浏览器登录会话最长保持 12 小时），可在 Discord 中输入 /db 获取新链接。`.split('\n').map(row=>row.split('|')));
   function write(key,value){try{localStorage.setItem(key,value)}catch(_){}}
   const system=window.matchMedia?.('(prefers-color-scheme: dark)');
@@ -1604,7 +1608,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
     mountGlobalTranslate();
     const inShell=(()=>{try{return window.self!==window.top&&Boolean(window.parent&&window.parent.__xyalliaShell)}catch(_){return false}})();
     if(!document.querySelector('link[href^="/ai-widget.css"]')){
-      document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/ai-widget.css?v=7'}));
+      document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/ai-widget.css?v=8'}));
     }
     if(!inShell){
       if(!document.querySelector('link[href^="/study-player.css"]')){
@@ -1614,13 +1618,13 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
         document.head.append(Object.assign(document.createElement('script'),{src:'/study-player.js?v=28',defer:true}));
       }
       if(!document.querySelector('script[src^="/ai-widget.js"]')){
-        document.head.append(Object.assign(document.createElement('script'),{src:'/ai-widget.js?v=9',defer:true}));
+        document.head.append(Object.assign(document.createElement('script'),{src:'/ai-widget.js?v=10',defer:true}));
       }
       if(!document.querySelector('link[href^="/notif-widget.css"]')){
-        document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/notif-widget.css?v=2'}));
+        document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href:'/notif-widget.css?v=3'}));
       }
       if(!document.querySelector('script[src^="/notif-widget.js"]')){
-        document.head.append(Object.assign(document.createElement('script'),{src:'/notif-widget.js?v=2',defer:true}));
+        document.head.append(Object.assign(document.createElement('script'),{src:'/notif-widget.js?v=3',defer:true}));
       }
     }
     const SHELL_PATHS=new Set(['/dashboard','/streak','/calendar','/record','/meal','/note','/battle-gym','/pet','/gacha','/study','/notepad','/translate','/guide']);
@@ -1999,10 +2003,11 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
     }
     const STEALTH_KEY='xyallia-notify-stealth-v2';
     const STEALTH_CSS=
-      'html[data-xy-stealth="on"][data-xy-hide-notif="1"] .xy-notif-fab,'+
-      'html[data-xy-stealth="on"][data-xy-hide-notif="1"] .xy-notif-panel{display:none!important}'+
-      'html[data-xy-stealth="on"][data-xy-hide-ai="1"] .xy-ai-fab,'+
-      'html[data-xy-stealth="on"][data-xy-hide-ai="1"] .xy-ai-panel{display:none!important}'+
+      'html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-mascot-wrap,'+
+      'html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-ai-fab,'+
+      'html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-ai-panel,'+
+      'html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-notif-fab,'+
+      'html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-notif-panel{display:none!important}'+
       'html[data-xy-stealth="on"][data-xy-hide-player="1"] .xy-study-player{'+
         'opacity:0!important;pointer-events:none!important;'+
         'transition:opacity 0.2s ease,width 0.28s cubic-bezier(0.22,1,0.36,1),border-radius 0.28s cubic-bezier(0.22,1,0.36,1),box-shadow 0.24s ease!important'+
@@ -2014,16 +2019,15 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
         'opacity:1!important;pointer-events:auto!important'+
       '}';
     function loadStealth(){
-      // show*=true means visible (switch ON/green); show*=false means hidden when Notify is active (switch OFF/gray)
-      const base={active:false,showNotif:false,showAi:false,showPlayer:true};
+      const base={active:false,showMascot:false,showPlayer:true};
       try{
         const raw=read(STEALTH_KEY,'');
         if(!raw)return base;
         const p=JSON.parse(raw);
         if(p&&typeof p==='object'){
           if(typeof p.active==='boolean')base.active=p.active;
-          if(typeof p.showNotif==='boolean')base.showNotif=p.showNotif;
-          if(typeof p.showAi==='boolean')base.showAi=p.showAi;
+          if(typeof p.showMascot==='boolean')base.showMascot=p.showMascot;
+          else if(typeof p.showAi==='boolean')base.showMascot=p.showAi;
           if(typeof p.showPlayer==='boolean')base.showPlayer=p.showPlayer;
         }
       }catch(_){}
@@ -2046,8 +2050,7 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
         const docEl=d.documentElement;
         if(docEl){
           docEl.dataset.xyStealth=stealth.active?'on':'off';
-          docEl.dataset.xyHideNotif=stealth.showNotif?'0':'1';
-          docEl.dataset.xyHideAi=stealth.showAi?'0':'1';
+          docEl.dataset.xyHideMascot=stealth.showMascot?'0':'1';
           docEl.dataset.xyHidePlayer=stealth.showPlayer?'0':'1';
           if(!stealth.active||stealth.showPlayer)docEl.dataset.xyPlayerPeek='0';
         }
@@ -2184,9 +2187,8 @@ Liên kết cá nhân có hiệu lực mở trong 15 phút (phiên trình duyệ
       notifyPop.append(el('div',t('Hiển thị khi bật Notify')));
       notifyPop.lastChild.className='xy-notify-pop-title';
       const items=[
-        {key:'showNotif',label:t('Thông báo'),onSub:t('Đang giữ hiện'),offSub:t('Sẽ ẩn khi bật Notify')},
-        {key:'showAi',label:t('Trợ lý Bot'),onSub:t('Đang giữ hiện'),offSub:t('Sẽ ẩn khi bật Notify')},
-        {key:'showPlayer',label:t('Thanh nhạc'),onSub:t('Đang giữ hiện'),offSub:t('Ẩn, rê chuột vào chỗ cũ để hiện')}
+        {key:'showPlayer',label:t('Thanh nhạc'),onSub:t('Đang giữ hiện'),offSub:t('Ẩn, rê chuột vào chỗ cũ để hiện')},
+        {key:'showMascot',label:t('Linh vật'),onSub:t('Đang giữ hiện'),offSub:t('Sẽ ẩn khi bật Notify')}
       ];
       for(const it of items){
         const row=el('label');row.className='xy-notify-item';

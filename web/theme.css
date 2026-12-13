@@ -1679,12 +1679,11 @@ html[data-theme="dark"]::-webkit-scrollbar-thumb:hover {
 }
 
 /* Notify / Focus Stealth Mode (hides selected floating widgets while keeping audio running) */
-html[data-xy-stealth="on"][data-xy-hide-notif="1"] .xy-notif-fab,
-html[data-xy-stealth="on"][data-xy-hide-notif="1"] .xy-notif-panel {
-  display: none !important;
-}
-html[data-xy-stealth="on"][data-xy-hide-ai="1"] .xy-ai-fab,
-html[data-xy-stealth="on"][data-xy-hide-ai="1"] .xy-ai-panel {
+html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-mascot-wrap,
+html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-ai-fab,
+html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-ai-panel,
+html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-notif-fab,
+html[data-xy-stealth="on"][data-xy-hide-mascot="1"] .xy-notif-panel {
   display: none !important;
 }
 html[data-xy-stealth="on"][data-xy-hide-player="1"] .xy-study-player {

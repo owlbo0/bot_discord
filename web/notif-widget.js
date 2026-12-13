@@ -46,56 +46,54 @@
   }
 
   function mount() {
-    if (document.querySelector('.xy-notif-fab')) return;
+    if (window.__xyNotifMounted) return;
+    window.__xyNotifMounted = true;
 
-    const fab = document.createElement('button');
-    fab.type = 'button';
-    fab.className = 'xy-notif-fab';
-    fab.setAttribute('aria-label', 'Thông báo hoàn thành');
-    fab.setAttribute('aria-expanded', 'false');
-    fab.title = 'Thông báo việc đã xong';
-    fab.innerHTML = MEGAPHONE_SVG + '<span class="xy-notif-badge" hidden>0</span>';
-
-    const panel = document.createElement('section');
-    panel.className = 'xy-notif-panel';
+    const panel = document.createElement('div');
+    panel.className = 'xy-notif-embedded';
     panel.setAttribute('aria-label', 'Danh sách thông báo');
-    panel.hidden = true;
     panel.innerHTML =
-      '<div class="xy-notif-head">' +
-        '<div class="xy-notif-title-wrap">' + MEGAPHONE_SVG + '<span class="xy-notif-title">Thông báo</span></div>' +
+      '<div class="xy-notif-subbar">' +
+        '<div class="xy-notif-tabs">' +
+          '<button type="button" class="xy-notif-tab active" data-filter="all">Tất cả</button>' +
+          '<button type="button" class="xy-notif-tab" data-filter="today">Hôm nay</button>' +
+        '</div>' +
         '<div class="xy-notif-head-actions">' +
           '<button type="button" class="xy-notif-action-btn" id="xyNotifReadAll">Đã đọc</button>' +
           '<button type="button" class="xy-notif-action-btn" id="xyNotifClearAll" title="Xoá toàn bộ thông báo">Xoá hết</button>' +
-          '<button type="button" class="xy-notif-close-btn" id="xyNotifClose" aria-label="Đóng">×</button>' +
         '</div>' +
-      '</div>' +
-      '<div class="xy-notif-tabs">' +
-        '<button type="button" class="xy-notif-tab active" data-filter="all">Tất cả</button>' +
-        '<button type="button" class="xy-notif-tab" data-filter="today">Hôm nay</button>' +
       '</div>' +
       '<div class="xy-notif-list" id="xyNotifList"><div class="xy-notif-empty">Đang tải thông báo...</div></div>';
 
-    document.body.append(fab, panel);
+    function attachToHost() {
+      const host = document.getElementById('xyAiNotifHost');
+      if (host && panel.parentNode !== host) {
+        host.innerHTML = '';
+        host.appendChild(panel);
+      }
+    }
+    attachToHost();
+    window.addEventListener('xyallia:ai-panel-ready', attachToHost);
 
-    const badgeEl = fab.querySelector('.xy-notif-badge');
     const listEl = panel.querySelector('#xyNotifList');
     const readAllBtn = panel.querySelector('#xyNotifReadAll');
     const clearAllBtn = panel.querySelector('#xyNotifClearAll');
-    const closeBtn = panel.querySelector('#xyNotifClose');
     const tabBtns = Array.from(panel.querySelectorAll('.xy-notif-tab'));
 
     let items = [];
     let unreadCount = 0;
     let activeFilter = 'all';
     let isFetching = false;
+    let knownTopId = null;
+
+    function isNotifTabVisible() {
+      const host = document.getElementById('xyAiNotifHost');
+      const aiPanel = document.getElementById('xyAiPanel');
+      return Boolean(host && !host.hidden && aiPanel && !aiPanel.hidden);
+    }
 
     function updateBadge() {
-      if (unreadCount > 0) {
-        badgeEl.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
-        badgeEl.hidden = false;
-      } else {
-        badgeEl.hidden = true;
-      }
+      window.dispatchEvent(new CustomEvent('xyallia:notif-count', { detail: { count: unreadCount } }));
     }
 
     function renderList() {
@@ -205,10 +203,20 @@
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data.items)) {
+          const newest = data.items[0];
+          const hadPrev = knownTopId !== null;
+          if (newest && newest.id) {
+            if (hadPrev && newest.id !== knownTopId && newest.unread && newest.isToday) {
+              window.dispatchEvent(new CustomEvent('xyallia:mascot-celebrate', { detail: newest }));
+            }
+            knownTopId = newest.id;
+          } else if (!hadPrev) {
+            knownTopId = '';
+          }
           items = data.items;
           unreadCount = Number(data.unreadCount) || 0;
           updateBadge();
-          if (!panel.hidden) renderList();
+          renderList();
         }
       } catch (_) {
         // Keep last state silently on network hiccup
@@ -221,7 +229,7 @@
       unreadCount = 0;
       items = items.map(it => Object.assign({}, it, { unread: false }));
       updateBadge();
-      if (!panel.hidden) renderList();
+      renderList();
       try {
         await fetch(apiUrl('/api/notifications/read'), {
           method: 'POST',
@@ -237,6 +245,7 @@
         fetchNotifications();
         return;
       }
+      window.dispatchEvent(new CustomEvent('xyallia:mascot-celebrate', { detail }));
       if (detail.persist !== false) {
         try {
           const res = await fetch(apiUrl('/api/notifications'), {
@@ -253,19 +262,18 @@
           if (res.ok) {
             const data = await res.json();
             if (data && data.item) {
+              knownTopId = data.item.id || knownTopId;
               items = [data.item].concat(items).slice(0, 30);
-              if (panel.hidden) {
+              if (!isNotifTabVisible()) {
                 unreadCount += 1;
                 updateBadge();
-              } else {
-                renderList();
               }
+              renderList();
               return;
             }
           }
         } catch (_) {}
       }
-      // Local fallback if offline
       const nowItem = {
         id: 'local:' + Date.now(),
         kind: detail.kind || 'done',
@@ -273,45 +281,19 @@
         subtitle: String(detail.subtitle || ''),
         badge: String(detail.badge || 'Đã xong'),
         ts: Math.floor(Date.now() / 1000),
-        unread: panel.hidden,
+        unread: !isNotifTabVisible(),
         isToday: true,
         timeLabel: 'Vừa xong',
       };
+      knownTopId = nowItem.id;
       items = [nowItem].concat(items).slice(0, 30);
-      if (panel.hidden) {
+      if (!isNotifTabVisible()) {
         unreadCount += 1;
         updateBadge();
-      } else {
-        renderList();
       }
-    }
-
-    function openPanel() {
-      // Close AI panel if open
-      const aiPanel = document.querySelector('.xy-ai-panel');
-      const aiFab = document.querySelector('.xy-ai-fab');
-      if (aiPanel && !aiPanel.hidden) {
-        aiPanel.hidden = true;
-        if (aiFab) aiFab.setAttribute('aria-expanded', 'false');
-      }
-      panel.hidden = false;
-      fab.setAttribute('aria-expanded', 'true');
       renderList();
-      fetchNotifications();
     }
 
-    function closePanel() {
-      panel.hidden = true;
-      fab.setAttribute('aria-expanded', 'false');
-    }
-
-    fab.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (panel.hidden) openPanel();
-      else closePanel();
-    });
-
-    closeBtn.addEventListener('click', () => closePanel());
     readAllBtn.addEventListener('click', () => markAllRead());
     clearAllBtn.addEventListener('click', () => clearAll());
 
@@ -323,14 +305,10 @@
       });
     });
 
-    document.addEventListener('click', (e) => {
-      if (panel.hidden) return;
-      if (panel.contains(e.target) || fab.contains(e.target)) return;
-      closePanel();
-    });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !panel.hidden) closePanel();
+    window.addEventListener('xyallia:notif-tab-opened', () => {
+      attachToHost();
+      renderList();
+      fetchNotifications();
     });
 
     window.addEventListener('xyallia:notify', (e) => {
@@ -339,10 +317,6 @@
 
     window.addEventListener('xyallia:refresh-notifications', () => {
       fetchNotifications();
-    });
-
-    window.addEventListener('xyallia:close-notifications', () => {
-      if (!panel.hidden) closePanel();
     });
 
     window.addEventListener('message', (e) => {

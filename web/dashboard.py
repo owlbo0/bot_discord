@@ -371,10 +371,19 @@ async def dashboard_data(user_id: str) -> dict:
     missed = {}
     for window_days in (7, 30, 90):
         window_past = [d for d in dates[-window_days:] if joined_str <= d < today_str]
-        missed[str(window_days)] = {
-            cat: sum(1 for d in window_past if (cat, d) not in done and (percent(cat, d) or 0) < 100)
-            for cat in ("study", "gym")
-        }
+        entry: dict[str, int] = {}
+        for cat in ("study", "gym"):
+            missed_cnt = sum(1 for d in window_past if (cat, d) not in done and (percent(cat, d) or 0) < 100)
+            entry[cat] = missed_cnt
+            today_pct = 100 if (cat, today_str) in done else int(percent(cat, today_str) or 0)
+            if window_past:
+                done_days = len(window_past) - missed_cnt + (1 if today_pct >= 100 else 0)
+                denom = len(window_past) + (1 if today_pct >= 100 else 0)
+                rate = round(done_days * 100 / max(1, denom))
+            else:
+                rate = today_pct
+            entry[f"{cat}Rate"] = rate
+        missed[str(window_days)] = entry
 
     active_days = max(1, (today - joined_date).days + 1)
     total_study_hours = round(all_time_sec["study"] / 3600, 1)
@@ -558,6 +567,7 @@ class Dashboard(commands.Cog):
         app.router.add_get("/study-player.js", self.handle_study_player_js)
         app.router.add_get("/ambient/{filename}", self.handle_ambient_audio)
         app.router.add_get("/study-media/{filename}", self.handle_study_media)
+        app.router.add_get("/owlbo/{filename}", self.handle_owlbo_asset)
         app.router.add_get("/theme.css", self.handle_theme)
         app.router.add_get("/theme.js", self.handle_theme_js)
         app.router.add_get('/meal-experience.js', self.handle_meal_script)
@@ -632,6 +642,18 @@ class Dashboard(commands.Cog):
         return web.FileResponse(
             target,
             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=86400"},
+        )
+
+    async def handle_owlbo_asset(self, request: web.Request):
+        filename = request.match_info.get("filename", "")
+        if not re.fullmatch(r"[a-z0-9-]+\.png", filename):
+            return web.Response(status=404)
+        target = WEB_DIR / "owlbo" / filename
+        if not target.is_file():
+            return web.Response(status=404)
+        return web.FileResponse(
+            target,
+            headers={"Content-Type": "image/png", "X-Content-Type-Options": "nosniff", "Cache-Control": "public, max-age=604800"},
         )
 
     async def handle_theme(self, request: web.Request):

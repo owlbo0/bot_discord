@@ -1,24 +1,27 @@
-/* Xyallia Floating Notifications Widget — positioned directly above the AI Chatbot button */
 .xy-notif-fab {
-  position: fixed;
-  right: 16px;
-  bottom: 120px;
-  z-index: 122;
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  border: 1.5px solid rgba(255, 255, 255, 0.22);
-  background: rgba(34, 30, 30, 0.92);
-  color: #fff6f2;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
-  display: inline-flex;
+  display: none !important;
+}
+
+.xy-notif-embedded {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.xy-notif-subbar {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  cursor: pointer;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+}
+
+.xy-notif-subbar .xy-notif-tabs {
   padding: 0;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+  border-bottom: none;
 }
 
 .xy-notif-fab:hover {

@@ -1,40 +1,226 @@
-/* Xyallia Personal BYOK AI Floating Widget */
-.xy-ai-fab {
+/* Xyallia Owlbo Mascot + Personal BYOK AI & Notifications Floating Widget */
+.xy-mascot-wrap {
   position: fixed;
-  right: 16px;
-  bottom: 68px;
-  z-index: 121;
-  width: 44px;
-  height: 44px;
+  right: 14px;
+  bottom: 10px;
+  z-index: 123;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+  font-family: var(--app-font, 'Nunito', system-ui, sans-serif);
+}
+
+.xy-mascot-bubble {
+  position: relative;
+  pointer-events: auto;
+  max-width: 240px;
+  padding: 10px 26px 10px 14px;
+  background: var(--card, #fcf9f2);
+  color: var(--ink, #181818);
+  border: 1.8px solid var(--border, #2a2824);
+  border-radius: 22px 18px 20px 22px / 20px 22px 18px 20px;
+  box-shadow: 2px 3px 0 rgba(0, 0, 0, 0.14);
+  font-size: 12.8px;
+  font-weight: 800;
+  line-height: 1.38;
+  margin-right: 8px;
+  animation: xyBubblePop 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+}
+
+.xy-mascot-bubble[hidden] {
+  display: none !important;
+}
+
+.xy-mascot-bubble::after {
+  content: '';
+  position: absolute;
+  right: 34px;
+  bottom: -8px;
+  width: 12px;
+  height: 12px;
+  background: var(--card, #fcf9f2);
+  border-right: 1.8px solid var(--border, #2a2824);
+  border-bottom: 1.8px solid var(--border, #2a2824);
+  transform: rotate(45deg);
+}
+
+.xy-mascot-bubble-close {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  border: 1.5px solid var(--line, rgba(255, 255, 255, 0.2));
-  background: var(--panel, #1b1f2a);
-  color: var(--ink, #f4f6fb);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+  border: 1.5px solid #fff;
+  background: #f59e0b;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  z-index: 2;
 }
 
-.xy-ai-fab:hover {
-  transform: translateY(-2px) scale(1.04);
-  border-color: var(--accent, #ff8c42);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+.xy-mascot-bubble-close:hover {
+  background: #d97706;
+  transform: scale(1.08);
 }
 
-.xy-ai-fab[aria-expanded="true"] {
-  background: var(--accent, #ff8c42);
-  color: #fff;
-  border-color: transparent;
+.xy-ai-fab.is-mascot {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  pointer-events: auto;
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.18s ease;
 }
 
-.xy-ai-fab svg {
-  width: 22px;
-  height: 22px;
+.xy-ai-fab.is-mascot:hover {
+  transform: translateY(-4px) scale(1.05);
+  box-shadow: none;
+}
+
+.xy-ai-fab.is-mascot[aria-expanded="true"] {
+  background: transparent;
+  transform: translateY(-2px) scale(1.03);
+}
+
+.xy-ai-fab.is-mascot.is-celebrating {
+  animation: xyOwlCelebrate 0.6s ease-in-out infinite alternate;
+}
+
+.xy-mascot-img {
+  width: 82px;
+  height: 82px;
+  object-fit: contain;
   display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.18));
+}
+
+.xy-mascot-badge {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--orange, #ef6c22);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 19px;
+  text-align: center;
+  border: 2px solid var(--paper, #fff);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+}
+
+.xy-mascot-badge[hidden] {
+  display: none !important;
+}
+
+.xy-ai-fab.is-mascot .xy-ai-fab-dot {
+  top: auto;
+  bottom: 8px;
+  right: 12px;
+}
+
+.xy-ai-head-owl {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.xy-ai-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  background: var(--surface, rgba(255, 255, 255, 0.02));
+  flex-shrink: 0;
+}
+
+.xy-ai-mode-tab {
+  appearance: none;
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted, #94a3b8);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 5px 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.xy-ai-mode-tab.is-active {
+  background: var(--orange, var(--accent, #ff8c42));
+  border-color: transparent;
+  color: #fff;
+}
+
+.xy-ai-tab-count {
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+  font-size: 10.5px;
+  line-height: 17px;
+}
+
+.xy-ai-tab-count[hidden] {
+  display: none !important;
+}
+
+.xy-ai-chat-pane,
+.xy-ai-notif-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.xy-ai-chat-pane[hidden],
+.xy-ai-notif-pane[hidden] {
+  display: none !important;
+}
+
+@keyframes xyBubblePop {
+  from { opacity: 0; transform: translateY(6px) scale(0.95); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes xyOwlCelebrate {
+  from { transform: translateY(0) rotate(-3deg); }
+  to { transform: translateY(-7px) rotate(3deg); }
 }
 
 .xy-ai-fab-dot {
@@ -55,7 +241,7 @@
 .xy-ai-panel {
   position: fixed;
   right: 16px;
-  bottom: 120px;
+  bottom: 104px;
   z-index: 125;
   width: min(370px, calc(100vw - 24px));
   height: min(500px, calc(100vh - 148px));

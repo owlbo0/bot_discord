@@ -1144,7 +1144,10 @@
 
     const foodPanel = el('section', { className: 'card gacha-panel' }, [
       el('div', { className: 'gacha-panel-head' }, [
-        el('h2', { textContent: t('foodMachine') }),
+        el('div', { className: 'gacha-panel-title-row' }, [
+          el('img', { className: 'gacha-head-mascot', src: '/owlbo/eating.png', alt: 'Owlbo Eating' }),
+          el('h2', { textContent: t('foodMachine') })
+        ]),
         foodCounter
       ]),
       foodStage,
@@ -1182,7 +1185,10 @@
 
     const gymPanel = el('section', { className: 'card gacha-panel' }, [
       el('div', { className: 'gacha-panel-head' }, [
-        el('h2', { textContent: t('gymMachine') }),
+        el('div', { className: 'gacha-panel-title-row' }, [
+          el('img', { className: 'gacha-head-mascot', src: '/owlbo/workout.png', alt: 'Owlbo Workout' }),
+          el('h2', { textContent: t('gymMachine') })
+        ]),
         gymCounter
       ]),
       gymStage,

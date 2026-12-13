@@ -244,25 +244,43 @@
     if (document.documentElement.classList.contains('xy-embed')) return;
     if (document.getElementById('xyAiFab')) return;
 
+    const mascotWrap = document.createElement('div');
+    mascotWrap.id = 'xyMascotWrap';
+    mascotWrap.className = 'xy-mascot-wrap';
+
+    const bubble = document.createElement('div');
+    bubble.id = 'xyMascotBubble';
+    bubble.className = 'xy-mascot-bubble';
+    bubble.hidden = true;
+    bubble.innerHTML =
+      '<span class="xy-mascot-bubble-txt" id="xyMascotBubbleText"></span>' +
+      '<button type="button" class="xy-mascot-bubble-close" id="xyMascotBubbleClose" aria-label="Đóng lời nhắc">×</button>';
+
     const fab = document.createElement('button');
     fab.id = 'xyAiFab';
     fab.type = 'button';
-    fab.className = 'xy-ai-fab';
-    fab.setAttribute('aria-label', 'Trợ lý AI cá nhân');
+    fab.className = 'xy-ai-fab is-mascot';
+    fab.setAttribute('aria-label', 'Linh vật Owlbo · Trợ lý AI & Thông báo');
     fab.setAttribute('aria-expanded', 'false');
-    fab.title = 'Trợ lý AI cá nhân';
-    fab.innerHTML = ROBOT_SVG + '<span class="xy-ai-fab-dot" aria-hidden="true"></span>';
+    fab.title = 'Nhấn để mở Trợ lý AI & Thông báo';
+    fab.innerHTML =
+      '<img id="xyMascotImg" class="xy-mascot-img" src="/owlbo/listening-idle.png" alt="Owlbo">' +
+      '<span class="xy-mascot-badge" id="xyMascotBadge" hidden>0</span>' +
+      '<span class="xy-ai-fab-dot" aria-hidden="true"></span>';
+
+    mascotWrap.append(bubble, fab);
 
     const panel = document.createElement('section');
     panel.id = 'xyAiPanel';
     panel.className = 'xy-ai-panel';
     panel.hidden = true;
-    panel.setAttribute('aria-label', 'Trợ lý AI cá nhân');
+    panel.setAttribute('aria-label', 'Trợ lý AI cá nhân & Thông báo');
     panel.innerHTML =
       '<div class="xy-ai-head">' +
         '<div class="xy-ai-title-wrap">' +
+          '<img class="xy-ai-head-owl" src="/owlbo/thinking.png" alt="" aria-hidden="true">' +
           '<div class="xy-ai-title-meta">' +
-            '<span class="xy-ai-title">Trợ lý AI cá nhân</span>' +
+            '<span class="xy-ai-title" id="xyAiHeadTitle">Trợ lý AI cá nhân</span>' +
             '<span class="xy-ai-sub" id="xyAiSub"></span>' +
           '</div>' +
         '</div>' +
@@ -272,27 +290,45 @@
           '<button type="button" class="xy-ai-icon-btn" id="xyAiClose" title="Đóng">×</button>' +
         '</div>' +
       '</div>' +
-      '<div class="xy-ai-model-bar" id="xyAiModelBar" hidden>' +
-        '<div class="xy-ai-model-dropdown" id="xyAiModelDropdown">' +
-          '<button type="button" class="xy-ai-model-trigger" id="xyAiModelTrigger" aria-haspopup="listbox" aria-expanded="false">' +
-            '<span class="xy-ai-model-trigger-label" id="xyAiModelLabel"></span>' +
-            '<span class="xy-ai-model-chevron" aria-hidden="true">▾</span>' +
-          '</button>' +
-          '<div class="xy-ai-model-menu" id="xyAiModelMenu" role="listbox" hidden></div>' +
+      '<div class="xy-ai-mode-tabs">' +
+        '<button type="button" class="xy-ai-mode-tab is-active" data-mode="chat">Trợ lý AI</button>' +
+        '<button type="button" class="xy-ai-mode-tab" data-mode="notif">Thông báo <span class="xy-ai-tab-count" id="xyAiTabNotifCount" hidden>0</span></button>' +
+      '</div>' +
+      '<div class="xy-ai-chat-pane" id="xyAiChatPane">' +
+        '<div class="xy-ai-model-bar" id="xyAiModelBar" hidden>' +
+          '<div class="xy-ai-model-dropdown" id="xyAiModelDropdown">' +
+            '<button type="button" class="xy-ai-model-trigger" id="xyAiModelTrigger" aria-haspopup="listbox" aria-expanded="false">' +
+              '<span class="xy-ai-model-trigger-label" id="xyAiModelLabel"></span>' +
+              '<span class="xy-ai-model-chevron" aria-hidden="true">▾</span>' +
+            '</button>' +
+            '<div class="xy-ai-model-menu" id="xyAiModelMenu" role="listbox" hidden></div>' +
+          '</div>' +
+          '<button type="button" class="xy-ai-model-refresh" id="xyAiModelRefresh" title="Tải danh sách model từ API Key">Tải model</button>' +
         '</div>' +
-        '<button type="button" class="xy-ai-model-refresh" id="xyAiModelRefresh" title="Tải danh sách model từ API Key">Tải model</button>' +
+        '<div class="xy-ai-body" id="xyAiBody"></div>' +
+        '<div class="xy-ai-usage-bar" id="xyAiUsageBar" hidden>' +
+          '<span id="xyAiUsageText"></span>' +
+          '<span id="xyAiQuotaText"></span>' +
+        '</div>' +
+        '<form class="xy-ai-foot" id="xyAiForm">' +
+          '<textarea class="xy-ai-input" id="xyAiInput" rows="1" placeholder="Nhập câu hỏi... (Enter để gửi)"></textarea>' +
+          '<button type="submit" class="xy-ai-send" id="xyAiSend">Gửi</button>' +
+        '</form>' +
       '</div>' +
-      '<div class="xy-ai-body" id="xyAiBody"></div>' +
-      '<div class="xy-ai-usage-bar" id="xyAiUsageBar" hidden>' +
-        '<span id="xyAiUsageText"></span>' +
-        '<span id="xyAiQuotaText"></span>' +
-      '</div>' +
-      '<form class="xy-ai-foot" id="xyAiForm">' +
-        '<textarea class="xy-ai-input" id="xyAiInput" rows="1" placeholder="Nhập câu hỏi... (Enter để gửi)"></textarea>' +
-        '<button type="submit" class="xy-ai-send" id="xyAiSend">Gửi</button>' +
-      '</form>';
+      '<div class="xy-ai-notif-pane" id="xyAiNotifHost" hidden></div>';
 
-    document.body.append(fab, panel);
+    document.body.append(mascotWrap, panel);
+    window.dispatchEvent(new Event('xyallia:ai-panel-ready'));
+
+    const mascotImg = fab.querySelector('#xyMascotImg');
+    const mascotBadge = fab.querySelector('#xyMascotBadge');
+    const bubbleTextEl = bubble.querySelector('#xyMascotBubbleText');
+    const bubbleCloseBtn = bubble.querySelector('#xyMascotBubbleClose');
+    const headTitleEl = panel.querySelector('#xyAiHeadTitle');
+    const chatPaneEl = panel.querySelector('#xyAiChatPane');
+    const notifPaneEl = panel.querySelector('#xyAiNotifHost');
+    const tabNotifCountEl = panel.querySelector('#xyAiTabNotifCount');
+    const modeTabBtns = Array.from(panel.querySelectorAll('.xy-ai-mode-tab'));
 
     const subEl = panel.querySelector('#xyAiSub');
     const modelBarEl = panel.querySelector('#xyAiModelBar');
@@ -513,17 +549,162 @@
       bodyEl.scrollTop = bodyEl.scrollHeight;
     }
 
-    function setOpen(open) {
-      if (open) {
-        window.dispatchEvent(new Event('xyallia:close-notifications'));
+    let activeMode = 'chat';
+    let isHovering = false;
+    let celebrateTimer = null;
+    let isCelebrating = false;
+    let perfPose = 'listening-idle';
+    let perfMessage = '';
+    let bubbleDismissed = sessionStorage.getItem('xyallia-bubble-dismissed') === '1';
+
+    function updateMascotPose() {
+      let pose = perfPose;
+      if (isCelebrating) pose = 'celebrating';
+      else if (isHovering || !panel.hidden) pose = 'thinking';
+      const nextSrc = '/owlbo/' + pose + '.png';
+      if (mascotImg && !mascotImg.src.endsWith(nextSrc)) {
+        mascotImg.src = nextSrc;
       }
+      fab.classList.toggle('is-celebrating', isCelebrating);
+      if (!panel.hidden) {
+        bubble.hidden = true;
+      } else if (isCelebrating) {
+        bubble.hidden = false;
+      } else if (perfMessage && !bubbleDismissed) {
+        bubbleTextEl.textContent = perfMessage;
+        bubble.hidden = false;
+      } else {
+        bubble.hidden = true;
+      }
+    }
+
+    function applyDashboardEval(d) {
+      if (!d || typeof d !== 'object') return;
+      const m30 = (d.missed && (d.missed['30'] || d.missed['7'])) || {};
+      const sRate = Number(m30.studyRate || 0);
+      const gRate = Number(m30.gymRate || 0);
+      const streak = Number(d.streak || 0);
+      const hd = Number(d.stats && d.stats.avgHoursPerDay || 0);
+      const goals = Array.isArray(d.goals) ? d.goals : [];
+      const avgGoal = goals.length
+        ? goals.reduce((acc, g) => acc + Number(g.progress || 0), 0) / goals.length
+        : 0;
+      const isHigh = sRate > 50 || gRate > 50 || streak >= 3 || avgGoal >= 50 || hd >= 1.5;
+      if (isHigh) {
+        perfPose = 'excited';
+        perfMessage = streak >= 3
+          ? 'Bạn đang học rất chăm đấy! Chuỗi ' + streak + ' ngày ⭐'
+          : 'Bạn đang học rất chăm đấy! ⭐';
+      } else {
+        perfPose = 'listening-idle';
+        perfMessage = goals.length
+          ? 'Khởi động nhẹ một mục tiêu hôm nay cùng mình nhé!'
+          : 'Thiết lập mục tiêu hôm nay để bắt đầu nhé!';
+      }
+      updateMascotPose();
+    }
+
+    async function loadInitialEval() {
+      if (window.__xyDashboardData && Array.isArray(window.__xyDashboardData.goals)) {
+        applyDashboardEval(window.__xyDashboardData);
+        return;
+      }
+      try {
+        const tok = new URLSearchParams(location.search).get('token') || '';
+        const ep = tok ? '/api/dashboard?token=' + encodeURIComponent(tok) : '/api/dashboard';
+        const r = await fetch(ep, { credentials: 'same-origin', cache: 'no-store' });
+        if (r.ok) {
+          const data = await r.json();
+          applyDashboardEval(data);
+        }
+      } catch (_) {}
+    }
+
+    function triggerCelebration(detail) {
+      if (celebrateTimer) clearTimeout(celebrateTimer);
+      isCelebrating = true;
+      const msg = (detail && detail.title) ? String(detail.title) : 'Hoàn thành nhiệm vụ xuất sắc! 🎉';
+      bubbleTextEl.textContent = msg;
+      bubble.hidden = !panel.hidden;
+      updateMascotPose();
+      celebrateTimer = setTimeout(() => {
+        isCelebrating = false;
+        updateMascotPose();
+      }, 7000);
+    }
+
+    function switchMode(mode) {
+      activeMode = mode === 'notif' ? 'notif' : 'chat';
+      modeTabBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.mode === activeMode));
+      const isChat = activeMode === 'chat';
+      chatPaneEl.hidden = !isChat;
+      notifPaneEl.hidden = isChat;
+      settingsBtn.hidden = !isChat;
+      clearBtn.hidden = !isChat;
+      subEl.hidden = !isChat;
+      headTitleEl.textContent = isChat ? 'Trợ lý AI cá nhân' : 'Thông báo hoàn thành';
+      if (!isChat) {
+        window.dispatchEvent(new Event('xyallia:notif-tab-opened'));
+      } else {
+        setTimeout(() => inputEl.focus(), 30);
+      }
+    }
+
+    modeTabBtns.forEach((b) => {
+      b.onclick = () => switchMode(b.dataset.mode);
+    });
+
+    bubbleCloseBtn.onclick = (e) => {
+      e.stopPropagation();
+      bubbleDismissed = true;
+      isCelebrating = false;
+      try { sessionStorage.setItem('xyallia-bubble-dismissed', '1'); } catch (_) {}
+      bubble.hidden = true;
+      updateMascotPose();
+    };
+
+    fab.addEventListener('mouseenter', () => {
+      isHovering = true;
+      updateMascotPose();
+    });
+    fab.addEventListener('mouseleave', () => {
+      isHovering = false;
+      updateMascotPose();
+    });
+
+    window.addEventListener('xyallia:dashboard-data', (e) => {
+      if (e && e.detail) applyDashboardEval(e.detail);
+    });
+    window.addEventListener('xyallia:mascot-celebrate', (e) => {
+      triggerCelebration(e && e.detail ? e.detail : null);
+    });
+    window.addEventListener('xyallia:notif-count', (e) => {
+      const cnt = Number(e && e.detail && e.detail.count) || 0;
+      const txt = cnt > 99 ? '99+' : String(cnt);
+      if (cnt > 0) {
+        mascotBadge.textContent = txt;
+        mascotBadge.hidden = false;
+        tabNotifCountEl.textContent = txt;
+        tabNotifCountEl.hidden = false;
+      } else {
+        mascotBadge.hidden = true;
+        tabNotifCountEl.hidden = true;
+      }
+    });
+
+    function setOpen(open) {
       panel.hidden = !open;
       fab.setAttribute('aria-expanded', String(open));
+      updateMascotPose();
       if (open) {
         syncHeader();
-        renderMessages();
-        fetchLiveModels(false);
-        setTimeout(() => inputEl.focus(), 40);
+        if (activeMode === 'chat') {
+          renderMessages();
+          fetchLiveModels(false);
+          setTimeout(() => inputEl.focus(), 40);
+        } else {
+          window.dispatchEvent(new Event('xyallia:notif-tab-opened'));
+        }
       }
     }
 
@@ -637,6 +818,7 @@
     });
 
     syncHeader();
+    loadInitialEval();
   }
 
   if (document.readyState === 'loading') {

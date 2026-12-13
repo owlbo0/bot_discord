@@ -90,6 +90,21 @@
   text-align: center;
 }
 
+.gacha-panel-title-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.gacha-head-mascot {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.14));
+}
+
 .gacha-panel-head h2 {
   margin: 0;
   font-size: 15.5px;
