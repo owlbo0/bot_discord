@@ -1257,18 +1257,19 @@
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-left-dock {
     top: auto;
-    bottom: 8px;
-    left: 64px;
+    bottom: 12px;
+    left: 82px;
     transform: none;
     flex-direction: row;
     z-index: 20;
-    opacity: 0.94;
+    opacity: 0;
     pointer-events: auto;
+    transition: opacity 0.22s ease;
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .pomo-card {
     top: auto;
-    bottom: 64px;
-    left: 16px;
+    bottom: 68px;
+    left: 82px;
     z-index: 25;
   }
   html.study-cinema-fullscreen .study-note-overlay {
@@ -1276,21 +1277,33 @@
     z-index: 26;
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-yt-controls {
-    top: 14px;
+    top: 12px;
     bottom: auto;
-    right: 14px;
+    right: 118px;
     transform: none;
     flex-direction: row;
     z-index: 20;
-    opacity: 0.88;
+    opacity: 0;
     pointer-events: auto;
+    transition: opacity 0.22s ease;
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-settings-menu {
-    top: 64px;
+    top: 62px;
     bottom: auto;
-    right: 14px;
+    right: 118px;
     transform: none;
     z-index: 24;
+  }
+  html.study-cinema-fullscreen .study-stage.has-youtube.controls-visible .study-left-dock,
+  html.study-cinema-fullscreen .study-stage.has-youtube.controls-visible .study-yt-controls,
+  html.study-cinema-fullscreen .study-stage.has-youtube .study-left-dock:hover,
+  html.study-cinema-fullscreen .study-stage.has-youtube .study-left-dock:focus-within,
+  html.study-cinema-fullscreen .study-stage.has-youtube .study-yt-controls:hover,
+  html.study-cinema-fullscreen .study-stage.has-youtube .study-yt-controls:focus-within,
+  html.study-cinema-fullscreen .study-stage.has-youtube:has(.pomo-card:not([hidden])) .study-left-dock,
+  html.study-cinema-fullscreen .study-stage.has-youtube:has(.study-note-overlay:not([hidden])) .study-left-dock,
+  html.study-cinema-fullscreen .study-stage.has-youtube:has(.study-settings-menu:not([hidden])) .study-yt-controls {
+    opacity: 1;
   }
   @media (max-width: 720px) {
     .study-stage { min-height: 220px; }
@@ -2074,22 +2087,29 @@ function initStudyPage() {
     }
   }
 
+  function isDockPanelOpen() {
+    const settingsOpen = Boolean(settingsMenu && !settingsMenu.hidden);
+    const pomoOpen = Boolean(pomoCard && !pomoCard.hidden);
+    const noteOpen = Boolean(studyNoteOverlay && !studyNoteOverlay.hidden);
+    return settingsOpen || pomoOpen || noteOpen;
+  }
+
   function hideControlsNow() {
     if (idleTimer && typeof clearTimeout === 'function') {
       clearTimeout(idleTimer);
       idleTimer = null;
     }
-    if (settingsMenu && !settingsMenu.hidden) return;
+    if (isDockPanelOpen()) return;
     if (stageEl && stageEl.classList) stageEl.classList.remove('controls-visible');
   }
 
-  function scheduleAutoHide(delayMs = 2200) {
+  function scheduleAutoHide(delayMs = 2600) {
     if (!stageEl || typeof setTimeout !== 'function') return;
     if (idleTimer && typeof clearTimeout === 'function') clearTimeout(idleTimer);
     if (stageEl.classList) stageEl.classList.add('controls-visible');
-    if (settingsMenu && !settingsMenu.hidden) return;
+    if (isDockPanelOpen()) return;
     idleTimer = setTimeout(() => {
-      if (settingsMenu && !settingsMenu.hidden) return;
+      if (isDockPanelOpen()) return;
       if (stageEl.classList) stageEl.classList.remove('controls-visible');
     }, delayMs);
   }
@@ -2759,11 +2779,21 @@ function initStudyPage() {
   }
 
   if (stageEl && typeof stageEl.addEventListener === 'function') {
-    stageEl.addEventListener('mousemove', () => scheduleAutoHide(2200));
-    stageEl.addEventListener('mouseenter', () => scheduleAutoHide(2200));
+    stageEl.addEventListener('mousemove', () => scheduleAutoHide(2600));
+    stageEl.addEventListener('mouseenter', () => scheduleAutoHide(2600));
     stageEl.addEventListener('mouseleave', () => hideControlsNow());
     stageEl.addEventListener('touchstart', () => scheduleAutoHide(2600), { passive: true });
   }
+  [leftDockEl, ytControlsEl].forEach((el) => {
+    if (!el || typeof el.addEventListener !== 'function') return;
+    el.addEventListener('mouseenter', () => scheduleAutoHide(2600));
+    el.addEventListener('mousemove', () => scheduleAutoHide(2600));
+  });
+  window.addEventListener('blur', () => {
+    if (youtubeFrameEl && document.activeElement === youtubeFrameEl) {
+      scheduleAutoHide(2600);
+    }
+  });
 
   const onFsChange = () => {
     const root = document.documentElement;
