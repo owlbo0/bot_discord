@@ -351,6 +351,28 @@
     let history = readHistory();
     let busy = false;
     let loadingModels = false;
+    let demoStatus = { checked: false, available: false, remaining: 0, limit: 15 };
+
+    function demoApiUrl(path) {
+      const tok = new URLSearchParams(location.search).get('token') || '';
+      return tok ? path + '?token=' + encodeURIComponent(tok) : path;
+    }
+
+    async function fetchDemoStatus() {
+      try {
+        const res = await fetch(demoApiUrl('/api/ai/demo-status'), { credentials: 'same-origin', cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        demoStatus = {
+          checked: true,
+          available: Boolean(data.available),
+          remaining: Number(data.remaining) || 0,
+          limit: Number(data.limit) || 15
+        };
+        syncHeader();
+        if (!panel.hidden && activeMode === 'chat') renderMessages();
+      } catch (_) {}
+    }
 
     function openSettingsModal() {
       let targetDoc = document;
@@ -483,6 +505,8 @@
         quotaTextEl.textContent = u.limitRequests != null
           ? 'Còn: ' + u.remainingRequests + '/' + u.limitRequests + ' lượt'
           : 'Còn: ' + u.remainingRequests + ' lượt';
+      } else if (!readConfig().apiKey && demoStatus.available) {
+        quotaTextEl.textContent = 'Demo hôm nay: ' + demoStatus.remaining + '/' + demoStatus.limit + ' lượt';
       } else if (u.lastPrompt || u.lastCompletion) {
         quotaTextEl.textContent = 'Vừa gửi: ' + u.lastPrompt + ' in / ' + u.lastCompletion + ' out';
       } else {
@@ -493,10 +517,15 @@
     function syncHeader() {
       const cfg = readConfig();
       const hasKey = Boolean(cfg.apiKey);
-      fab.classList.toggle('has-key', hasKey);
+      fab.classList.toggle('has-key', hasKey || demoStatus.available);
       modelBarEl.hidden = !hasKey;
       if (!hasKey) {
-        subEl.textContent = 'Chưa nhập API Key riêng';
+        if (demoStatus.available) {
+          subEl.textContent = 'Chế độ Demo miễn phí · Còn ' + demoStatus.remaining + '/' + demoStatus.limit + ' lượt';
+        } else {
+          subEl.textContent = 'Chưa nhập API Key riêng';
+          if (!demoStatus.checked) fetchDemoStatus();
+        }
         syncUsageBar();
         return;
       }
@@ -510,7 +539,7 @@
     function renderMessages() {
       const cfg = readConfig();
       bodyEl.innerHTML = '';
-      if (!cfg.apiKey) {
+      if (!cfg.apiKey && !demoStatus.available) {
         const box = document.createElement('div');
         box.className = 'xy-ai-empty';
         box.innerHTML =
@@ -524,9 +553,15 @@
       if (!history.length) {
         const box = document.createElement('div');
         box.className = 'xy-ai-empty';
-        box.innerHTML =
-          '<strong>AI cá nhân đã sẵn sàng</strong>' +
-          'Bạn có thể đổi model ở thanh trên và xem token + đơn giá ước tính ở thanh dưới.';
+        if (!cfg.apiKey && demoStatus.available) {
+          box.innerHTML =
+            '<strong>AI Demo miễn phí đã sẵn sàng</strong>' +
+            'Bạn được tặng ' + demoStatus.limit + ' lượt hỏi miễn phí mỗi ngày (còn ' + demoStatus.remaining + '/' + demoStatus.limit + ' lượt). Hoặc dán API Key riêng trong Cài đặt để dùng không giới hạn.';
+        } else {
+          box.innerHTML =
+            '<strong>AI cá nhân đã sẵn sàng</strong>' +
+            'Bạn có thể đổi model ở thanh trên và xem token + đơn giá ước tính ở thanh dưới.';
+        }
         bodyEl.append(box);
         return;
       }
@@ -739,6 +774,7 @@
       updateMascotPose();
       if (open) {
         syncHeader();
+        if (!readConfig().apiKey) fetchDemoStatus();
         if (activeMode === 'chat') {
           renderMessages();
           fetchLiveModels(false);
@@ -793,7 +829,7 @@
       e.preventDefault();
       if (busy) return;
       const cfg = readConfig();
-      if (!cfg.apiKey) {
+      if (!cfg.apiKey && !demoStatus.available) {
         openSettingsModal();
         return;
       }
@@ -810,7 +846,7 @@
 
       try {
         const apiMessages = history.filter((m) => m.role === 'user' || m.role === 'assistant');
-        const res = await fetch('/api/ai/chat', {
+        const res = await fetch(demoApiUrl('/api/ai/chat'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -823,9 +859,18 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.reply) {
+          if (data.demoExhausted) {
+            demoStatus.remaining = 0;
+            syncHeader();
+          }
           history.push({ role: 'error', content: data.error || 'Không nhận được phản hồi từ AI.' });
         } else {
-          if (data.provider && data.model) {
+          if (data.demoMode) {
+            demoStatus.available = true;
+            demoStatus.remaining = Number(data.demoRemaining ?? demoStatus.remaining) || 0;
+            demoStatus.limit = Number(data.demoLimit ?? demoStatus.limit) || 15;
+            syncHeader();
+          } else if (data.provider && data.model) {
             const spec = PROVIDERS[data.provider] || PROVIDERS.custom;
             subEl.textContent = spec.label + ' · ' + data.model;
           }

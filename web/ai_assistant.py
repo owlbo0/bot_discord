@@ -9,7 +9,9 @@ plus provider rate-limit headers when present.
 from __future__ import annotations
 
 import logging
+import os
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse
 
@@ -524,7 +526,7 @@ async def _run_user_completion(
     base_url_override: str = "",
     system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     max_tokens: int = 1200,
-    timeout_seconds: float = 35.0,
+    timeout_seconds: float = 55.0,
 ) -> tuple[str, str, str, dict[str, int], dict[str, Any]]:
     clean_base = _normalize_base_url(base_url_override) if base_url_override.strip() else ""
     primary_name = _detect_provider(requested_provider, api_key, clean_base)
@@ -572,9 +574,77 @@ def _friendly_error(exc: Exception, provider_name: str = "") -> tuple[int, str]:
     return 502, f"Không thể kết nối tới {label}. Hãy kiểm tra mạng hoặc API Key."
 
 
+def _demo_daily_limit() -> int:
+    try:
+        val = int(os.getenv("DEMO_AI_DAILY_LIMIT") or "15")
+    except ValueError:
+        val = 15
+    return max(1, min(200, val))
+
+
+def _demo_today_str() -> str:
+    return datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+
+
+_DEMO_QUOTA_USAGE: dict[str, tuple[str, int]] = {}
+
+
+def _get_demo_quota(uid: Any) -> tuple[int, int, int]:
+    limit = _demo_daily_limit()
+    today = _demo_today_str()
+    key = str(uid)
+    rec = _DEMO_QUOTA_USAGE.get(key)
+    used = rec[1] if rec and rec[0] == today else 0
+    remaining = max(0, limit - used)
+    return used, remaining, limit
+
+
+def _consume_demo_quota(uid: Any) -> tuple[int, int]:
+    limit = _demo_daily_limit()
+    today = _demo_today_str()
+    key = str(uid)
+    rec = _DEMO_QUOTA_USAGE.get(key)
+    used = (rec[1] if rec and rec[0] == today else 0) + 1
+    _DEMO_QUOTA_USAGE[key] = (today, used)
+    return max(0, limit - used), limit
+
+
+def _demo_provider_candidates() -> list[tuple[str, str, str]]:
+    candidates: list[tuple[str, str, str]] = []
+    demo_primary = (os.getenv("DEMO_AI_API_KEY") or "").strip()
+    demo_model = (os.getenv("DEMO_AI_MODEL") or "").strip()
+    if demo_primary:
+        candidates.append((_detect_provider("", demo_primary), demo_primary, demo_model))
+    gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if gemini_key and gemini_key != demo_primary:
+        candidates.append(("gemini", gemini_key, demo_model or "gemini-flash-lite-latest"))
+    groq_key = (os.getenv("DEMO_GROQ_API_KEY") or os.getenv("GROQ_API_KEY") or "").strip()
+    if groq_key and groq_key != demo_primary:
+        candidates.append(("groq", groq_key, ""))
+    openrouter_key = (os.getenv("DEMO_OPENROUTER_API_KEY") or os.getenv("OPENROUTER_API_KEY") or "").strip()
+    if openrouter_key and openrouter_key != demo_primary:
+        candidates.append(("openrouter", openrouter_key, ""))
+    return candidates
+
+
 def install(app: web.Application, owner: Any) -> None:
+    async def api_ai_demo_status(request: web.Request) -> web.Response:
+        uid = owner._request_user(request)
+        if not uid:
+            return web.json_response({"error": "Chưa đăng nhập phiên web."}, status=401)
+        candidates = _demo_provider_candidates()
+        _, remaining, limit = _get_demo_quota(uid)
+        return web.json_response(
+            {
+                "available": bool(candidates),
+                "remaining": remaining if candidates else 0,
+                "limit": limit,
+            }
+        )
+
     async def api_ai_chat(request: web.Request) -> web.Response:
-        if not owner._request_user(request):
+        uid = owner._request_user(request)
+        if not uid:
             return web.json_response({"error": "Chưa đăng nhập phiên web."}, status=401)
         try:
             body = await request.json()
@@ -582,17 +652,64 @@ def install(app: web.Application, owner: Any) -> None:
             return web.json_response({"error": "Dữ liệu gửi lên không hợp lệ."}, status=400)
 
         api_key = str(body.get("apiKey") or "").strip()
-        if not api_key:
-            return web.json_response(
-                {"error": "Bạn chưa nhập API Key cá nhân. Hãy mở Cài đặt để nhập key của riêng bạn."},
-                status=400,
-            )
         if len(api_key) > 300:
             return web.json_response({"error": "API Key quá dài hoặc không hợp lệ."}, status=400)
 
         messages = _sanitize_messages(body.get("messages"))
         if not messages or messages[-1]["role"] != "user":
             return web.json_response({"error": "Hãy nhập nội dung tin nhắn."}, status=400)
+
+        if not api_key:
+            candidates = _demo_provider_candidates()
+            if not candidates:
+                return web.json_response(
+                    {"error": "Bạn chưa nhập API Key cá nhân. Hãy mở Cài đặt để nhập key của riêng bạn."},
+                    status=400,
+                )
+            _, remaining, limit = _get_demo_quota(uid)
+            if remaining <= 0:
+                return web.json_response(
+                    {
+                        "error": f"Bạn đã dùng hết {limit} lượt AI Demo miễn phí hôm nay. Hãy dán API Key cá nhân trong Cài đặt để dùng tiếp không giới hạn.",
+                        "demoExhausted": True,
+                        "demoRemaining": 0,
+                        "demoLimit": limit,
+                    },
+                    status=429,
+                )
+
+            last_exc: Exception | None = None
+            last_provider = candidates[0][0]
+            for prov_name, prov_key, prov_model in candidates:
+                last_provider = prov_name
+                try:
+                    reply, used_provider, used_model, usage, rate_limit = await _run_user_completion(
+                        prov_name,
+                        prov_key,
+                        messages,
+                        model_override=prov_model,
+                        timeout_seconds=55.0,
+                    )
+                    new_remaining, limit = _consume_demo_quota(uid)
+                    return web.json_response(
+                        {
+                            "reply": reply,
+                            "provider": used_provider,
+                            "model": used_model,
+                            "usage": usage,
+                            "rateLimit": rate_limit,
+                            "demoMode": True,
+                            "demoRemaining": new_remaining,
+                            "demoLimit": limit,
+                        }
+                    )
+                except Exception as exc:
+                    last_exc = exc
+                    logger.info("Demo AI chat fallback (%s failed): %s", prov_name, exc)
+                    continue
+
+            status, msg = _friendly_error(last_exc or RuntimeError("Demo AI unavailable"), last_provider)
+            return web.json_response({"error": msg, "demoMode": True}, status=status)
 
         detected = _detect_provider(str(body.get("provider") or ""), api_key, str(body.get("baseUrl") or "").strip())
         try:
@@ -639,7 +756,7 @@ def install(app: web.Application, owner: Any) -> None:
                 base_url_override=str(body.get("baseUrl") or ""),
                 system_prompt="Trả lời ngắn gọn: OK",
                 max_tokens=256,
-                timeout_seconds=25.0,
+                timeout_seconds=35.0,
             )
             return web.json_response({"ok": True, "provider": used_provider, "model": used_model})
         except Exception as exc:
@@ -684,6 +801,7 @@ def install(app: web.Application, owner: Any) -> None:
             }
         )
 
+    app.router.add_get("/api/ai/demo-status", api_ai_demo_status)
     app.router.add_post("/api/ai/chat", api_ai_chat)
     app.router.add_post("/api/ai/test", api_ai_test)
     app.router.add_post("/api/ai/models", api_ai_models)
