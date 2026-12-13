@@ -547,6 +547,7 @@ class Dashboard(commands.Cog):
                 return _static_text_response(request, filename, content_type)
             app.router.add_get('/'+name, asset)
         app.router.add_get("/", self.handle_dashboard)
+        app.router.add_get("/demo", self.handle_demo)
         app.router.add_get("/dashboard", self.handle_dashboard)
         app.router.add_get("/guide", self.handle_guide)
         app.router.add_get("/streak", self.handle_streak)
@@ -967,6 +968,50 @@ class Dashboard(commands.Cog):
         return web.Response(text=html, content_type="text/html", headers={
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
         })
+
+    async def handle_demo(self, request: web.Request):
+        demo_uid = "900000000000000001"
+        today = local_now().date()
+        joined = (today - timedelta(days=6)).isoformat()
+        async with connection() as db:
+            exists = await db.execute_fetchall("SELECT 1 FROM users WHERE discord_id=?", (demo_uid,))
+            if not exists:
+                await db.execute(
+                    "INSERT INTO users(discord_id, username, current_streak, max_streak, streak_freeze_available, is_active, joined_at) "
+                    "VALUES(?,?,?,?,?,0,?)",
+                    (demo_uid, "Demo Guest", 5, 12, 1, joined),
+                )
+                for cat, val in (("study", "2h"), ("gym", "45m"), ("meal", "3 bữa"), ("drink", "2L"), ("sleep", "8h")):
+                    await db.execute(
+                        "INSERT OR IGNORE INTO user_targets(discord_id, category_name, target_value, target_date) VALUES(?,?,?,'')",
+                        (demo_uid, cat, val),
+                    )
+                for offset, study_sec, gym_sec in ((5, 6400, 2700), (4, 7200, 2700), (3, 5400, 1800), (2, 7500, 2800), (1, 7200, 2700), (0, 3900, 1500)):
+                    d_str = (today - timedelta(days=offset)).isoformat()
+                    await db.execute(
+                        "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
+                        (demo_uid, "study", d_str, study_sec, 7200),
+                    )
+                    await db.execute(
+                        "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
+                        (demo_uid, "gym", d_str, gym_sec, 2700),
+                    )
+                    if offset > 0:
+                        await db.execute(
+                            "INSERT OR IGNORE INTO daily_completion(discord_id, calendar_date, all_tasks_done) VALUES(?,?,1)",
+                            (demo_uid, d_str),
+                        )
+                        for cat in ("study", "gym", "meal", "drink", "sleep"):
+                            await db.execute(
+                                "INSERT OR IGNORE INTO daily_target_completion(discord_id, category_name, calendar_date, done) VALUES(?,?,?,1)",
+                                (demo_uid, cat, d_str),
+                            )
+                await db.commit()
+        tok = create_token(int(demo_uid), lifetime=3600)
+        raise web.HTTPSeeOther(
+            f"/dashboard?token={quote(tok)}",
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        )
 
     async def _async_page_view(self, user_id: int, selected: str = "dashboard") -> discord.ui.View:
         return await async_create_page_view(user_id, only="dashboard")
