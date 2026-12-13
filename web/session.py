@@ -15,7 +15,7 @@ import db.database as database
 COOKIE = 'xyallia_web'
 SESSION_TTL = 30 * 24 * 60 * 60
 SESSION_CACHE_TTL = 30.0
-PAGE_PATHS = frozenset('/'+name for name in ('dashboard','streak','calendar','record','meal','guide','note','battle-gym','pet','study','notepad','translate'))
+PAGE_PATHS = frozenset({'/'} | {'/'+name for name in ('dashboard','streak','calendar','record','meal','guide','note','battle-gym','pet','study','notepad','translate')})
 IDENTITY = 'dashboard_session_user'
 _SESSION_CACHE: dict[tuple[str, str], tuple[str, int, float]] = {}
 
