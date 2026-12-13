@@ -553,6 +553,9 @@
     let isHovering = false;
     let celebrateTimer = null;
     let isCelebrating = false;
+    let customNoticeTimer = null;
+    let customNoticeText = '';
+    let customNoticePose = '';
     let perfPose = 'listening-idle';
     let perfMessage = '';
     let bubbleDismissed = sessionStorage.getItem('xyallia-bubble-dismissed') === '1';
@@ -560,6 +563,7 @@
     function updateMascotPose() {
       let pose = perfPose;
       if (isCelebrating) pose = 'celebrating';
+      else if (customNoticeText && customNoticePose) pose = customNoticePose;
       else if (isHovering) pose = 'surprised';
       else if (!panel.hidden) pose = 'thinking';
       const nextSrc = '/owlbo/' + pose + '.png';
@@ -570,6 +574,9 @@
       if (!panel.hidden) {
         bubble.hidden = true;
       } else if (isCelebrating) {
+        bubble.hidden = false;
+      } else if (customNoticeText) {
+        bubbleTextEl.textContent = customNoticeText;
         bubble.hidden = false;
       } else if (perfMessage && !bubbleDismissed) {
         bubbleTextEl.textContent = perfMessage;
@@ -621,6 +628,22 @@
       } catch (_) {}
     }
 
+    function triggerMascotNotice(detail) {
+      const msg = detail && detail.message ? String(detail.message).trim() : '';
+      if (!msg) return;
+      if (customNoticeTimer) clearTimeout(customNoticeTimer);
+      customNoticeText = msg;
+      const allowedPoses = ['surprised', 'thinking', 'celebrating', 'excited', 'listening-idle'];
+      customNoticePose = allowedPoses.includes(detail.pose) ? detail.pose : 'surprised';
+      const dur = Math.max(3000, Math.min(20000, Number(detail.durationMs) || 9500));
+      updateMascotPose();
+      customNoticeTimer = setTimeout(() => {
+        customNoticeText = '';
+        customNoticePose = '';
+        updateMascotPose();
+      }, dur);
+    }
+
     function triggerCelebration(detail) {
       if (celebrateTimer) clearTimeout(celebrateTimer);
       isCelebrating = true;
@@ -659,6 +682,9 @@
       e.stopPropagation();
       bubbleDismissed = true;
       isCelebrating = false;
+      customNoticeText = '';
+      customNoticePose = '';
+      if (customNoticeTimer) { clearTimeout(customNoticeTimer); customNoticeTimer = null; }
       try { sessionStorage.setItem('xyallia-bubble-dismissed', '1'); } catch (_) {}
       bubble.hidden = true;
       updateMascotPose();
@@ -679,6 +705,8 @@
     window.addEventListener('message', (e) => {
       if (e.origin === location.origin && e.data && e.data.type === 'xyallia-dashboard-data' && e.data.detail) {
         applyDashboardEval(e.data.detail);
+      } else if (e.origin === location.origin && e.data && e.data.type === 'xyallia-mascot-say' && e.data.detail) {
+        triggerMascotNotice(e.data.detail);
       }
     });
     ['surprised', 'thinking', 'celebrating', 'excited', 'listening-idle'].forEach((name) => {
@@ -687,6 +715,9 @@
     });
     window.addEventListener('xyallia:mascot-celebrate', (e) => {
       triggerCelebration(e && e.detail ? e.detail : null);
+    });
+    window.addEventListener('xyallia:mascot-say', (e) => {
+      triggerMascotNotice(e && e.detail ? e.detail : null);
     });
     window.addEventListener('xyallia:notif-count', (e) => {
       const cnt = Number(e && e.detail && e.detail.count) || 0;

@@ -471,6 +471,8 @@ def install_note(app, dashboard):
                     prev_done = int(prev_rows[0]['done'])
                     await db.execute('UPDATE note_tasks SET done=? WHERE discord_id=? AND id=?',
                                      (int(body['done']),uid,tid))
+                    await db.execute("INSERT OR IGNORE INTO note_task_details VALUES(?,?,?,'','','','','')",
+                                     (uid,tid,'done' if body['done'] else 'todo'))
                     await db.execute('UPDATE note_task_details SET status=? WHERE discord_id=? AND id=?',
                                      ('done' if body['done'] else 'todo',uid,tid))
                     if not prev_done and body['done']:

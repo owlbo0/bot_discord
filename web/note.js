@@ -255,7 +255,23 @@
     const resolved=color||data.preferences?.status?.[tone]?.color||data.preferences?.priority?.[tone]?.color;
     if(resolved)applyColor(chip,resolved);
     return chip}
-  function card(t){const box=node('article','','note-task'),tags=node('div','','note-tags'),heading=title(t);box.append(heading);
+  function quickDoneButton(t){
+    const isDone=Boolean(t.done||t.status==='done');
+    const btn=node('button','','note-quick-done'+(isDone?' is-done':''));
+    btn.type='button';
+    btn.disabled=busy;
+    btn.setAttribute('aria-pressed',String(isDone));
+    btn.title=tr(isDone?'Bỏ đánh dấu hoàn thành':'Đánh dấu hoàn thành nhanh');
+    btn.setAttribute('aria-label',btn.title+': '+t.title);
+    btn.innerHTML=isDone?'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 8.5 6.8 11.5 12.5 4.5"></polyline></svg>':'';
+    btn.onclick=async e=>{
+      e.stopPropagation();
+      btn.disabled=true;
+      await save({action:'check',id:t.id,done:!isDone});
+    };
+    return btn;
+  }
+  function card(t){const box=node('article','','note-task'),head=node('div','','note-task-head'),tags=node('div','','note-tags'),heading=title(t);head.append(quickDoneButton(t),heading);box.append(head);
     box.onclick=e=>{if(!e.target.closest('button,input,label'))open(t)};
     box.dataset.task=t.id;
     tags.append(inlineValue(t,'priority'),inlineValue(t,'status'),inlineValue(t,'assignee'));

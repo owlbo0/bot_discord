@@ -1256,25 +1256,41 @@
     right: 16px;
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-left-dock {
-    top: 50%;
-    left: 12px;
-    transform: translateY(-50%);
-    flex-direction: column;
+    top: auto;
+    bottom: 8px;
+    left: 64px;
+    transform: none;
+    flex-direction: row;
+    z-index: 20;
+    opacity: 0.94;
+    pointer-events: auto;
+  }
+  html.study-cinema-fullscreen .study-stage.has-youtube .pomo-card {
+    top: auto;
+    bottom: 64px;
+    left: 16px;
+    z-index: 25;
+  }
+  html.study-cinema-fullscreen .study-note-overlay {
+    inset: 16px 16px 68px 16px;
+    z-index: 26;
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-yt-controls {
-    top: 50%;
+    top: 14px;
     bottom: auto;
-    right: 12px;
-    transform: translateY(-50%);
-    flex-direction: column;
-    opacity: 0.86;
+    right: 14px;
+    transform: none;
+    flex-direction: row;
+    z-index: 20;
+    opacity: 0.88;
     pointer-events: auto;
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-settings-menu {
-    top: 50%;
+    top: 64px;
     bottom: auto;
-    right: 68px;
-    transform: translateY(-50%);
+    right: 14px;
+    transform: none;
+    z-index: 24;
   }
   @media (max-width: 720px) {
     .study-stage { min-height: 220px; }
@@ -1293,7 +1309,7 @@
   <div id="studyBackdrop" class="study-bg-backdrop"></div>
   <img id="studyCustomImage" class="study-bg-image" alt="Nền Study With Me" hidden>
   <video id="studyVideo" class="study-bg-video" muted loop playsinline preload="metadata" hidden></video>
-  <iframe id="studyYoutubeFrame" class="study-bg-iframe" title="Video Study With Me" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
+  <iframe id="studyYoutubeFrame" class="study-bg-iframe" title="Video Study With Me" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
   <canvas id="studySceneCanvas" class="study-bg-canvas" aria-hidden="true"></canvas>
 
   <!-- Top-Left Dock: Pomodoro Toggle -->
@@ -2237,13 +2253,14 @@ function initStudyPage() {
     }
 
     if (youtubeFrameEl) {
-      const showYt = customIsYt && !lowGpu && !document.hidden;
+      const keepYtOnBreak = customIsYt && isPomoBreakActive();
+      const showYt = customIsYt && !lowGpu && (!document.hidden || keepYtOnBreak);
       if (stageEl && stageEl.classList) {
         stageEl.classList.toggle('has-youtube', Boolean(showYt));
       }
       syncControlDock(Boolean(showYt));
       if (showYt) {
-        const ytSrc = `https://www.youtube-nocookie.com/embed/${customMedia.videoId}?autoplay=1&mute=0&loop=1&playlist=${customMedia.videoId}&controls=1&rel=0&playsinline=1`;
+        const ytSrc = `https://www.youtube-nocookie.com/embed/${customMedia.videoId}?autoplay=1&mute=0&loop=1&playlist=${customMedia.videoId}&controls=1&fs=0&rel=0&playsinline=1`;
         if (youtubeFrameEl.getAttribute('src') !== ytSrc) {
           youtubeFrameEl.setAttribute('src', ytSrc);
         }
@@ -2782,14 +2799,44 @@ function initStudyPage() {
     }
   });
 
+  let ytResetOnTabLeave = false;
+  let ytResetWasWork = false;
+
+  function notifyMascotStudy(message, pose = 'surprised', durationMs = 9500) {
+    const detail = { message, pose, durationMs };
+    try {
+      window.dispatchEvent(new CustomEvent('xyallia:mascot-say', { detail }));
+    } catch (_) {}
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'xyallia-mascot-say', detail }, location.origin);
+      }
+    } catch (_) {}
+  }
+
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      if (videoEl && !videoEl.paused) videoEl.pause();
-      if (youtubeFrameEl && youtubeFrameEl.getAttribute('src')) youtubeFrameEl.setAttribute('src', '');
+      const onPomoBreak = isPomoBreakActive();
+      if (!onPomoBreak) {
+        if (videoEl && !videoEl.paused) videoEl.pause();
+        if (youtubeFrameEl && youtubeFrameEl.getAttribute('src')) {
+          ytResetOnTabLeave = true;
+          ytResetWasWork = isPomoWorkActive();
+          youtubeFrameEl.setAttribute('src', '');
+        }
+        pomoHideAndPause();
+      }
       stopCanvasLoop();
-      pomoHideAndPause();
     } else {
       syncSceneMedia();
+      if (ytResetOnTabLeave && customMedia && customMedia.kind === 'youtube') {
+        ytResetOnTabLeave = false;
+        const msg = ytResetWasWork
+          ? tr('Bạn vừa rời tab trong giờ tập trung Pomodoro nên video đã bị reset! Hãy tập trung xem hết video, chỉ rời tab khi vào khoảng nghỉ nhé.')
+          : tr('Bạn vừa rời tab khi video đang chạy nên phải xem lại từ đầu! Hãy tập trung xem hết video hoặc bật Pomodoro và chờ tới khoảng nghỉ nhé.');
+        ytResetWasWork = false;
+        notifyMascotStudy(msg, 'surprised', 10000);
+      }
     }
   });
 
@@ -2904,6 +2951,20 @@ function initStudyPage() {
   let pomoDraftCfg = Object.assign({}, pomo.config);
   let pomoIntervalId = null;
 
+  function currentPomoSegment() {
+    return (pomo && Array.isArray(pomo.schedule) && pomo.schedule[pomo.stepIndex]) || null;
+  }
+
+  function isPomoBreakActive() {
+    const seg = currentPomoSegment();
+    return Boolean(pomo && pomo.running && seg && (seg.type === 'short' || seg.type === 'long'));
+  }
+
+  function isPomoWorkActive() {
+    const seg = currentPomoSegment();
+    return Boolean(pomo && pomo.running && seg && seg.type === 'work');
+  }
+
   function persistPomoState() {
     try {
       localStorage.setItem(POMO_STORAGE_KEY, JSON.stringify({
@@ -3007,7 +3068,7 @@ function initStudyPage() {
     const finishedSeg = pomo.schedule[pomo.stepIndex];
     const finishedNum = pomo.stepIndex + 1;
     const totalSegs = pomo.schedule.length;
-    if (finishedSeg && finishedSeg.type === 'focus' && typeof window.xyalliaNotify === 'function') {
+    if (finishedSeg && (finishedSeg.type === 'work' || finishedSeg.type === 'focus') && typeof window.xyalliaNotify === 'function') {
       const mins = Math.max(1, Math.round((finishedSeg.duration || 0) / 60));
       window.xyalliaNotify({
         kind: 'pomo',
@@ -3017,15 +3078,47 @@ function initStudyPage() {
       });
     }
     pomo.stepIndex = (pomo.stepIndex + 1) % pomo.schedule.length;
-    pomo.remainingSec = pomo.schedule[pomo.stepIndex].duration;
+    const nextSeg = pomo.schedule[pomo.stepIndex];
+    pomo.remainingSec = nextSeg.duration;
     persistPomoState();
     renderPomo();
+    if (customMedia && customMedia.kind === 'youtube' && nextSeg) {
+      if (nextSeg.type === 'short' || nextSeg.type === 'long') {
+        notifyMascotStudy(
+          tr('Đã vào khoảng nghỉ Pomodoro! Bạn có thể chuyển tab thoải mái mà video không bị reset nhé.'),
+          'celebrating',
+          8500
+        );
+      } else {
+        notifyMascotStudy(
+          tr('Hết giờ nghỉ rồi! Quay lại tập trung xem video cùng Pomodoro nhé — rời tab lúc này sẽ làm video reset đấy.'),
+          'excited',
+          8500
+        );
+      }
+    }
   }
 
   function startPomo() {
     if (pomo.running) return;
     hidePomoToast();
     pomo.running = true;
+    const seg = currentPomoSegment();
+    if (customMedia && customMedia.kind === 'youtube' && seg) {
+      if (seg.type === 'short' || seg.type === 'long') {
+        notifyMascotStudy(
+          tr('Đang trong khoảng nghỉ Pomodoro! Bạn có thể rời tab mà video không bị reset đâu nhé.'),
+          'celebrating',
+          8000
+        );
+      } else {
+        notifyMascotStudy(
+          tr('Đang vào giờ tập trung Pomodoro! Hãy tập trung xem hết video nhé — chỉ khi vào khoảng nghỉ mới out tab mà không bị reset video.'),
+          'excited',
+          8500
+        );
+      }
+    }
     let lastTickMs = Date.now();
     pomoIntervalId = setInterval(() => {
       const now = Date.now();
