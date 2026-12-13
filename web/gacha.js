@@ -778,11 +778,12 @@
     }, [createItemVisual(item, item.machine === 'gym')]);
 
     const infoBox = el('div', { className: 'gacha-detail-info' });
+    const rName = item.rarityName || 'B';
     const badges = el('div', { className: 'gacha-detail-badges' }, [
       el('span', {
-        className: 'gacha-tag',
-        style: 'background:' + (item.rarityColor || '#4b69ff') + ';color:' + (item.rarity === 5 ? '#181a1f' : '#fff') + ';border-color:transparent;letter-spacing:.04em',
-        textContent: item.rarityName || 'B'
+        className: 'gacha-tag rk-' + rName,
+        style: 'background:' + (item.rarityColor || '#4b69ff') + ';color:' + (item.rarity === 5 ? '#2b2420' : '#fff') + ';border-color:#2b2420;letter-spacing:.04em',
+        textContent: rName
       })
     ]);
 
@@ -874,8 +875,8 @@
       el('div', { className: 'gacha-card-media' }, [
         createItemVisual(item, false),
         el('span', {
-          className: 'gacha-card-rarity-pill',
-          style: item.rarity === 5 ? 'color:#181a1f' : '',
+          className: 'gacha-card-rarity-pill rk-' + (item.rarityName || 'B'),
+          style: item.rarity === 5 ? 'color:#2b2420' : '',
           textContent: item.rarityName || 'B'
         })
       ]),
