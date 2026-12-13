@@ -67,6 +67,7 @@ class GachaWebTests(unittest.IsolatedAsyncioTestCase):
         bdata = await boot.json()
         self.assertGreater(bdata["counts"]["food"], 100)
         self.assertGreater(bdata["counts"]["gym"], 1000)
+        self.assertNotIn("nhau", [m["id"] for m in bdata["mealTypes"]])
 
         # Food 1 meal
         rf1 = await self.web.post(

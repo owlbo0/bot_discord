@@ -72,7 +72,6 @@ MEAL_TYPES: list[dict[str, str]] = [
     {"id": "late_night", "name": "Ăn đêm"},
     {"id": "drink", "name": "Đồ uống"},
     {"id": "snack", "name": "Ăn vặt"},
-    {"id": "nhau", "name": "Món nhậu"},
 ]
 MEAL_TYPE_NAME = {m["id"]: m["name"] for m in MEAL_TYPES}
 

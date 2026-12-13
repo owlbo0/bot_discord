@@ -182,7 +182,7 @@
       },
       meals: {
         all: 'All Meals', breakfast: 'Breakfast', lunch: 'Lunch', dinner: 'Dinner',
-        late: 'Late Night', drink: 'Drinks', snack: 'Snacks', bar: 'Bar & Grill'
+        late: 'Late Night', drink: 'Drinks', snack: 'Snacks'
       },
       muscles: {
         all: 'Random (Full Body)', chest: 'Chest', back: 'Back', 'upper legs': 'Legs',
@@ -272,7 +272,7 @@
       },
       meals: {
         all: '全部餐次', breakfast: '早餐', lunch: '午餐', dinner: '晚餐',
-        late: '夜宵', drink: '饮品', snack: '小吃甜点', bar: '下酒菜'
+        late: '夜宵', drink: '饮品', snack: '小吃甜点'
       },
       muscles: {
         all: '随机（全身）', chest: '胸部', back: '背部', 'upper legs': '腿部',
