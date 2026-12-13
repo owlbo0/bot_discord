@@ -7,9 +7,20 @@ import re
 import unicodedata
 from urllib.parse import unquote
 from db.growth_schema import GROWTH_SCHEMA
+from db.turso_driver import TursoConnection, normalize_turso_url
 
 _env_db_path = os.getenv("DB_PATH", "").strip()
 DB_PATH = Path(_env_db_path).expanduser() if _env_db_path else (Path(__file__).resolve().parents[1] / "db.sqlite")
+_TURSO_LOGGED = False
+
+
+def turso_config() -> tuple[str, str]:
+    """Return normalized (database_url, auth_token) when Turso Cloud is configured."""
+    url = normalize_turso_url(os.getenv("TURSO_DATABASE_URL", ""))
+    token = os.getenv("TURSO_AUTH_TOKEN", "").strip()
+    if url and token:
+        return url, token
+    return "", ""
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -289,6 +300,14 @@ _WAL_INITIALIZED_PATHS: set[str] = set()
 
 
 async def connect():
+    global _TURSO_LOGGED
+    turso_url, turso_token = turso_config()
+    if turso_url and turso_token:
+        if not _TURSO_LOGGED:
+            print(f"[DB] Using Turso Cloud SQLite ({turso_url})")
+            _TURSO_LOGGED = True
+        return TursoConnection(turso_url, turso_token)
+
     db_path = Path(DB_PATH)
     db_path.parent.mkdir(parents=True, exist_ok=True)
     db_key = str(db_path)
@@ -569,6 +588,27 @@ async def search_curated_resources(guild_id: str | int | None, kind: str, query:
         return []
     pattern = f"%{normalized_query}%"
     async with connection() as db:
+        if getattr(db, "is_remote", False):
+            if guild_id:
+                candidates = await db.execute_fetchall(
+                    "SELECT * FROM curated_resources WHERE (guild_id = ? OR guild_id = '0') AND kind = ? ORDER BY id DESC LIMIT 200",
+                    (str(guild_id), kind),
+                )
+            else:
+                candidates = await db.execute_fetchall(
+                    "SELECT * FROM curated_resources WHERE kind = ? ORDER BY id DESC LIMIT 200",
+                    (kind,),
+                )
+            matched: list[dict] = []
+            for row in candidates:
+                item = dict(row)
+                haystacks = (item.get("title", ""), item.get("description", ""), item.get("domain", ""), item.get("url", ""))
+                if any(normalized_query in normalize_resource_search(val) for val in haystacks):
+                    matched.append(item)
+                    if len(matched) >= limit:
+                        break
+            return matched
+
         await db.create_function('resource_search', 1, normalize_resource_search)
         if guild_id:
             rows = await db.execute_fetchall(

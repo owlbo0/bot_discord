@@ -80,6 +80,20 @@ python main.py
 
 ---
 
+## 2.5 Deploy miễn phí trên Railway (Giữ dữ liệu vĩnh viễn với Turso Cloud)
+
+Khi chạy trên Railway gói Free/Trial (không có Persistent Volume trả phí), ổ đĩa của container sẽ bị xóa sạch mỗi lần push code hoặc restart. Để không bị reset mục tiêu, streak và lịch sử học tập:
+
+1. Đăng ký tài khoản miễn phí tại **[Turso](https://turso.tech)** -> **Create Database** -> chọn region gần nhất (ví dụ Singapore/Tokyo).
+2. Lấy **Database URL** (`libsql://...turso.io` hoặc `https://...turso.io`) và tạo **Database Auth Token** (Read & Write).
+3. Vào **Railway -> Service -> Variables** và thêm đủ các biến sau:
+   - `TURSO_DATABASE_URL`: dán URL từ Turso
+   - `TURSO_AUTH_TOKEN`: dán token từ Turso
+   - `DASHBOARD_SECRET`: một chuỗi ngẫu nhiên cố định ≥ 32 ký tự (tránh hết hạn token `/db` cũ sau khi redeploy)
+4. Khi cả `TURSO_DATABASE_URL` và `TURSO_AUTH_TOKEN` được đặt, bot và Web Studio sẽ tự động đồng bộ toàn bộ bảng SQLite qua Turso Cloud thay vì lưu file cục bộ.
+
+---
+
 ## 3. Deploy lên Cloud VPS (Khi thuê máy chủ web & dùng tên miền thật)
 
 Khi chạy công khai trên VPS (Ubuntu 22.04/24.04) với domain thật (ví dụ `https://study.domain.com`), **KHÔNG dùng Quick Tunnel (`start_all.py`)** mà chạy trực tiếp worker + Reverse Proxy HTTPS:
