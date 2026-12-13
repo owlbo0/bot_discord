@@ -57,7 +57,7 @@
     height: 100%;
     border: 0;
     z-index: 1;
-    pointer-events: none;
+    pointer-events: auto;
   }
   .study-bg-canvas {
     position: absolute;
@@ -92,6 +92,23 @@
   .study-yt-controls:has(:focus-visible) {
     opacity: 1;
     pointer-events: auto;
+  }
+  .study-stage.has-youtube .study-yt-controls {
+    top: 12px;
+    bottom: auto;
+    right: 14px;
+    opacity: 0.85;
+    pointer-events: auto;
+  }
+  .study-stage.has-youtube .study-yt-controls:hover,
+  .study-stage.has-youtube.controls-visible .study-yt-controls,
+  .study-stage.has-youtube.menu-open .study-yt-controls {
+    opacity: 1;
+  }
+  .study-stage.has-youtube .study-settings-menu {
+    top: 60px;
+    bottom: auto;
+    right: 14px;
   }
   .study-icon-btn {
     width: 36px;
@@ -1213,6 +1230,16 @@
     bottom: 120px;
     right: 16px;
   }
+  html.study-cinema-fullscreen .study-stage.has-youtube .study-yt-controls {
+    top: 14px;
+    bottom: auto;
+    right: 16px;
+  }
+  html.study-cinema-fullscreen .study-stage.has-youtube .study-settings-menu {
+    top: 62px;
+    bottom: auto;
+    right: 16px;
+  }
   @media (max-width: 720px) {
     .study-stage { min-height: 220px; }
   }
@@ -1230,7 +1257,7 @@
   <div id="studyBackdrop" class="study-bg-backdrop"></div>
   <img id="studyCustomImage" class="study-bg-image" alt="Nền Study With Me" hidden>
   <video id="studyVideo" class="study-bg-video" muted loop playsinline preload="metadata" hidden></video>
-  <iframe id="studyYoutubeFrame" class="study-bg-iframe" title="Video Study With Me" allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
+  <iframe id="studyYoutubeFrame" class="study-bg-iframe" title="Video Study With Me" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" hidden></iframe>
   <canvas id="studySceneCanvas" class="study-bg-canvas" aria-hidden="true"></canvas>
 
   <!-- Top-Left Dock: Pomodoro Toggle -->
@@ -2149,8 +2176,11 @@ function initStudyPage() {
 
     if (youtubeFrameEl) {
       const showYt = customIsYt && !lowGpu && !document.hidden;
+      if (stageEl && stageEl.classList) {
+        stageEl.classList.toggle('has-youtube', Boolean(showYt));
+      }
       if (showYt) {
-        const ytSrc = `https://www.youtube-nocookie.com/embed/${customMedia.videoId}?autoplay=1&mute=0&loop=1&playlist=${customMedia.videoId}&controls=0&modestbranding=1&rel=0&playsinline=1`;
+        const ytSrc = `https://www.youtube-nocookie.com/embed/${customMedia.videoId}?autoplay=1&mute=0&loop=1&playlist=${customMedia.videoId}&controls=1&rel=0&playsinline=1`;
         if (youtubeFrameEl.getAttribute('src') !== ytSrc) {
           youtubeFrameEl.setAttribute('src', ytSrc);
         }
@@ -2159,6 +2189,8 @@ function initStudyPage() {
         if (youtubeFrameEl.getAttribute('src')) youtubeFrameEl.setAttribute('src', '');
         youtubeFrameEl.hidden = true;
       }
+    } else if (stageEl && stageEl.classList) {
+      stageEl.classList.remove('has-youtube');
     }
 
     const activeVideoUrl = customIsVideo ? customMedia.url : (!hasCustom ? scene.videoUrl : '');
