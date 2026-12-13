@@ -87,6 +87,11 @@ MUSCLES: list[dict[str, Any]] = [
     {"id": "cardio", "name": "Cardio", "bodyParts": {"cardio"}},
 ]
 MUSCLE_BY_ID = {m["id"]: m for m in MUSCLES}
+GYM_STYLES: list[dict[str, str]] = [
+    {"id": "all", "name": "Tất cả (Gym & Calisthenics)"},
+    {"id": "calisthenics", "name": "Calisthenics (Body weight)"},
+    {"id": "gym", "name": "Phòng Gym (Tạ & Máy)"},
+]
 BODY_PART_VI = {
     "chest": "Ngực",
     "back": "Lưng",
@@ -251,13 +256,19 @@ def _filter_food(country: str = "all", meal_type: str = "all", query: str = "") 
     return out
 
 
-def _filter_gym(muscle: str = "all", query: str = "") -> list[dict[str, Any]]:
+def _filter_gym(muscle: str = "all", query: str = "", style: str = "all") -> list[dict[str, Any]]:
     items, _ = _load_gym()
     m_def = MUSCLE_BY_ID.get(muscle) or MUSCLE_BY_ID["all"]
     bps = m_def["bodyParts"]
     q = (query or "").strip().lower()
+    st = (style or "all").strip().lower()
     out = []
     for it in items:
+        eq_val = str(it.get("eq") or "").strip().lower()
+        if st == "calisthenics" and eq_val != "body weight":
+            continue
+        if st == "gym" and eq_val == "body weight":
+            continue
         if bps is not None and it.get("bp") not in bps:
             continue
         if q:
@@ -419,6 +430,7 @@ def install_gacha(app: web.Application, dashboard) -> None:
                 "countries": COUNTRIES,
                 "mealTypes": MEAL_TYPES,
                 "muscles": [{"id": m["id"], "name": m["name"]} for m in MUSCLES],
+                "gymStyles": GYM_STYLES,
                 "rarities": RARITY_META,
                 "counts": {"food": len(food_items), "gym": len(gym_items)},
             },
@@ -469,7 +481,10 @@ def install_gacha(app: web.Application, dashboard) -> None:
 
         if machine == "gym":
             muscle = str(body.get("muscle") or "all").strip().lower()
-            pool = _filter_gym(muscle)
+            style = str(body.get("style") or "all").strip().lower()
+            pool = _filter_gym(muscle, style=style)
+            if not pool:
+                pool = _filter_gym("all", style=style)
             if not pool:
                 pool, _ = _load_gym()
             if mode == "multi":
@@ -478,11 +493,12 @@ def install_gacha(app: web.Application, dashboard) -> None:
                 if muscle == "all":
                     spread = ["chest", "back", "legs", "shoulders", "abs"]
                     for idx, m_key in enumerate(spread, start=1):
-                        sub = _filter_gym(m_key)
+                        sub = _filter_gym(m_key, style=style)
                         picked = (
                             _weighted_pick_one(sub, used_g)
                             or _weighted_pick_one(pool, used_g)
                             or _weighted_pick_one(sub, {str(x["id"]) for x in picks_g})
+                            or _weighted_pick_one(pool, {str(x["id"]) for x in picks_g})
                             or _weighted_pick_one(pool)
                         )
                         if picked:
@@ -522,7 +538,8 @@ def install_gacha(app: web.Application, dashboard) -> None:
 
         if machine == "gym":
             muscle = request.query.get("muscle", "all").strip().lower()
-            filtered = _filter_gym(muscle, q)
+            style = request.query.get("style", "all").strip().lower()
+            filtered = _filter_gym(muscle, q, style=style)
             total = len(filtered)
             total_pages = max(1, (total + page_size - 1) // page_size)
             page = min(page, total_pages)

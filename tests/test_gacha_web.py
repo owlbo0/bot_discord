@@ -115,3 +115,21 @@ class GachaWebTests(unittest.IsolatedAsyncioTestCase):
         cdata = await cat.json()
         self.assertEqual(len(cdata["items"]), 12)
         self.assertGreater(cdata["total"], 50)
+
+        # Calisthenics (Body weight) mode roll + catalog filter
+        rcal = await self.web.post(
+            f"/api/gacha/roll?token={tok}",
+            json={"machine": "gym", "mode": "multi", "muscle": "all", "style": "calisthenics"},
+        )
+        self.assertEqual(rcal.status, 200)
+        dcal = await rcal.json()
+        self.assertEqual(len(dcal["items"]), 5)
+        for ex in dcal["items"]:
+            self.assertEqual(ex["equipment"], "body weight")
+            self.assertTrue(ex["gifUrl"].endswith(".gif"))
+
+        cat_cal = await self.web.get(f"/api/gacha/catalog?machine=gym&muscle=all&style=calisthenics&page=1&pageSize=12&token={tok}")
+        self.assertEqual(cat_cal.status, 200)
+        ccal = await cat_cal.json()
+        self.assertEqual(ccal["total"], 325)
+        self.assertTrue(all(x["equipment"] == "body weight" for x in ccal["items"]))

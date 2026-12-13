@@ -76,6 +76,12 @@
       mealWish: 'Mong muốn bữa ăn',
       cuisineWish: 'Ẩm thực quốc gia',
       muscleWish: 'Hôm nay muốn tập gì?',
+      gymStyleWish: 'Chế độ tập',
+      gymStyles: {
+        all: 'Tất cả (Gym & Calisthenics)',
+        calisthenics: 'Calisthenics (Body weight)',
+        gym: 'Phòng Gym (Tạ & Máy)'
+      },
       loadFailTitle: 'Không tải được máy Gacha',
       loadFailSub: 'Vui lòng tải lại trang hoặc dùng /db để mở lại.',
       historyTitle: 'Lịch sử gần đây',
@@ -148,6 +154,12 @@
       mealWish: 'Meal Preference',
       cuisineWish: 'Cuisine / Country',
       muscleWish: 'What to train today?',
+      gymStyleWish: 'Training Mode',
+      gymStyles: {
+        all: 'All (Gym & Calisthenics)',
+        calisthenics: 'Calisthenics (Bodyweight)',
+        gym: 'Gym (Weights & Machines)'
+      },
       loadFailTitle: 'Failed to load Gacha Studio',
       loadFailSub: 'Please reload the page or reopen via /db.',
       historyTitle: 'Recent History',
@@ -232,6 +244,12 @@
       mealWish: '用餐偏好',
       cuisineWish: '国家风味',
       muscleWish: '今天想练什么？',
+      gymStyleWish: '训练方式',
+      gymStyles: {
+        all: '全部（健身房与自重）',
+        calisthenics: 'Calisthenics（自重训练）',
+        gym: '健身房（器械与自由重量）'
+      },
       loadFailTitle: '无法加载扭蛋机',
       loadFailSub: '请刷新页面或使用 /db 重新打开。',
       historyTitle: '最近抽取记录',
@@ -290,6 +308,10 @@
   };
   const tMuscle = (id, fallback) => {
     const map = (I18N[getLang()] && I18N[getLang()].muscles) || {};
+    return map[id] || fallback || id;
+  };
+  const tGymStyle = (id, fallback) => {
+    const map = (I18N[getLang()] && I18N[getLang()].gymStyles) || {};
     return map[id] || fallback || id;
   };
   const tSlot = (slot) => {
@@ -496,6 +518,7 @@
     foodCountry: 'all',
     foodMealType: 'all',
     gymMuscle: 'all',
+    gymStyle: 'all',
     usedFood: readUsed('food'),
     usedGym: readUsed('gym'),
     history: readHistory(),
@@ -713,7 +736,7 @@
     const excludeIds = machine === 'food' ? state.usedFood : state.usedGym;
     const payload = machine === 'food'
       ? { machine: 'food', mode, country: state.foodCountry, mealType: state.foodMealType, excludeIds }
-      : { machine: 'gym', mode, muscle: state.gymMuscle, excludeIds };
+      : { machine: 'gym', mode, muscle: state.gymMuscle, style: state.gymStyle, excludeIds };
 
     const spinFloor = new Promise((res) => setTimeout(res, 1350));
     let rollData = null;
@@ -899,6 +922,7 @@
       country: state.foodCountry,
       mealType: state.foodMealType,
       muscle: state.gymMuscle,
+      style: state.gymStyle,
       page: 1
     };
 
@@ -935,7 +959,18 @@
         return opt;
       }));
       selMu.onchange = () => { cState.muscle = selMu.value; cState.page = 1; loadPage(); };
-      filterRow.push(selMu);
+      const styles = Array.isArray(state.meta.gymStyles) ? state.meta.gymStyles : [
+        { id: 'all', name: 'Tất cả (Gym & Calisthenics)' },
+        { id: 'calisthenics', name: 'Calisthenics (Body weight)' },
+        { id: 'gym', name: 'Phòng Gym (Tạ & Máy)' }
+      ];
+      const selSt = el('select', { className: 'gacha-search-input', 'data-choice': '', 'aria-label': t('gymStyleWish') }, styles.map((s) => {
+        const opt = el('option', { value: s.id, textContent: tGymStyle(s.id, s.name) });
+        if (s.id === cState.style) opt.selected = true;
+        return opt;
+      }));
+      selSt.onchange = () => { cState.style = selSt.value; cState.page = 1; loadPage(); };
+      filterRow.push(selMu, selSt);
     }
 
     const filtersEl = el('div', { className: 'gacha-catalog-filters' }, filterRow);
@@ -997,6 +1032,7 @@
         qs.set('mealType', cState.mealType);
       } else {
         qs.set('muscle', cState.muscle);
+        qs.set('style', cState.style);
       }
       gridEl.innerHTML = '<div class="gacha-sub">' + t('loading') + '</div>';
       try {
@@ -1169,6 +1205,14 @@
     const muscleSel = el('select', { 'data-choice': '', 'aria-label': t('muscleWish'), onchange: (e) => { state.gymMuscle = e.target.value; } },
       state.meta.muscles.map((m) => el('option', { value: m.id, textContent: tMuscle(m.id, m.name), ...(m.id === state.gymMuscle ? { selected: 'selected' } : {}) }))
     );
+    const gymStyles = Array.isArray(state.meta.gymStyles) ? state.meta.gymStyles : [
+      { id: 'all', name: 'Tất cả (Gym & Calisthenics)' },
+      { id: 'calisthenics', name: 'Calisthenics (Body weight)' },
+      { id: 'gym', name: 'Phòng Gym (Tạ & Máy)' }
+    ];
+    const styleSel = el('select', { 'data-choice': '', 'aria-label': t('gymStyleWish'), onchange: (e) => { state.gymStyle = e.target.value; } },
+      gymStyles.map((s) => el('option', { value: s.id, textContent: tGymStyle(s.id, s.name), ...(s.id === state.gymStyle ? { selected: 'selected' } : {}) }))
+    );
 
     const gymBtns = [
       el('button', { type: 'button', className: 'gacha-btn is-main', textContent: t('roll1'), onclick: () => runRoll('gym', 'single') }),
@@ -1193,7 +1237,10 @@
       ]),
       gymStage,
       el('div', { className: 'gacha-wish-box' }, [
-        el('label', { className: 'gacha-field' }, [el('span', { textContent: t('muscleWish') }), muscleSel])
+        el('div', { className: 'gacha-wish-grid' }, [
+          el('label', { className: 'gacha-field' }, [el('span', { textContent: t('muscleWish') }), muscleSel]),
+          el('label', { className: 'gacha-field' }, [el('span', { textContent: t('gymStyleWish') }), styleSel])
+        ])
       ]),
       el('div', { className: 'gacha-btns is-mobile-3' }, gymBtns)
     ]);
