@@ -2,29 +2,13 @@
 
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![discord.py](https://img.shields.io/badge/discord.py-2.4%2B-blue)
-![Extension](https://img.shields.io/badge/Chrome%20Extension-MV3-cyan)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn mở (MIT License)** gồm 2 phần tách biệt nhưng đồng bộ mượt mà:
-1. **Chrome / Edge Extension (`extension/`):** Chạy **độc lập 100%** không cần tài khoản Discord — dịch phụ đề & thuyết minh video (YouTube, Douyin, Bilibili...), bộ đếm Pomodoro, ghi chú nhanh, nhạc nền tập trung. Có tùy chọn gắn Token `/db` để đồng bộ giờ học & Streak về server Discord riêng (BYOS).
-2. **Discord Bot + Web Studio (`main.py`, `cogs/`, `web/`):** Quản lý Streak, Calendar, Study With Me (Dynamic Island + Picture-in-Picture), PDF Reflow & Video Translate Studio, Note & Notepad.
+Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn mở (MIT License)** gồm **Discord Bot + Web Studio (`main.py`, `cogs/`, `web/`)**: quản lý Streak, Calendar, Study With Me (Dynamic Island + Picture-in-Picture), PDF Reflow & Video Translate Studio, Note & Notepad.
 
 ---
 
-## 1. Cài đặt Chrome Extension (Không cần Discord cũng dùng được)
-
-1. Tải mã nguồn về máy (hoặc giải nén bản release).
-2. Mở Chrome / Edge / Brave → gõ vào thanh địa chỉ: `chrome://extensions/`
-3. Bật **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên bên phải.
-4. Nhấn **Load unpacked** (Tải tiện ích đã giải nén) → chọn thư mục `extension/` trong dự án.
-5. Ghim biểu tượng **Xyallia Study** lên thanh công cụ:
-   - Tab **Dịch Video:** Bật phụ đề song ngữ + thuyết minh tiếng Việt (dùng API Key cá nhân lưu cục bộ tại `chrome.storage.local`).
-   - Tab **Pomodoro / Note / Nhạc:** Chạy ngay trên máy, hoàn toàn không liên hệ server ngoài.
-   - *(Tùy chọn)* Tab **Nhạc & Discord → Đồng bộ Discord:** Dán link `/study?token=...` từ lệnh `/db` trên Discord để cộng giờ học về server của bạn.
-
----
-
-## 2. Tạo Bot Discord & Link kéo Bot về Server riêng
+## 1. Tạo Bot Discord & Link kéo Bot về Server riêng
 
 Mỗi chủ cộng đồng tự tạo ứng dụng Bot riêng để nắm toàn quyền token và dữ liệu:
 
@@ -39,7 +23,7 @@ Mỗi chủ cộng đồng tự tạo ứng dụng Bot riêng để nắm toàn 
 
 ---
 
-## 3. Chạy Local Server (Trên máy tính cá nhân)
+## 2. Chạy Local Server (Trên máy tính cá nhân)
 
 Yêu cầu: Python `>= 3.11`, `git`, `ffmpeg` (và `cloudflared` nếu muốn mở link Quick Tunnel cho bạn bè trong server).
 
@@ -69,7 +53,7 @@ python main.py
 
 ---
 
-## 4. Deploy lên Cloud VPS (Khi thuê máy chủ web & dùng tên miền thật)
+## 3. Deploy lên Cloud VPS (Khi thuê máy chủ web & dùng tên miền thật)
 
 Khi chạy công khai trên VPS (Ubuntu 22.04/24.04) với domain thật (ví dụ `https://study.domain.com`), **KHÔNG dùng Quick Tunnel (`start_all.py`)** mà chạy trực tiếp worker + Reverse Proxy HTTPS:
 
@@ -128,9 +112,8 @@ Khởi động lại Caddy: `sudo systemctl reload caddy`. Web lúc này chạy 
 
 ---
 
-## 5. Cấu trúc chính & Giấy phép (MIT)
+## 4. Cấu trúc chính & Giấy phép (MIT)
 
-- `extension/` — Chrome / Edge Extension (Manifest V3).
 - `main.py`, `start_all.py`, `config.py` — Điểm khởi chạy Bot và cấu hình biến môi trường.
 - `cogs/` — Các module Discord cốt lõi (`panel_hub`, `voice_creator`, `reminder_scheduler`, `streak`, `calendar_sync`, `ai_analyst`).
 - `web/` — Web Dashboard, Study Room, Dynamic Island Player, Note/Notepad, Calendar, PDF Reflow & Video Translate Studio.
