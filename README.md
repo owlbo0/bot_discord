@@ -4,7 +4,33 @@
 ![discord.py](https://img.shields.io/badge/discord.py-2.4%2B-blue)
 ![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn mở (MIT License)** gồm **Discord Bot + Web Studio (`main.py`, `cogs/`, `web/`)**: quản lý Streak, Calendar, Study With Me (Dynamic Island + Picture-in-Picture), PDF Reflow & Video Translate Studio, Note & Notepad.
+Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn mở (MIT License)** gồm **Discord Bot + Web Studio (`main.py`, `cogs/`, `web/`)**: quản lý Streak, Calendar, Study With Me (Dynamic Island + Picture-in-Picture), PDF Reflow & Video Translate Studio, Note, Notepad và Gacha Đồ ăn / Bài tập.
+
+---
+
+## Dùng thử nhanh (Live Demo & Bot Cú)
+
+- **Link Demo Web (không cần Discord):** https://botdiscord-production-b763d415.up.railway.app/demo
+  *(Tài khoản mẫu `Demo Guest` với dữ liệu sẵn để trải nghiệm Dashboard, Streak, Calendar, Study, Note, Notepad, Translate và Gacha).*
+- **Link mời Bot Cú vào Server Discord để test:** https://discord.com/oauth2/authorize?client_id=1541906968955064400&permissions=8&integration_type=0&scope=bot+applications.commands
+  - Sau khi mời bot: chủ server gõ `/setup` để tạo nhóm kênh học tập, thành viên gõ `/join` (nếu muốn tham gia bảng Streak) và `/db` để mở web cá nhân.
+
+> **Lưu ý hiệu năng bản dùng thử:** Bot Cú và trang Web Demo hiện đang chạy trên gói **host miễn phí (Railway Free/Trial, tài nguyên giới hạn)** nên có thể bị chậm hoặc lag nếu nhiều người truy cập / quay media cùng một lúc. Để dùng mượt mà và ổn định cho cộng đồng đông người, bạn nên tự host trên VPS riêng theo hướng dẫn bên dưới.
+
+---
+
+## Điểm mạnh & Điểm yếu của dự án
+
+### Điểm mạnh
+- **Trọn bộ All-in-One cho cộng đồng học tập:** Kết hợp Discord Bot (phòng thoại tạm TempVoice, tính giờ Study/Gym, Streak, nhắc lịch) với Web Studio (Dashboard biểu đồ, Calendar, Study With Me Dynamic Island + PiP, Note, Notepad vẽ tay/PDF, Dịch tài liệu AI, Gacha thực đơn & bài tập) trong cùng một codebase Python gọn nhẹ.
+- **Tối ưu chi phí AI (BYOK):** Hỗ trợ người dùng tự nhập API Key cá nhân (Gemini, Groq, OpenRouter, DeepSeek) ngay trên trình duyệt và tự động fallback giữa các provider.
+- **Triển khai cực đơn giản:** Không cần cài PostgreSQL hay Redis — chỉ cần Python 3.11+, `ffmpeg` và một file SQLite (chế độ WAL) hoặc chạy thẳng qua `Dockerfile`.
+
+### Điểm yếu / Hạn chế hiện tại
+- **Thiết kế ưu tiên mô hình Self-host 1 cộng đồng (Single-Server):** Lệnh `/setup`, cấu hình kênh, link Google Calendar chung (`/calendar_link`) và danh sách `/join` hiện lưu theo 1 DB dùng chung chưa tách riêng từng `guild_id` hoàn toàn; nếu nhiều server dùng chung 1 con bot công cộng có thể đè cấu hình kênh của nhau.
+- **Nhạc nền trên Study Web phụ thuộc `yt-dlp`:** Khi chạy trên IP máy chủ Cloud/VPS, YouTube đôi lúc yêu cầu xác minh bot hoặc thay đổi luồng tải (cần cập nhật `yt-dlp` hoặc nạp `cookies.txt`).
+- **Tốc độ & hạn mức AI phụ thuộc API Key:** Các tính năng dịch thuật / chấm ảnh Gym phụ thuộc hạn mức free-tier hoặc key của người vận hành.
+- **SQLite đơn node:** Chạy mượt cho server nhỏ–vừa (~100–300 thành viên), nhưng chưa phù hợp để scale ngang nhiều container song song.
 
 ---
 
