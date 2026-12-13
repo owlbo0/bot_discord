@@ -10,7 +10,7 @@ from discord.ext import commands, tasks
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from config import local_now, settings
-from db.database import connection, get_setting, set_setting
+from db.database import connection, get_setting, prune_expired_targets, set_setting
 from utils.stats_card import format_display_val
 from utils.streak_helper import is_server_admin, is_user_allowed, evaluate_daily_completion
 from utils.channel_resolver import resolve_channel
@@ -434,6 +434,13 @@ class ReminderScheduler(commands.Cog):
 
     async def daily_midnight_reset(self):
         """00:00 AM: Reset messages and refresh status across #huong-dan, #streak, and #calender."""
+        try:
+            async with connection() as db:
+                await prune_expired_targets(db, local_now().date().isoformat())
+                await db.commit()
+        except Exception as e:
+            print(f"[DailyReset] prune expired targets error: {e}")
+
         for guild in self.bot.guilds:
             # 1. Reset #huong-dan: Clean non-bot chatter, keep only the single dashboard panel
             try:

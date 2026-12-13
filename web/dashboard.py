@@ -21,7 +21,7 @@ from discord.ext import commands
 
 from config import local_now
 import db.database as database
-from db.database import connection
+from db.database import connection, prune_expired_targets
 from utils.streak_helper import evaluate_daily_completion, is_user_allowed, refresh_user_streak
 from utils.calendar_board import (
     bump_calendar_version,
@@ -228,11 +228,13 @@ async def dashboard_data(user_id: str) -> dict:
     today = local_now().date()
     start = today - timedelta(days=89)
     async with connection() as db:
+        await prune_expired_targets(db, today.isoformat(), user_id)
+        await db.commit()
         user_rows = await db.execute_fetchall(
             "SELECT username, current_streak, max_streak, joined_at FROM users WHERE discord_id=?", (user_id,)
         )
         targets_rows = await db.execute_fetchall(
-            "SELECT category_name, target_value FROM user_targets WHERE discord_id=?", (user_id,)
+            "SELECT category_name, target_value, COALESCE(target_date, '') AS target_date FROM user_targets WHERE discord_id=?", (user_id,)
         )
         voice_rows = await db.execute_fetchall(
             "SELECT category_name, calendar_date, seconds_spent, target_seconds "
@@ -392,6 +394,7 @@ async def dashboard_data(user_id: str) -> dict:
         "joinedDate": joined_str,
         "dates": dates,
         "goals": goals,
+        "targetMode": "today" if any(str(r["target_date"] or "").strip() == today_str for r in targets_rows) else "repeat",
         "series": series,
         "categorySeries": category_series,
         "matrixDates": matrix_dates,
@@ -412,6 +415,8 @@ async def streak_data(user_id: str) -> dict:
     today = local_now().date()
     start = today - timedelta(days=167)
     async with connection() as db:
+        await prune_expired_targets(db, today.isoformat(), user_id)
+        await db.commit()
         user_rows = await db.execute_fetchall(
             "SELECT username, current_streak, max_streak, streak_freeze_available "
             "FROM users WHERE discord_id=?", (user_id,),
@@ -787,6 +792,9 @@ class Dashboard(commands.Cog):
 
         today_date = local_now().date()
         today = today_date.isoformat()
+        mode = str(body.get("mode") or "repeat").strip().lower()
+        target_date = today if mode == "today" else ""
+
         async with connection() as db:
             if not await is_user_allowed(db, user_id):
                 return web.json_response({"error": "Bạn chưa được phép tham gia challenge."}, status=403)
@@ -794,9 +802,10 @@ class Dashboard(commands.Cog):
             for cat, val in updates.items():
                 if val:
                     await db.execute(
-                        "INSERT INTO user_targets(discord_id, category_name, target_value) VALUES(?,?,?) "
-                        "ON CONFLICT(discord_id, category_name) DO UPDATE SET target_value=excluded.target_value",
-                        (user_id, cat, val),
+                        "INSERT INTO user_targets(discord_id, category_name, target_value, target_date) VALUES(?,?,?,?) "
+                        "ON CONFLICT(discord_id, category_name) DO UPDATE SET "
+                        "target_value=excluded.target_value, target_date=excluded.target_date, updated_at=CURRENT_TIMESTAMP",
+                        (user_id, cat, val, target_date),
                     )
                     if cat in ("study", "gym"):
                         await db.execute(

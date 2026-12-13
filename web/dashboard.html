@@ -18,7 +18,7 @@
 @media(max-width:1050px){.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.grid,.radar-grid,.metric-grid,.missed-grid{grid-template-columns:1fr}.focus{grid-template-columns:1fr}.page{padding:8px}.head{align-items:start;gap:8px}.head h1{font-size:20px}.matrix-card{padding-bottom:14px}.missed-note{position:static;display:block;margin-top:8px}.matrix-legend{position:static;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}}
 .goal-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}.goal-card-head h2{margin:0}.targets-btn{border:2px solid var(--ink);border-radius:8px;background:var(--card-subtle,#fff);color:var(--ink);font:inherit;font-size:12px;font-weight:800;padding:5px 10px;cursor:pointer}.targets-btn:hover{background:var(--hover-bg,rgba(0,0,0,.05))}
-#targetsDialog{width:min(440px,calc(100% - 28px));box-sizing:border-box;border:2.5px solid var(--ink);border-radius:14px;padding:18px;color:var(--ink);font:inherit;background:var(--card);box-shadow:5px 6px 0 var(--ink);margin:auto}#targetsDialog::backdrop{background:#0007;backdrop-filter:blur(3px)}#targetsDialog h3{margin:0 0 6px;font-size:16px}#targetsDialog .t-sub{margin:0 0 12px;font-size:12.5px;color:var(--muted)}#targetsDialog .t-grid{display:grid;gap:10px}#targetsDialog label{display:grid;gap:4px;font-size:12.5px;font-weight:700}#targetsDialog input{width:100%;font:inherit;padding:8px 10px;border:1.8px solid var(--border);border-radius:8px;background:var(--input-bg,var(--paper));color:var(--ink)}#targetsDialog .t-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#targetsDialog .t-btn{border:2px solid var(--ink);border-radius:8px;padding:7px 13px;font:inherit;font-weight:800;cursor:pointer;background:var(--card-subtle,var(--paper));color:var(--ink)}#targetsDialog .t-btn.primary{background:var(--ink);color:var(--paper)}#targetsStatus{font-size:12px;color:#ef4444;min-height:16px;margin-top:6px}
+#targetsDialog{width:min(440px,calc(100% - 28px));box-sizing:border-box;border:2.5px solid var(--ink);border-radius:14px;padding:18px;color:var(--ink);font:inherit;background:var(--card);box-shadow:5px 6px 0 var(--ink);margin:auto}#targetsDialog::backdrop{background:#0007;backdrop-filter:blur(3px)}#targetsDialog h3{margin:0 0 6px;font-size:16px}#targetsDialog .t-sub{margin:0 0 12px;font-size:12.5px;color:var(--muted)}#targetsDialog .t-grid{display:grid;gap:10px}#targetsDialog label{display:grid;gap:4px;font-size:12.5px;font-weight:700}#targetsDialog input,#targetsDialog select{width:100%;font:inherit;padding:8px 10px;border:1.8px solid var(--border);border-radius:8px;background:var(--input-bg,var(--paper));color:var(--ink)}#targetsDialog .t-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#targetsDialog .t-btn{border:2px solid var(--ink);border-radius:8px;padding:7px 13px;font:inherit;font-weight:800;cursor:pointer;background:var(--card-subtle,var(--paper));color:var(--ink)}#targetsDialog .t-btn.primary{background:var(--ink);color:var(--paper)}#targetsStatus{font-size:12px;color:#ef4444;min-height:16px;margin-top:6px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head><body><main class="page">
 <nav class="nav"><a class="active" href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a href="/record?token=__TOKEN__">Ghi nhận</a><a href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
@@ -42,6 +42,7 @@
       <label><span>Ăn uống (Meal)</span><input id="tgMeal" placeholder="vd: 3 bữa" autocomplete="off"></label>
       <label><span>Uống nước (Drink)</span><input id="tgDrink" placeholder="vd: 2L" autocomplete="off"></label>
       <label><span>Giấc ngủ (Sleep)</span><input id="tgSleep" placeholder="vd: 8h" autocomplete="off"></label>
+      <label><span>Áp dụng mục tiêu</span><select id="tgMode"><option value="repeat">Lặp lại mỗi ngày</option><option value="today">Chỉ hôm nay</option></select></label>
     </div>
     <div id="targetsStatus" role="status"></div>
     <div class="t-actions">
@@ -97,6 +98,7 @@ async function toggleComplete(button){button.disabled=true;const response=await 
     $('tgMeal').value=mapVal('meal');
     $('tgDrink').value=mapVal('drink');
     $('tgSleep').value=mapVal('sleep');
+    $('tgMode').value=D.targetMode==='today'?'today':'repeat';
     st.textContent='';
     dlg.showModal();
   };
@@ -114,7 +116,8 @@ async function toggleComplete(button){button.disabled=true;const response=await 
           gym:$('tgGym').value.trim(),
           meal:$('tgMeal').value.trim(),
           drink:$('tgDrink').value.trim(),
-          sleep:$('tgSleep').value.trim()
+          sleep:$('tgSleep').value.trim(),
+          mode:$('tgMode').value
         })
       });
       const p=await r.json();

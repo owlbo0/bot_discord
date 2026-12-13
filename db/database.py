@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS user_targets (
     discord_id TEXT NOT NULL,
     category_name TEXT NOT NULL,
     target_value TEXT NOT NULL,
+    target_date TEXT DEFAULT '',
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (discord_id, category_name)
 );
@@ -339,6 +340,10 @@ async def initialize():
         await db.execute("ALTER TABLE users ADD COLUMN is_active BOOLEAN DEFAULT 0")
     except Exception:
         pass
+    try:
+        await db.execute("ALTER TABLE user_targets ADD COLUMN target_date TEXT DEFAULT ''")
+    except Exception:
+        pass
 
     for name, emoji in DEFAULT_CATEGORIES:
         await db.execute(
@@ -347,6 +352,20 @@ async def initialize():
         )
     await db.commit()
     return db
+
+
+async def prune_expired_targets(db, today_str: str, discord_id: str | None = None) -> None:
+    """Remove one-day ('Chỉ hôm nay') targets from previous days while preserving repeating ones."""
+    if discord_id is not None:
+        await db.execute(
+            "DELETE FROM user_targets WHERE discord_id=? AND target_date IS NOT NULL AND target_date!='' AND target_date<?",
+            (str(discord_id), today_str),
+        )
+    else:
+        await db.execute(
+            "DELETE FROM user_targets WHERE target_date IS NOT NULL AND target_date!='' AND target_date<?",
+            (today_str,),
+        )
 
 
 async def ensure_calendar_metadata(db):
