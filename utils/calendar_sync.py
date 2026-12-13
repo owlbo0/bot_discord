@@ -1,16 +1,13 @@
 """Google Calendar iCal (.ics) parser for community busy schedule sync."""
 from __future__ import annotations
 
+import os
 import re
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 import aiohttp
 
-DEFAULT_CALENDAR_URL = (
-    "https://calendar.google.com/calendar/ical/"
-    "9337e47fbd8f57abd400f6be52c9fae23d968634c77153ed291b8c0b6c342272%40group.calendar.google.com/"
-    "private-cf4383e0b0ca3f9ee4539ac5cde06840/basic.ics"
-)
+DEFAULT_CALENDAR_URL = os.getenv("DEFAULT_CALENDAR_URL", "").strip()
 
 VIETNAM_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 

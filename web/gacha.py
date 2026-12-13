@@ -15,7 +15,6 @@ from db.database import connection
 from utils.ai_router import complete_json
 
 WEB_DIR = Path(__file__).resolve().parent
-GACHA_ALLOWED_USER_IDS = frozenset({"756384220825518190"})
 
 CDN_JSDELIVR_BASE = "https://cdn.jsdelivr.net/gh/hasaneyldrm/exercises-dataset@main/"
 GITHUB_RAW_BASE = "https://raw.githubusercontent.com/hasaneyldrm/exercises-dataset/main/"

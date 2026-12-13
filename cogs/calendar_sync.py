@@ -117,6 +117,8 @@ class CalendarSync(commands.Cog):
                 saved_url = await get_setting(db, "calendar_ics_url")
                 url = saved_url or DEFAULT_CALENDAR_URL
 
+            if not url:
+                return
             await self.sync_events(url)
         except Exception as e:
             print(f"[CalendarSync] Lỗi tự động đồng bộ: {e}")
@@ -140,6 +142,9 @@ class CalendarSync(commands.Cog):
             else:
                 saved = await get_setting(db, "calendar_ics_url")
                 target_url = saved or DEFAULT_CALENDAR_URL
+
+        if not target_url:
+            return await ctx.send("Chưa có link Google Calendar (.ics). Hãy nhập: `/calendar_link <url>`", ephemeral=True)
 
         try:
             count, details = await self.sync_events(target_url)
