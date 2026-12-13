@@ -11,20 +11,31 @@
           'xyallia-ai-config-v1',
           'xyallia-study-player-v1',
           'xyallia-study-custom-yt-v1',
+          'xyallia-study-display-v1',
           'xyallia-study-pomo-v1',
           'xyallia-gacha-used-food-v2',
           'xyallia-gacha-used-gym-v2',
           'xyallia-gacha-history-v1',
+          'xyallia-meal-recipes-v1',
           'xyallia-translate-settings-v1'
         ];
+        const savePrev=!prev.startsWith('900000');
         for(const k of keys){
           const cur=localStorage.getItem(k);
-          if(cur!==null)localStorage.setItem('xyallia-u:'+prev+':'+k,cur);
-          else localStorage.removeItem('xyallia-u:'+prev+':'+k);
+          if(savePrev){
+            if(cur!==null)localStorage.setItem('xyallia-u:'+prev+':'+k,cur);
+            else localStorage.removeItem('xyallia-u:'+prev+':'+k);
+          }else{
+            localStorage.removeItem('xyallia-u:'+prev+':'+k);
+          }
           const next=localStorage.getItem('xyallia-u:'+uid+':'+k);
           if(next!==null)localStorage.setItem(k,next);
           else localStorage.removeItem(k);
         }
+        try{
+          sessionStorage.removeItem('xyallia-ai-history-v1');
+          sessionStorage.removeItem('xyallia-bubble-dismissed');
+        }catch(_){}
       }
       localStorage.setItem('xyallia-active-uid',uid);
     }catch(_){}

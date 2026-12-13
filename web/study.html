@@ -93,20 +93,45 @@
     opacity: 1;
     pointer-events: auto;
   }
-  .study-stage.has-youtube .study-yt-controls {
-    top: 12px;
-    bottom: auto;
-    right: 14px;
-    opacity: 0.85;
-    pointer-events: auto;
+  .study-head-dock {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    flex-shrink: 0;
   }
-  .study-stage.has-youtube .study-yt-controls:hover,
-  .study-stage.has-youtube.controls-visible .study-yt-controls,
-  .study-stage.has-youtube.menu-open .study-yt-controls {
-    opacity: 1;
+  .study-head-dock:empty { display: none; }
+  .study-head-dock .study-left-dock,
+  .study-head-dock .study-yt-controls {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: none !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    border-radius: 14px;
+    padding: 4px 6px;
+    background: var(--card, rgba(24, 24, 27, 0.9));
+    border: 1.5px solid var(--border);
+    box-shadow: 2px 3px 0 var(--shadow);
+  }
+  .study-head-dock .pomo-dock-btn,
+  .study-head-dock .study-icon-btn {
+    color: var(--ink) !important;
+    width: 34px;
+    height: 34px;
+  }
+  .study-head-dock .pomo-dock-btn:hover,
+  .study-head-dock .study-icon-btn:hover {
+    background: var(--hover-bg, rgba(127, 127, 127, 0.16)) !important;
+  }
+  .study-head-dock .pomo-dock-btn[aria-expanded="true"] {
+    background: var(--hover-bg, rgba(127, 127, 127, 0.24)) !important;
   }
   .study-stage.has-youtube .study-settings-menu {
-    top: 60px;
+    top: 12px;
     bottom: auto;
     right: 14px;
   }
@@ -1230,15 +1255,26 @@
     bottom: 120px;
     right: 16px;
   }
+  html.study-cinema-fullscreen .study-stage.has-youtube .study-left-dock {
+    top: 50%;
+    left: 12px;
+    transform: translateY(-50%);
+    flex-direction: column;
+  }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-yt-controls {
-    top: 14px;
+    top: 50%;
     bottom: auto;
-    right: 16px;
+    right: 12px;
+    transform: translateY(-50%);
+    flex-direction: column;
+    opacity: 0.86;
+    pointer-events: auto;
   }
   html.study-cinema-fullscreen .study-stage.has-youtube .study-settings-menu {
-    top: 62px;
+    top: 50%;
     bottom: auto;
-    right: 16px;
+    right: 68px;
+    transform: translateY(-50%);
   }
   @media (max-width: 720px) {
     .study-stage { min-height: 220px; }
@@ -1251,7 +1287,7 @@
 </style>
 <script src="/theme.js" defer></script><script src="/study-player.js?v=28" defer></script></head><body><main class="page growth-page study-page">
 <nav class="nav"><a href="/dashboard?token=__TOKEN__">Dashboard</a><a href="/streak?token=__TOKEN__">Streak</a><a href="/calendar?token=__TOKEN__">Calendar</a><a href="/record?token=__TOKEN__">Ghi nhận</a><a href="/meal?token=__TOKEN__">Thực đơn</a><a href="/guide?token=__TOKEN__">Hướng dẫn</a></nav>
-<header class="head"><div><div class="growth-kicker">Study With Me · Không gian tập trung</div><h1>Study With Me</h1></div></header>
+<header class="head"><div><div class="growth-kicker">Study With Me · Không gian tập trung</div><h1>Study With Me</h1></div><div id="studyHeadDock" class="study-head-dock"></div></header>
 
 <section id="studyStage" class="study-stage" aria-label="Không gian Study With Me">
   <div id="studyBackdrop" class="study-bg-backdrop"></div>
@@ -1639,11 +1675,22 @@ function initStudyPage() {
   const fpsButtons = Array.from(document.querySelectorAll('[data-fps]'));
   const qualityButtons = Array.from(document.querySelectorAll('[data-quality]'));
 
+  const headDockEl = document.getElementById('studyHeadDock');
+  const leftDockEl = document.getElementById('studyLeftDock');
+  const ytControlsEl = stageEl ? stageEl.querySelector('.study-yt-controls') : null;
   const CUSTOM_YT_KEY = 'xyallia-study-custom-yt-v1';
   const DISPLAY_PREFS_KEY = 'xyallia-study-display-v1';
   const IDB_NAME = 'xyallia-study-media-v1';
   const IDB_STORE = 'backgrounds';
-  const IDB_KEY = 'active';
+  const activeUid = (() => {
+    try {
+      const m = document.querySelector('meta[name="xyallia-user"]');
+      return m ? String((JSON.parse(m.getAttribute('content') || '{}') || {}).id || '') : '';
+    } catch (_) {
+      return '';
+    }
+  })();
+  const IDB_KEY = activeUid && activeUid.startsWith('900000') ? 'demo:' + activeUid : 'active';
   const MAX_CUSTOM_BYTES = 200 * 1024 * 1024;
   const ALLOWED_MIME = new Set(['video/mp4', 'video/webm', 'image/gif', 'image/jpeg', 'image/png', 'image/webp']);
   const QUALITY_SCALE = { low: 0.65, medium: 1.0, high: 1.5 };
@@ -2040,6 +2087,20 @@ function initStudyPage() {
     return { doc: document, el: document.documentElement };
   }
 
+  function syncControlDock(hasYtOverride) {
+    if (!stageEl || !headDockEl || !leftDockEl || !ytControlsEl) return;
+    const root = document.documentElement;
+    const isFs = Boolean(root && root.classList && root.classList.contains('study-cinema-fullscreen'));
+    const hasYt = typeof hasYtOverride === 'boolean' ? hasYtOverride : stageEl.classList.contains('has-youtube');
+    if (hasYt && !isFs) {
+      if (leftDockEl.parentElement !== headDockEl) headDockEl.appendChild(leftDockEl);
+      if (ytControlsEl.parentElement !== headDockEl) headDockEl.appendChild(ytControlsEl);
+    } else {
+      if (leftDockEl.parentElement !== stageEl) stageEl.appendChild(leftDockEl);
+      if (ytControlsEl.parentElement !== stageEl) stageEl.appendChild(ytControlsEl);
+    }
+  }
+
   function syncFullscreenUi() {
     const root = document.documentElement;
     const fsDoc = getFsHost().doc;
@@ -2051,6 +2112,7 @@ function initStudyPage() {
     }
     if (fsEnterIcon) fsEnterIcon.hidden = isFs;
     if (fsExitIcon) fsExitIcon.hidden = !isFs;
+    syncControlDock();
     scheduleAutoHide();
   }
 
@@ -2179,6 +2241,7 @@ function initStudyPage() {
       if (stageEl && stageEl.classList) {
         stageEl.classList.toggle('has-youtube', Boolean(showYt));
       }
+      syncControlDock(Boolean(showYt));
       if (showYt) {
         const ytSrc = `https://www.youtube-nocookie.com/embed/${customMedia.videoId}?autoplay=1&mute=0&loop=1&playlist=${customMedia.videoId}&controls=1&rel=0&playsinline=1`;
         if (youtubeFrameEl.getAttribute('src') !== ytSrc) {
@@ -2191,6 +2254,7 @@ function initStudyPage() {
       }
     } else if (stageEl && stageEl.classList) {
       stageEl.classList.remove('has-youtube');
+      syncControlDock(false);
     }
 
     const activeVideoUrl = customIsVideo ? customMedia.url : (!hasCustom ? scene.videoUrl : '');

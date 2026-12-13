@@ -991,44 +991,79 @@ class Dashboard(commands.Cog):
             'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
         })
 
+    @staticmethod
+    async def _prune_old_demo_users(db, keep_limit: int = 40) -> None:
+        rows = await db.execute_fetchall(
+            "SELECT discord_id FROM users WHERE discord_id LIKE '900000%' ORDER BY rowid DESC"
+        )
+        stale_ids = [str(r["discord_id"]) for r in rows[keep_limit:]]
+        if not stale_ids:
+            return
+        existing_rows = await db.execute_fetchall("SELECT name FROM sqlite_master WHERE type='table'")
+        existing = {str(r["name"]) for r in existing_rows}
+        per_user_tables = (
+            "user_targets", "daily_target_completion", "daily_completion",
+            "voice_time_tracking", "user_busy_schedule", "busy_date_overrides",
+            "imported_busy_events", "schedule_reminders_sent",
+            "user_notifications", "user_notification_state", "user_notification_dismissed",
+            "nutrition_entries", "intake_ai_usage", "gym_evidence",
+            "saved_meal_plans", "meal_profiles", "daily_meal_plans", "meal_drafts",
+            "note_tasks", "note_preferences", "note_docs",
+            "note_task_images", "note_task_extra", "note_task_details",
+            "study_web_sessions", "dashboard_web_sessions",
+            "user_media_history", "user_voice_settings", "ai_user_quota",
+            "users",
+        )
+        placeholders = ",".join("?" for _ in stale_ids)
+        for table in per_user_tables:
+            if table in existing:
+                await db.execute(f"DELETE FROM {table} WHERE discord_id IN ({placeholders})", stale_ids)
+
     async def handle_demo(self, request: web.Request):
-        demo_uid = "900000000000000001"
         today = local_now().date()
         joined = (today - timedelta(days=6)).isoformat()
         async with connection() as db:
-            exists = await db.execute_fetchall("SELECT 1 FROM users WHERE discord_id=?", (demo_uid,))
-            if not exists:
+            demo_uid = ""
+            for _ in range(8):
+                candidate = f"900000{secrets.randbelow(10**12):012d}"
+                exists = await db.execute_fetchall("SELECT 1 FROM users WHERE discord_id=?", (candidate,))
+                if not exists:
+                    demo_uid = candidate
+                    break
+            if not demo_uid:
+                demo_uid = f"900000{int(time.time() * 1000) % 10**12:012d}"
+            await db.execute(
+                "INSERT INTO users(discord_id, username, current_streak, max_streak, streak_freeze_available, is_active, joined_at) "
+                "VALUES(?,?,?,?,?,0,?)",
+                (demo_uid, "Demo Guest", 5, 12, 1, joined),
+            )
+            for cat, val in (("study", "2h"), ("gym", "45m"), ("meal", "3 bữa"), ("drink", "2L"), ("sleep", "8h")):
                 await db.execute(
-                    "INSERT INTO users(discord_id, username, current_streak, max_streak, streak_freeze_available, is_active, joined_at) "
-                    "VALUES(?,?,?,?,?,0,?)",
-                    (demo_uid, "Demo Guest", 5, 12, 1, joined),
+                    "INSERT OR IGNORE INTO user_targets(discord_id, category_name, target_value, target_date) VALUES(?,?,?,'')",
+                    (demo_uid, cat, val),
                 )
-                for cat, val in (("study", "2h"), ("gym", "45m"), ("meal", "3 bữa"), ("drink", "2L"), ("sleep", "8h")):
+            for offset, study_sec, gym_sec in ((5, 6400, 2700), (4, 7200, 2700), (3, 5400, 1800), (2, 7500, 2800), (1, 7200, 2700), (0, 3900, 1500)):
+                d_str = (today - timedelta(days=offset)).isoformat()
+                await db.execute(
+                    "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
+                    (demo_uid, "study", d_str, study_sec, 7200),
+                )
+                await db.execute(
+                    "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
+                    (demo_uid, "gym", d_str, gym_sec, 2700),
+                )
+                if offset > 0:
                     await db.execute(
-                        "INSERT OR IGNORE INTO user_targets(discord_id, category_name, target_value, target_date) VALUES(?,?,?,'')",
-                        (demo_uid, cat, val),
+                        "INSERT OR IGNORE INTO daily_completion(discord_id, calendar_date, all_tasks_done) VALUES(?,?,1)",
+                        (demo_uid, d_str),
                     )
-                for offset, study_sec, gym_sec in ((5, 6400, 2700), (4, 7200, 2700), (3, 5400, 1800), (2, 7500, 2800), (1, 7200, 2700), (0, 3900, 1500)):
-                    d_str = (today - timedelta(days=offset)).isoformat()
-                    await db.execute(
-                        "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
-                        (demo_uid, "study", d_str, study_sec, 7200),
-                    )
-                    await db.execute(
-                        "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
-                        (demo_uid, "gym", d_str, gym_sec, 2700),
-                    )
-                    if offset > 0:
+                    for cat in ("study", "gym", "meal", "drink", "sleep"):
                         await db.execute(
-                            "INSERT OR IGNORE INTO daily_completion(discord_id, calendar_date, all_tasks_done) VALUES(?,?,1)",
-                            (demo_uid, d_str),
+                            "INSERT OR IGNORE INTO daily_target_completion(discord_id, category_name, calendar_date, done) VALUES(?,?,?,1)",
+                            (demo_uid, cat, d_str),
                         )
-                        for cat in ("study", "gym", "meal", "drink", "sleep"):
-                            await db.execute(
-                                "INSERT OR IGNORE INTO daily_target_completion(discord_id, category_name, calendar_date, done) VALUES(?,?,?,1)",
-                                (demo_uid, cat, d_str),
-                            )
-                await db.commit()
+            await self._prune_old_demo_users(db, keep_limit=40)
+            await db.commit()
         tok = create_token(int(demo_uid), lifetime=3600)
         raise web.HTTPSeeOther(
             f"/dashboard?token={quote(tok)}",
