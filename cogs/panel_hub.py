@@ -883,6 +883,11 @@ class PanelHub(commands.Cog):
 
         created_channels: dict[str, discord.TextChannel] = {}
         if auto_create_all_channels:
+            if guild.me and not guild.me.guild_permissions.manage_channels:
+                return await ctx.send(
+                    "❌ Bot thiếu quyền **Manage Channels (Quản lý kênh)** hoặc **Administrator** nên không tạo được danh mục `✨ HABIT & MISSION ✨`. Hãy cấp quyền cho role của bot rồi chạy lại `/setup`.",
+                    ephemeral=True,
+                )
             cat_name = "✨ HABIT & MISSION ✨"
             category = discord.utils.get(guild.categories, name=cat_name)
             if not category:
@@ -890,7 +895,10 @@ class PanelHub(commands.Cog):
                     category = await guild.create_category(name=cat_name)
                 except Exception as e:
                     print(f"[SetupCategory] Error: {e}")
-                    category = None
+                    return await ctx.send(
+                        f"❌ Không thể tạo danh mục `{cat_name}` (`{e}`). Hãy kiểm tra quyền **Manage Channels** của bot.",
+                        ephemeral=True,
+                    )
 
             enable_entertainment = os.getenv("ENABLE_ENTERTAINMENT_COGS", "1").strip().lower() in (
                 "1", "true", "yes", "on",
@@ -963,12 +971,16 @@ class PanelHub(commands.Cog):
                     await set_setting(db, "creator_channel_id", str(voice_ch.id))
                     await db.commit()
 
-        # Target is specifically #huong-dan
+        # Target is specifically #huong-dan inside ✨ HABIT & MISSION ✨ (never leak to ctx.channel)
         target_channel = (
             created_channels.get("huongdan")
             or await resolve_channel(guild, "huongdan", bot=self.bot)
-            or ctx.channel
         )
+        if not target_channel:
+            return await ctx.send(
+                "❌ Không tìm thấy hoặc chưa tạo được kênh `#🧭・huong-dan` trong `✨ HABIT & MISSION ✨`. Hãy kiểm tra quyền bot và chạy lại `/setup`.",
+                ephemeral=True,
+            )
 
         async with connection() as db:
             await set_setting(db, "mission_channel_id", str(target_channel.id))

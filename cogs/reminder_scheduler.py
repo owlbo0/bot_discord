@@ -50,32 +50,14 @@ class ReminderScheduler(commands.Cog):
         self.upcoming_schedule_reminder_check.cancel()
 
     async def _get_target_channel(self, guild: discord.Guild | None = None) -> discord.TextChannel | None:
-        """Find the designated #deadline channel (fallback to config or db)."""
+        """Find the designated #deadline channel inside the bot-created category."""
         if guild:
-            ch = await resolve_channel(guild, "deadline", bot=self.bot)
-            if ch:
-                return ch
+            return await resolve_channel(guild, "deadline", bot=self.bot)
 
         for g in self.bot.guilds:
             ch = await resolve_channel(g, "deadline", bot=self.bot)
             if ch:
                 return ch
-
-        ch_id = settings.channel_id
-        if ch_id:
-            ch = self.bot.get_channel(ch_id)
-            if ch:
-                return ch
-
-        async with connection() as db:
-            saved_id = await get_setting(db, "mission_channel_id")
-            if saved_id:
-                try:
-                    ch = self.bot.get_channel(int(saved_id))
-                    if ch:
-                        return ch
-                except ValueError:
-                    pass
         return None
 
     async def _is_server_deadline_muted(self, db) -> bool:

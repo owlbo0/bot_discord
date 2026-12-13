@@ -36,12 +36,11 @@ async def resolve_channel(
 ) -> discord.TextChannel | None:
     """
     Resolve the designated channel for a given purpose.
+    Strict scope: only resolves channels inside '✨ HABIT & MISSION ✨' (created by /setup).
     Priority:
-    1. Saved database setting (e.g. 'channel_huongdan_id')
-    2. Channels inside '✨ HABIT & MISSION ✨' category
-    3. Exact or fuzzy match on channel name against PURPOSE_ALIASES
-    4. Global config settings.channel_id (for huongdan/mission)
-    5. None when nothing matches (server owner must run /setup first)
+    1. Saved database setting (e.g. 'channel_huongdan_id') inside '✨ HABIT & MISSION ✨'
+    2. Channels inside '✨ HABIT & MISSION ✨' category matching PURPOSE_ALIASES
+    3. None when nothing matches (server must run /setup first)
     """
     if not guild:
         if bot and bot.guilds:
@@ -50,39 +49,27 @@ async def resolve_channel(
             return None
 
     purpose_key = purpose.lower().strip()
+    cat = discord.utils.get(guild.categories, name="✨ HABIT & MISSION ✨")
 
-    # 1. Check database setting
+    # 1. Check database setting (must live inside ✨ HABIT & MISSION ✨)
     try:
         async with connection() as db:
             saved_id = await get_setting(db, f"channel_{purpose_key}_id")
             if saved_id:
                 ch = guild.get_channel(int(saved_id))
-                if isinstance(ch, discord.TextChannel):
+                if isinstance(ch, discord.TextChannel) and ch.category and ch.category.name == "✨ HABIT & MISSION ✨":
                     return ch
     except Exception:
         pass
 
     aliases = PURPOSE_ALIASES.get(purpose_key, [purpose_key])
 
-    # 2. Prioritize channels inside the habit/mission category
-    cat = discord.utils.get(guild.categories, name="✨ HABIT & MISSION ✨")
+    # 2. Match channels strictly inside the bot-created category
     if cat:
         for ch in cat.text_channels:
             norm = normalize_channel_name(ch.name)
             if any(alias in norm or norm in alias for alias in aliases):
                 return ch
 
-    # 3. Match channel names across the entire guild
-    for ch in guild.text_channels:
-        norm = normalize_channel_name(ch.name)
-        if any(alias in norm or norm in alias for alias in aliases):
-            return ch
-
-    # 3. Fallback for huongdan to settings.channel_id if specified
-    if purpose_key == "huongdan" and settings.channel_id:
-        ch = guild.get_channel(settings.channel_id)
-        if isinstance(ch, discord.TextChannel):
-            return ch
-
-    # No matching channel: never fall back to system/first channel (would spam #main-chat before /setup).
+    # No matching bot channel: never fall back to other server channels.
     return None
