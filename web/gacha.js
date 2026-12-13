@@ -318,40 +318,45 @@
   let audioCtx = null;
 
   const SFX_URLS = {
-    nut: '/gacha-sound/1-van-nut.mp3',
-    spin: '/gacha-sound/2-xao-goi-mu.mp3',
-    flip: '/gacha-sound/3-lat-the.mp3',
-    ss: '/gacha-sound/4-lat-ss.mp3',
-    chargeSS: '/gacha-sound/5-tich-luc-ss.mp3',
-    chargeSSS: '/gacha-sound/6-tich-luc-sss.mp3',
-    chimeS: '/gacha-sound/7-chuong-s.mp3',
-    sss: '/gacha-sound/8-lat-sss.mp3'
+    nut: '/gacha-sound/1-van-nut.wav?v=2',
+    spin: '/gacha-sound/2-xao-goi-mu.wav?v=2',
+    flip: '/gacha-sound/3-lat-the.wav?v=2',
+    ss: '/gacha-sound/4-lat-ss.wav?v=2',
+    chargeSS: '/gacha-sound/5-tich-luc-ss.wav?v=2',
+    chargeSSS: '/gacha-sound/6-tich-luc-sss.wav?v=2',
+    chimeS: '/gacha-sound/7-chuong-s.wav?v=2',
+    sss: '/gacha-sound/8-lat-sss.wav?v=2'
   };
   const sfxCache = {};
-  let sfxReady = true;
+  const sfxFailed = {};
   for (const [k, url] of Object.entries(SFX_URLS)) {
     try {
       const a = new Audio(url);
       a.preload = 'auto';
-      a.addEventListener('error', () => { sfxReady = false; });
+      a.addEventListener('error', () => { sfxFailed[k] = true; });
       sfxCache[k] = a;
     } catch (_) {
-      sfxReady = false;
+      sfxFailed[k] = true;
     }
   }
   function playSfx(k, rate, delaySec) {
     if (!soundEnabled) return;
-    if (!sfxReady || !sfxCache[k]) {
+    const url = SFX_URLS[k];
+    if (!url || sfxFailed[k]) {
       playTone(k === 'spin' || k === 'nut' ? 'spin' : 'reveal', k === 'sss' ? 5 : (k === 'ss' ? 4 : 2));
       return;
     }
     const go = () => {
       try {
-        const a = sfxCache[k].cloneNode();
+        const a = new Audio(url);
         a.playbackRate = rate || 1;
         a.volume = 0.9;
         const p = a.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
+        if (p && typeof p.catch === 'function') {
+          p.catch(() => {
+            playTone(k === 'spin' || k === 'nut' ? 'spin' : 'reveal', k === 'sss' ? 5 : (k === 'ss' ? 4 : 2));
+          });
+        }
       } catch (_) {}
     };
     if (delaySec) setTimeout(go, delaySec * 1000);

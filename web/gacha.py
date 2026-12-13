@@ -398,14 +398,15 @@ def install_gacha(app: web.Application, dashboard) -> None:
 
     async def gacha_sound(request: web.Request) -> web.StreamResponse:
         filename = request.match_info.get("filename", "")
-        if not re.fullmatch(r"[a-z0-9-]+\.mp3", filename):
+        if not re.fullmatch(r"[a-z0-9-]+\.(mp3|wav)", filename):
             return web.Response(status=404)
         target = WEB_DIR / "gacha-sound" / filename
         if not target.is_file():
             return web.Response(status=404)
+        ctype = "audio/wav" if filename.endswith(".wav") else "audio/mpeg"
         return web.FileResponse(
             target,
-            headers={"Content-Type": "audio/mpeg", "Cache-Control": "public, max-age=604800"},
+            headers={"Content-Type": ctype, "Cache-Control": "public, max-age=604800"},
         )
 
     async def api_bootstrap(request: web.Request) -> web.Response:

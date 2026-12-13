@@ -38,6 +38,7 @@ Thumbs.db
 *.exe
 *.mp3
 !web/gacha-sound/*.mp3
+!web/gacha-sound/*.wav
 *.m4a
 *.webm
 audio_cache/
