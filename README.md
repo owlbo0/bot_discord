@@ -11,7 +11,7 @@ Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn 
 ## Dùng thử nhanh (Live Demo & Bot Cú)
 
 - **Link Demo Web (không cần Discord):** https://botdiscord-production-b763d415.up.railway.app/demo
-  *(Tài khoản mẫu `Demo Guest` với dữ liệu sẵn để trải nghiệm Dashboard, Streak, Calendar, Study, Note, Notepad, Translate và Gacha).*
+  *(Mỗi lượt mở `/demo` tạo sẵn 1 sandbox `Demo Guest` riêng biệt để trải nghiệm Dashboard, Streak, Calendar, Study, Note, Notepad, Translate và Gacha mà không đụng dữ liệu người khác).*
 - **Link mời Bot Cú vào Server Discord để test:** https://discord.com/oauth2/authorize?client_id=1541906968955064400&permissions=8&integration_type=0&scope=bot+applications.commands
   - Sau khi mời bot: chủ server gõ `/setup` để tạo nhóm kênh học tập, thành viên gõ `/join` (nếu muốn tham gia bảng Streak) và `/db` để mở web cá nhân.
 
@@ -23,6 +23,7 @@ Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn 
 
 ### Điểm mạnh
 - **Trọn bộ All-in-One cho cộng đồng học tập:** Kết hợp Discord Bot (phòng thoại tạm TempVoice, tính giờ Study/Gym, Streak, nhắc lịch) với Web Studio (Dashboard biểu đồ, Calendar, Study With Me Dynamic Island + PiP, Note, Notepad vẽ tay/PDF, Dịch tài liệu AI, Gacha thực đơn & bài tập) trong cùng một codebase Python gọn nhẹ.
+- **Hỗ trợ đa Server (Multi-Guild):** Cấu hình `/setup`, kênh thông báo, `/calendar_link`, tắt nhắc `/end`, challenge, danh sách `/join` và bảng Rank/Leaderboard đều tách riêng theo từng `guild_id`; tiến độ cá nhân `/db` đồng bộ xuyên suốt theo `discord_id`.
 - **Tối ưu chi phí AI (BYOK):** Hỗ trợ người dùng tự nhập API Key cá nhân (Gemini, Groq, OpenRouter, DeepSeek) ngay trên trình duyệt và tự động fallback giữa các provider.
 - **Triển khai cực đơn giản:** Không cần cài PostgreSQL hay Redis — chỉ cần Python 3.11+, `ffmpeg` và một file SQLite (chế độ WAL) hoặc chạy thẳng qua `Dockerfile`.
 
@@ -30,7 +31,6 @@ Nền tảng học tập & rèn luyện thói quen cộng đồng **Mã nguồn 
 - **Đồng bộ chéo tài khoản khi cùng 1 người ở nhiều server:** Do tiến độ thói quen gắn theo `discord_id` để dùng chung một không gian `/db`, nếu cùng 1 thành viên tham gia nhiều server dùng chung 1 con bot công cộng thì giờ học và chuỗi Streak của họ vẫn tính chung theo tài khoản Discord đó (cấu hình kênh, lịch `/calendar_link`, `/end`, challenge và Rank vẫn tách riêng từng server).
 - **Nhạc nền trên Study Web phụ thuộc `yt-dlp`:** Khi chạy trên IP máy chủ Cloud/VPS, YouTube đôi lúc yêu cầu xác minh bot hoặc thay đổi luồng tải (cần cập nhật `yt-dlp` hoặc nạp `cookies.txt`).
 - **Tốc độ & hạn mức AI phụ thuộc API Key:** Các tính năng dịch thuật / chấm ảnh Gym phụ thuộc hạn mức free-tier hoặc key của người vận hành.
-- **Hỗ trợ đa Server (Multi-Guild) an toàn:** Cấu hình `/setup`, kênh thông báo, `/calendar_link`, tắt nhắc `/end`, challenge, danh sách `/join` và bảng Rank/Leaderboard đều tách riêng theo từng `guild_id`; tiến độ cá nhân `/db` vẫn đồng bộ xuyên suốt theo `discord_id`.
 - **SQLite đơn node:** Chạy mượt cho server nhỏ–vừa (~100–300 thành viên), nhưng chưa phù hợp để scale ngang nhiều container song song.
 
 ---
@@ -68,7 +68,7 @@ cp .env.example .env
 
 Mở `.env` điền tối thiểu:
 - `DISCORD_TOKEN=...`
-- `GUILD_ID=...` (ID server Discord của bạn)
+- `GUILD_ID=0` (để `0` dùng đa server toàn cục, hoặc điền ID server riêng nếu chỉ muốn sync lệnh trong 1 server)
 - `GEMINI_API_KEY=...` (hoặc Groq / OpenRouter / DeepSeek để bật tính năng dịch & AI trợ lý)
 - Giữ `ENABLE_ENTERTAINMENT_COGS=0` để chạy gọn phần lõi học tập.
 
@@ -97,7 +97,7 @@ cp .env.example .env
 Trong `/opt/xyallia-bot/.env`, cấu hình chuẩn Production:
 ```env
 DISCORD_TOKEN=your_bot_token
-GUILD_ID=your_guild_id
+GUILD_ID=0
 DASHBOARD_HOST=127.0.0.1
 DASHBOARD_PORT=8080
 DASHBOARD_PUBLIC_URL=https://study.domain.com
