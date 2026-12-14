@@ -22,6 +22,19 @@ _VOID_HTML_TAGS = {'br'}
 _ALLOWED_FONTS = {'nunito', 'arial', 'georgia', 'consolas', 'times new roman', 'verdana', 'sans-serif', 'serif', 'monospace'}
 
 
+async def _notify_completed_background(uid: int, title: str) -> None:
+    try:
+        await add_user_notification(
+            uid,
+            title=f"Đã xong: {title[:80]}",
+            subtitle="Công việc trong Note",
+            kind="note",
+            badge="Note",
+        )
+    except Exception:
+        pass
+
+
 def _clean_css_color(val: str) -> str:
     s = val.strip().lower()
     if s == 'transparent':
@@ -481,16 +494,7 @@ def install_note(app, dashboard):
                     return error('Thao tác không hợp lệ.')
                 await db.commit()
             if completed_note_title:
-                try:
-                    await add_user_notification(
-                        uid,
-                        title=f"Đã xong: {completed_note_title[:80]}",
-                        subtitle="Công việc trong Note",
-                        kind="note",
-                        badge="Note",
-                    )
-                except Exception:
-                    pass
+                asyncio.create_task(_notify_completed_background(uid, completed_note_title))
         return web.json_response(await note_data(uid), headers={'Cache-Control':'no-store'})
 
     app.router.add_get('/note', page)

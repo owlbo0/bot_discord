@@ -214,6 +214,27 @@
   function close(){if(busy)return;hidePicker();closeAppearance();dialog.hidden=true;for(const kind of Object.keys(uploadInputs))clearUpload(kind);editing=null;expand(false);highlight();(returnFocus?.isConnected?returnFocus:$('addTask')).focus()}
   function expand(value){dialog.classList.toggle('expanded',value);$('expandTask').setAttribute('aria-pressed',String(value));$('expandTask').setAttribute('aria-label',tr(value?'Thu nhỏ chi tiết':'Mở rộng chi tiết'))}
   function highlight(){document.querySelectorAll('[data-task]').forEach(card=>card.classList.toggle('selected',card.dataset.task===editing))}
+  let optimisticSeq=0;
+  async function saveOptimistic(payload,applyLocal){
+    const seq=++optimisticSeq;
+    const prevTasks=data.tasks.map(t=>({...t,extra:{...(t.extra||{})}}));
+    $('noteStatus').textContent='';
+    $('taskError').textContent='';
+    applyLocal();
+    render();
+    try{
+      const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const p=await r.json().catch(()=>({}));
+      if(!r.ok)throw Error(p.error||tr('Chưa lưu được (HTTP {code}).').replace('{code}',r.status));
+      if(seq===optimisticSeq){data=p;render()}
+      return true;
+    }catch(e){
+      if(seq===optimisticSeq){data.tasks=prevTasks;render()}
+      $('noteStatus').textContent=e.message;
+      $('taskError').textContent=e.message;
+      return false;
+    }
+  }
   async function save(payload,uploads=[]){
     if(busy)return false;
     busy=true;$('saveTask').disabled=true;$('noteStatus').textContent=tr('Đang lưu…');$('taskError').textContent='';
@@ -266,8 +287,13 @@
     btn.innerHTML=isDone?'<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3.5 8.5 6.8 11.5 12.5 4.5"></polyline></svg>':'';
     btn.onclick=async e=>{
       e.stopPropagation();
-      btn.disabled=true;
-      await save({action:'check',id:t.id,done:!isDone});
+      const nextDone=!isDone;
+      await saveOptimistic({action:'check',id:t.id,done:nextDone},()=>{
+        const target=data.tasks.find(x=>x.id===t.id);
+        if(!target)return;
+        target.done=nextDone?1:0;
+        target.status=nextDone?'done':'todo';
+      });
     };
     return btn;
   }
@@ -807,7 +833,21 @@
   }
   function inlineEdit(t,field,current,anchor){
     if(busy)return;hidePicker();pickerKind='inline';
-    const submit=async value=>{hidePicker();if(await save({action:'inline',id:t.id,field,value})&&editing===t.id){form.elements[field].value=value;syncPickers()}};
+    const submit=async value=>{
+      hidePicker();
+      const ok=await saveOptimistic({action:'inline',id:t.id,field,value},()=>{
+        const target=data.tasks.find(x=>x.id===t.id);
+        if(!target)return;
+        if(field==='assignee'||field==='sprint'){
+          target.extra=target.extra||{};
+          target.extra[field]=value;
+        }else{
+          target[field]=value;
+          if(field==='status')target.done=value==='done'?1:0;
+        }
+      });
+      if(ok&&editing===t.id){form.elements[field].value=value;syncPickers()}
+    };
     picker.replaceChildren(node('strong',tr(inlineLabels[field])));
     if(['status','priority','sprint'].includes(field)){
       const list=node('div','','note-picker-list');
