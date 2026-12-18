@@ -835,12 +835,24 @@ class Dashboard(commands.Cog):
             if len(val) > 40:
                 return web.json_response({"error": f"Giá trị {cat} quá dài."}, status=400)
             if val and cat in ("study", "gym"):
-                if re.fullmatch(r"\d+(?:\.\d+)?", val):
-                    num = float(val)
-                    val = f"{int(num) if num.is_integer() else num}{'h' if num <= 12 else 'm'}"
+                low = val.lower().replace(",", ".").strip()
+                hm = re.fullmatch(r"(\d+)\s*(?:h|giờ|gio|tiếng|tieng)\s*(\d+)\s*(?:m|p|phút|phut)?", low)
+                if hm:
+                    total_min = int(hm.group(1)) * 60 + int(hm.group(2))
+                    val = f"{total_min}m"
+                else:
+                    h_only = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:h|giờ|gio|tiếng|tieng)", low)
+                    m_only = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:m|p|phút|phut)", low)
+                    if h_only:
+                        val = f"{h_only.group(1)}h"
+                    elif m_only:
+                        val = f"{m_only.group(1)}m"
+                    elif re.fullmatch(r"\d+(?:\.\d+)?", low):
+                        num = float(low)
+                        val = f"{int(num) if num.is_integer() else num}{'h' if num <= 12 else 'm'}"
                 if _target_seconds(val) <= 0:
                     return web.json_response(
-                        {"error": f"Mục tiêu {cat.capitalize()} không hợp lệ (ví dụ: 2h hoặc 90m)."},
+                        {"error": f"Mục tiêu {cat.capitalize()} không hợp lệ (ví dụ: 1h, 90m, 1 giờ)."},
                         status=400,
                     )
             updates[cat] = val
@@ -1051,51 +1063,60 @@ class Dashboard(commands.Cog):
             if table in existing:
                 await db.execute(f"DELETE FROM {table} WHERE discord_id IN ({placeholders})", stale_ids)
 
+    @classmethod
+    async def _prune_old_demo_users_bg(cls, keep_limit: int = 40) -> None:
+        try:
+            async with connection() as db:
+                await cls._prune_old_demo_users(db, keep_limit=keep_limit)
+                await db.commit()
+        except Exception:
+            pass
+
     async def handle_demo(self, request: web.Request):
         today = local_now().date()
         joined = (today - timedelta(days=6)).isoformat()
+        demo_uid = f"900000{secrets.randbelow(10**12):012d}"
+        targets_seed = (("study", "2h"), ("gym", "45m"), ("meal", "3 bữa"), ("drink", "2L"), ("sleep", "8h"))
+        voice_rows: list[tuple[Any, ...]] = []
+        daily_rows: list[tuple[Any, ...]] = []
+        target_done_rows: list[tuple[Any, ...]] = []
+        for offset, study_sec, gym_sec in ((5, 6400, 2700), (4, 7200, 2700), (3, 5400, 1800), (2, 7500, 2800), (1, 7200, 2700), (0, 3900, 1500)):
+            d_str = (today - timedelta(days=offset)).isoformat()
+            voice_rows.append((demo_uid, "study", d_str, study_sec, 7200))
+            voice_rows.append((demo_uid, "gym", d_str, gym_sec, 2700))
+            if offset > 0:
+                daily_rows.append((demo_uid, d_str))
+                for cat in ("study", "gym", "meal", "drink", "sleep"):
+                    target_done_rows.append((demo_uid, cat, d_str))
+
         async with connection() as db:
-            demo_uid = ""
-            for _ in range(8):
-                candidate = f"900000{secrets.randbelow(10**12):012d}"
-                exists = await db.execute_fetchall("SELECT 1 FROM users WHERE discord_id=?", (candidate,))
-                if not exists:
-                    demo_uid = candidate
-                    break
-            if not demo_uid:
-                demo_uid = f"900000{int(time.time() * 1000) % 10**12:012d}"
             await db.execute(
-                "INSERT INTO users(discord_id, username, current_streak, max_streak, streak_freeze_available, is_active, joined_at) "
+                "INSERT OR IGNORE INTO users(discord_id, username, current_streak, max_streak, streak_freeze_available, is_active, joined_at) "
                 "VALUES(?,?,?,?,?,0,?)",
                 (demo_uid, "Demo Guest", 5, 12, 1, joined),
             )
-            for cat, val in (("study", "2h"), ("gym", "45m"), ("meal", "3 bữa"), ("drink", "2L"), ("sleep", "8h")):
-                await db.execute(
-                    "INSERT OR IGNORE INTO user_targets(discord_id, category_name, target_value, target_date) VALUES(?,?,?,'')",
-                    (demo_uid, cat, val),
-                )
-            for offset, study_sec, gym_sec in ((5, 6400, 2700), (4, 7200, 2700), (3, 5400, 1800), (2, 7500, 2800), (1, 7200, 2700), (0, 3900, 1500)):
-                d_str = (today - timedelta(days=offset)).isoformat()
-                await db.execute(
-                    "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
-                    (demo_uid, "study", d_str, study_sec, 7200),
-                )
-                await db.execute(
-                    "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES(?,?,?,?,?)",
-                    (demo_uid, "gym", d_str, gym_sec, 2700),
-                )
-                if offset > 0:
-                    await db.execute(
-                        "INSERT OR IGNORE INTO daily_completion(discord_id, calendar_date, all_tasks_done) VALUES(?,?,1)",
-                        (demo_uid, d_str),
-                    )
-                    for cat in ("study", "gym", "meal", "drink", "sleep"):
-                        await db.execute(
-                            "INSERT OR IGNORE INTO daily_target_completion(discord_id, category_name, calendar_date, done) VALUES(?,?,?,1)",
-                            (demo_uid, cat, d_str),
-                        )
-            await self._prune_old_demo_users(db, keep_limit=40)
+            await db.execute(
+                "INSERT OR IGNORE INTO user_targets(discord_id, category_name, target_value, target_date) VALUES "
+                + ",".join("(?,?,?,'')" for _ in targets_seed),
+                [x for cat, val in targets_seed for x in (demo_uid, cat, val)],
+            )
+            await db.execute(
+                "INSERT OR IGNORE INTO voice_time_tracking(discord_id, category_name, calendar_date, seconds_spent, target_seconds) VALUES "
+                + ",".join("(?,?,?,?,?)" for _ in voice_rows),
+                [x for row in voice_rows for x in row],
+            )
+            await db.execute(
+                "INSERT OR IGNORE INTO daily_completion(discord_id, calendar_date, all_tasks_done) VALUES "
+                + ",".join("(?,?,1)" for _ in daily_rows),
+                [x for row in daily_rows for x in row],
+            )
+            await db.execute(
+                "INSERT OR IGNORE INTO daily_target_completion(discord_id, category_name, calendar_date, done) VALUES "
+                + ",".join("(?,?,?,1)" for _ in target_done_rows),
+                [x for row in target_done_rows for x in row],
+            )
             await db.commit()
+        asyncio.create_task(self._prune_old_demo_users_bg(keep_limit=40))
         tok = create_token(int(demo_uid), lifetime=3600)
         raise web.HTTPSeeOther(
             f"/dashboard?token={quote(tok)}",
@@ -1108,6 +1129,8 @@ class Dashboard(commands.Cog):
     @commands.hybrid_command(name="db", description="Mở dashboard cá nhân")
     @commands.cooldown(1, 10, commands.BucketType.user)
     async def db(self, ctx: commands.Context):
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            await ctx.defer(ephemeral=True)
         async with connection() as db:
             await db.execute(
                 "INSERT INTO users(discord_id, username, joined_at) VALUES(?,?,CURRENT_TIMESTAMP) "
@@ -1153,6 +1176,8 @@ class Dashboard(commands.Cog):
 
     @commands.hybrid_command(name="streak", description="Xem chuỗi streak cá nhân")
     async def streak(self, ctx: commands.Context):
+        if ctx.interaction and not ctx.interaction.response.is_done():
+            await ctx.defer(ephemeral=True)
         uid = str(ctx.author.id)
         async with connection() as db:
             await db.execute(
