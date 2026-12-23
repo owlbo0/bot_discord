@@ -688,6 +688,11 @@
     let usingHtmlAudio = false;
     let pendingSeekHandler = null;
     let playbackGen = 0;
+    let failedGen = -1;
+    let hlsFallbackTriedGen = -1;
+    let retryTriedGen = -1;
+    let lastProgressMoveAt = 0;
+    let lastProgressPos = -1;
     let consecutiveStreamErrors = 0;
     let lookaheadTimer = null;
     let progressTimer = null;
@@ -1413,8 +1418,14 @@
           break;
         }
       }
-      if (curIdx === -1 || curIdx + 1 >= pool.length) return;
-      const nextTrack = pool[curIdx + 1];
+      if (curIdx === -1) return;
+      const nextIdx = getNextTrackIndexWithMode(pool, state.trackId, 1, {
+        repeatMode: state.repeatMode,
+        shuffle: false,
+        isAutoEnd: true
+      });
+      if (nextIdx === -1 || nextIdx === curIdx) return;
+      const nextTrack = pool[nextIdx];
       if (!nextTrack || nextTrack.isEmpty || !nextTrack.audioUrl || nextTrack.audioUrl.indexOf('/api/study/stream/') !== 0) {
         return;
       }
@@ -1439,7 +1450,14 @@
           artist: nextTrack.artist || '',
           duration: nextTrack.duration || 0
         })
-      }).catch(function () {});
+      })
+        .then(function (r) { return r.json().catch(function () { return null; }); })
+        .then(function (d) {
+          if (d && d.ok && typeof d.isHls === 'boolean') {
+            nextTrack.isHls = d.isHls;
+          }
+        })
+        .catch(function () {});
     }
 
     function requestRecommendBatch(seedTrack, opts) {
@@ -1612,7 +1630,33 @@
         const track = getCurrentTrack();
         const dur = getTrackDuration(track);
         if (usingHtmlAudio && htmlAudio) {
-          state.currentTime = Number(htmlAudio.currentTime) || 0;
+          if (htmlAudio.ended) {
+            handleTrackEnded();
+            return;
+          }
+          const curPos = Number(htmlAudio.currentTime) || 0;
+          state.currentTime = curPos;
+          if (!htmlAudio.paused) {
+            if (lastProgressPos < 0 || Math.abs(curPos - lastProgressPos) >= 0.1) {
+              lastProgressPos = curPos;
+              lastProgressMoveAt = Date.now();
+            } else if (
+              track &&
+              track.audioUrl &&
+              track.audioUrl.indexOf('/api/study/stream/') === 0 &&
+              lastProgressMoveAt > 0 &&
+              Date.now() - lastProgressMoveAt > 15000
+            ) {
+              if (retryTriedGen !== playbackGen) {
+                retryTriedGen = playbackGen;
+                lastProgressMoveAt = Date.now();
+                retryCurrentTrackInPlace(track, playbackGen, curPos);
+              } else {
+                handleStreamFailure(track, playbackGen);
+              }
+              return;
+            }
+          }
         } else {
           state.currentTime += 0.5;
           if (state.currentTime >= dur) {
@@ -1654,20 +1698,34 @@
       window.addEventListener('keydown', resumeOnce);
     }
 
-    function resolveStreamAbsoluteUrl(track) {
+    function resolveStreamAbsoluteUrl(track, extraParams) {
       let resolvedSrc = track.audioUrl || '';
+      const appendParam = function (key, val) {
+        if (!val) return;
+        const re = new RegExp('[?&]' + key + '=');
+        if (re.test(resolvedSrc)) return;
+        resolvedSrc += (resolvedSrc.indexOf('?') === -1 ? '?' : '&') + key + '=' + encodeURIComponent(String(val));
+      };
       if (resolvedSrc.indexOf('/api/study/stream/') === 0) {
-        if (track.sourceUrl && resolvedSrc.indexOf('source=') === -1) {
-          resolvedSrc += (resolvedSrc.indexOf('?') === -1 ? '?' : '&') + 'source=' + encodeURIComponent(track.sourceUrl);
-        } else if (track.searchQuery && resolvedSrc.indexOf('q=') === -1) {
-          resolvedSrc += (resolvedSrc.indexOf('?') === -1 ? '?' : '&') + 'q=' + encodeURIComponent(track.searchQuery);
-        }
+        if (track.sourceUrl) appendParam('source', track.sourceUrl);
+        if (track.searchQuery) appendParam('q', track.searchQuery);
+        if (track.title) appendParam('title', track.title);
+        if (track.artist) appendParam('artist', track.artist);
+        if (track.duration) appendParam('dur', track.duration);
         try {
           const urlTok = new URLSearchParams(window.location.search || '').get('token');
-          if (urlTok && resolvedSrc.indexOf('token=') === -1) {
-            resolvedSrc += (resolvedSrc.indexOf('?') === -1 ? '?' : '&') + 'token=' + encodeURIComponent(urlTok);
-          }
+          if (urlTok) appendParam('token', urlTok);
         } catch (_) {}
+      }
+      if (extraParams && typeof extraParams === 'object') {
+        const keys = Object.keys(extraParams);
+        for (let i = 0; i < keys.length; i++) {
+          const k = keys[i];
+          const v = extraParams[k];
+          if (v !== undefined && v !== null && String(v) !== '') {
+            resolvedSrc += (resolvedSrc.indexOf('?') === -1 ? '?' : '&') + encodeURIComponent(k) + '=' + encodeURIComponent(String(v));
+          }
+        }
       }
       try {
         return new URL(resolvedSrc, window.location.origin).href;
@@ -1697,8 +1755,20 @@
       return hlsLoadPromise;
     }
 
-    function startPlayback() {
-      const myGen = ++playbackGen;
+    function retryCurrentTrackInPlace(track, expectedGen, resumeAt) {
+      if (!track || !track.audioUrl || expectedGen !== playbackGen) return;
+      const retryUrl = resolveStreamAbsoluteUrl(track, { retry: '1', _r: String(Date.now()) });
+      const targetTime = clamp(Number(resumeAt) || 0, 0, getTrackDuration(track));
+      startPlayback(retryUrl, targetTime, expectedGen);
+    }
+
+    function startPlayback(overrideSrc, overrideTime, reuseGen) {
+      const myGen = typeof reuseGen === 'number' ? reuseGen : ++playbackGen;
+      if (typeof reuseGen !== 'number') {
+        failedGen = -1;
+        hlsFallbackTriedGen = -1;
+        retryTriedGen = -1;
+      }
       const track = getCurrentTrack();
       if (!track || track.isEmpty || !track.audioUrl) {
         isPlaying = false;
@@ -1724,6 +1794,8 @@
         clearResumeTimeout();
         if (myGen !== playbackGen) return;
         consecutiveStreamErrors = 0;
+        lastProgressPos = Number(htmlAudio && usingHtmlAudio ? htmlAudio.currentTime : state.currentTime) || 0;
+        lastProgressMoveAt = Date.now();
         isPlaying = true;
         autoplayBlocked = false;
         syncMasterGain();
@@ -1752,6 +1824,43 @@
         saveState();
       };
 
+      let activeSrc = overrideSrc || '';
+      let activeTargetTime = typeof overrideTime === 'number' ? overrideTime : clamp(state.currentTime, 0, getTrackDuration(track));
+
+      let startProgressiveHtmlAudio;
+      let startHlsAudio;
+
+      const onHtmlAudioError = function (errTrack, errGen, errName) {
+        if (errGen !== playbackGen || failedGen === errGen) return;
+        const targetTrack = errTrack || getCurrentTrack();
+        if (!targetTrack) return;
+        const mediaErrCode = htmlAudio && htmlAudio.error ? Number(htmlAudio.error.code || 0) : 0;
+        const isFormatErr = errName === 'NotSupportedError' || mediaErrCode === 3 || mediaErrCode === 4;
+        const isStreamEp = Boolean(targetTrack.audioUrl && targetTrack.audioUrl.indexOf('/api/study/stream/') === 0);
+        const canNativeHls = Boolean(htmlAudio && htmlAudio.canPlayType && htmlAudio.canPlayType('application/vnd.apple.mpegurl'));
+
+        if (isFormatErr && isStreamEp && !canNativeHls && hlsFallbackTriedGen !== errGen) {
+          hlsFallbackTriedGen = errGen;
+          targetTrack.isHls = true;
+          startHlsAudio(activeSrc, activeTargetTime, errGen, targetTrack);
+          return;
+        }
+        if (isStreamEp && retryTriedGen !== errGen) {
+          retryTriedGen = errGen;
+          const retryUrl = resolveStreamAbsoluteUrl(targetTrack, { retry: '1', _r: String(Date.now()) });
+          activeSrc = retryUrl;
+          destroyHls();
+          if (targetTrack.isHls && !canNativeHls) {
+            startHlsAudio(retryUrl, activeTargetTime, errGen, targetTrack);
+          } else {
+            startProgressiveHtmlAudio(retryUrl, activeTargetTime);
+          }
+          return;
+        }
+        usingHtmlAudio = false;
+        handleStreamFailure(targetTrack, errGen);
+      };
+
       const triggerPlayPromise = function () {
         if (ctx && ctx.state === 'suspended') {
           try { Promise.resolve(ctx.resume()).catch(function () {}); } catch (_) {}
@@ -1771,11 +1880,11 @@
                 handleBlocked();
                 return;
               }
-              usingHtmlAudio = false;
               if (!track.isCustom && ctx && ctx.state === 'running') {
+                usingHtmlAudio = false;
                 finishStart();
               } else {
-                handleStreamFailure(track, myGen);
+                onHtmlAudioError(track, myGen, name);
               }
             });
         } else {
@@ -1783,14 +1892,19 @@
         }
       };
 
-      const startProgressiveHtmlAudio = function (absoluteSrc, targetTime) {
+      startProgressiveHtmlAudio = function (absoluteSrc, targetTime) {
+        activeSrc = absoluteSrc;
+        activeTargetTime = targetTime;
+        usingHtmlAudio = true;
         if (htmlAudio.src !== absoluteSrc || htmlAudio.error) {
           htmlAudio.src = absoluteSrc;
-          if (htmlAudio.error) {
-            try { htmlAudio.load(); } catch (_) {}
-          }
+          try { htmlAudio.load(); } catch (_) {}
         }
         if (htmlAudio.readyState === 0) {
+          if (pendingSeekHandler) {
+            htmlAudio.removeEventListener('loadedmetadata', pendingSeekHandler);
+            pendingSeekHandler = null;
+          }
           pendingSeekHandler = function () {
             pendingSeekHandler = null;
             if (targetTime > 0.5) {
@@ -1806,6 +1920,68 @@
         triggerPlayPromise();
       };
 
+      startHlsAudio = function (absoluteSrc, targetTime, genId, targetTrack) {
+        activeSrc = absoluteSrc;
+        activeTargetTime = targetTime;
+        usingHtmlAudio = true;
+        ensureHlsLib().then(function (HlsLib) {
+          if (genId !== playbackGen) return;
+          if (!HlsLib || !HlsLib.isSupported()) {
+            startProgressiveHtmlAudio(absoluteSrc, targetTime);
+            return;
+          }
+          destroyHls();
+          const hls = new HlsLib({
+            enableWorker: true,
+            fragLoadingMaxRetry: 4,
+            manifestLoadingMaxRetry: 3,
+            levelLoadingMaxRetry: 3
+          });
+          hlsInstance = hls;
+          let started = false;
+          let hlsNetRetries = 0;
+          let hlsMediaRetries = 0;
+          hls.on(HlsLib.Events.MANIFEST_PARSED, function () {
+            if (genId !== playbackGen || hlsInstance !== hls || started) return;
+            started = true;
+            if (targetTime > 0.5) {
+              try { htmlAudio.currentTime = targetTime; } catch (_) {}
+            }
+            triggerPlayPromise();
+          });
+          hls.on(HlsLib.Events.ERROR, function (_ev, errData) {
+            if (genId !== playbackGen || hlsInstance !== hls) return;
+            if (!errData || !errData.fatal) return;
+            if (errData.details === 'manifestParsingError') {
+              destroyHls();
+              startProgressiveHtmlAudio(absoluteSrc, targetTime);
+              return;
+            }
+            if (HlsLib.ErrorTypes && errData.type === HlsLib.ErrorTypes.NETWORK_ERROR && hlsNetRetries < 2) {
+              hlsNetRetries += 1;
+              try { hls.startLoad(); } catch (_) {}
+              return;
+            }
+            if (HlsLib.ErrorTypes && errData.type === HlsLib.ErrorTypes.MEDIA_ERROR && hlsMediaRetries < 1) {
+              hlsMediaRetries += 1;
+              try { hls.recoverMediaError(); } catch (_) {}
+              return;
+            }
+            destroyHls();
+            if (retryTriedGen !== genId && targetTrack.audioUrl && targetTrack.audioUrl.indexOf('/api/study/stream/') === 0) {
+              retryTriedGen = genId;
+              const retryUrl = resolveStreamAbsoluteUrl(targetTrack, { retry: '1', _r: String(Date.now()) });
+              startHlsAudio(retryUrl, targetTime, genId, targetTrack);
+              return;
+            }
+            usingHtmlAudio = false;
+            handleStreamFailure(targetTrack, genId);
+          });
+          hls.loadSource(absoluteSrc);
+          hls.attachMedia(htmlAudio);
+        });
+      };
+
       if (track && track.audioUrl) {
         if (!htmlAudio) {
           htmlAudio = new Audio();
@@ -1816,20 +1992,21 @@
           htmlAudio.addEventListener('error', function () {
             if (!usingHtmlAudio || hlsInstance) return;
             const cur = getCurrentTrack();
-            usingHtmlAudio = false;
             if (cur && cur.isCustom) {
-              handleStreamFailure(cur, playbackGen);
+              onHtmlAudioError(cur, playbackGen, '');
               return;
             }
+            usingHtmlAudio = false;
             if (isPlaying) startSynthLoop();
           });
         }
-        const targetTime = clamp(state.currentTime, 0, getTrackDuration(track));
+        const targetTime = activeTargetTime;
         if (pendingSeekHandler) {
           htmlAudio.removeEventListener('loadedmetadata', pendingSeekHandler);
           pendingSeekHandler = null;
         }
-        const absoluteSrc = resolveStreamAbsoluteUrl(track);
+        const absoluteSrc = overrideSrc || resolveStreamAbsoluteUrl(track);
+        activeSrc = absoluteSrc;
         const musicVol = state.muted || state.ambientOnly ? 0 : state.volume;
         htmlAudio.volume = musicVol;
         htmlAudio.muted = state.muted || state.ambientOnly;
@@ -1837,47 +2014,14 @@
 
         const wantsHls = Boolean(track.isHls || track.license === 'SoundCloud') && !htmlAudio.canPlayType('application/vnd.apple.mpegurl');
         if (wantsHls) {
-          ensureHlsLib().then(function (HlsLib) {
-            if (myGen !== playbackGen) return;
-            if (!HlsLib || !HlsLib.isSupported()) {
-              startProgressiveHtmlAudio(absoluteSrc, targetTime);
-              return;
-            }
-            destroyHls();
-            const hls = new HlsLib({ enableWorker: true });
-            hlsInstance = hls;
-            let started = false;
-            hls.on(HlsLib.Events.MANIFEST_PARSED, function () {
-              if (myGen !== playbackGen || hlsInstance !== hls || started) return;
-              started = true;
-              if (targetTime > 0.5) {
-                try { htmlAudio.currentTime = targetTime; } catch (_) {}
-              }
-              triggerPlayPromise();
-            });
-            hls.on(HlsLib.Events.ERROR, function (_ev, errData) {
-              if (myGen !== playbackGen || hlsInstance !== hls) return;
-              if (errData && errData.fatal) {
-                destroyHls();
-                if (errData.details === 'manifestParsingError') {
-                  startProgressiveHtmlAudio(absoluteSrc, targetTime);
-                } else {
-                  usingHtmlAudio = false;
-                  handleStreamFailure(track, myGen);
-                }
-              }
-            });
-            hls.loadSource(absoluteSrc);
-            hls.attachMedia(htmlAudio);
-          });
+          startHlsAudio(absoluteSrc, targetTime, myGen, track);
           return;
         }
 
         try {
           startProgressiveHtmlAudio(absoluteSrc, targetTime);
         } catch (_) {
-          usingHtmlAudio = false;
-          handleStreamFailure(track, myGen);
+          onHtmlAudioError(track, myGen, '');
         }
         return;
       }
@@ -1947,13 +2091,17 @@
     }
 
     function handleStreamFailure(failedTrack, expectedGen) {
+      if (expectedGen !== playbackGen || failedGen === expectedGen) return;
+      failedGen = expectedGen;
       consecutiveStreamErrors += 1;
       const list = filterTracksByMood(getTracks(), state.mood);
       const pool = list.length ? list : getTracks();
       if (failedTrack && failedTrack.isCustom) {
-        if (pool.length > 1 && consecutiveStreamErrors <= 4) {
+        const maxSkips = Math.min(Math.max(pool.length - 1, 1), 8);
+        if (pool.length > 1 && consecutiveStreamErrors <= maxSkips) {
           addStatusText = tr('Không phát được "' + failedTrack.title + '" — đang chuyển sang bài tiếp theo…');
           addStatusError = true;
+          showLinkNotice(tr('Bỏ qua "' + failedTrack.title + '" — đang chuyển bài tiếp…'));
           render();
           window.setTimeout(function () {
             if (expectedGen !== playbackGen) return;
@@ -1963,6 +2111,7 @@
         }
         addStatusText = tr('Không phát được "' + failedTrack.title + '" (nguồn âm thanh tạm lỗi hoặc hết hạn).');
         addStatusError = true;
+        showLinkNotice(tr('Không phát được "' + failedTrack.title + '" — hãy thử bài khác hoặc kiểm tra kết nối.'));
       }
       isPlaying = false;
       stopProgressLoop();
@@ -1982,6 +2131,8 @@
     function selectTrack(trackId, autoPlay) {
       state.trackId = trackId;
       state.currentTime = 0;
+      lastProgressPos = -1;
+      lastProgressMoveAt = 0;
       stepIndex = 0;
       const track = getCurrentTrack();
       extractCoverTint(track);

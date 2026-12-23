@@ -23,6 +23,9 @@ _STREAM_CACHE: dict[str, dict[str, Any]] = {}
 _RESOLVE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _LYRICS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _INFLIGHT_RESOLVES: dict[str, asyncio.Future[dict[str, Any]]] = {}
+_INFLIGHT_STREAMS: dict[str, asyncio.Future[dict[str, Any] | None]] = {}
+_YT_BOT_BLOCKED_UNTIL: float = 0.0
+_STREAM_URL_REFRESH_AGE_SEC = 15 * 60
 _YTDLP_SEM = asyncio.Semaphore(4)
 _CACHE_TTL_SEC = 5 * 60 * 60
 _MAX_CACHE_ENTRIES = 256
@@ -30,6 +33,10 @@ _MAX_SPOTIFY_TRACKS = 100
 _AUDIO_EXT_RE = re.compile(r"\.(mp3|wav|ogg|m4a|flac|aac|opus)(\?.*)?$", re.IGNORECASE)
 _SPOTIFY_URL_RE = re.compile(
     r"https?://open\.spotify\.com/(?:intl-[a-z0-9-]+/)?(track|playlist|album|artist)/([a-zA-Z0-9]+)",
+    re.IGNORECASE,
+)
+_YT_PLAYLIST_URL_RE = re.compile(
+    r"^https?://(?:(?:www|m|music)\.)?youtube\.com/playlist\?(?:.*&)?list=([a-zA-Z0-9_-]+)",
     re.IGNORECASE,
 )
 _SOUNDCLOUD_SHORT_RE = re.compile(
@@ -214,9 +221,13 @@ _NON_MUSIC_RE = re.compile(
     re.IGNORECASE,
 )
 _ALTERED_AUDIO_RE = re.compile(
-    r"\b(slowed|speed\s*up|sped\s*up|nightcore|8d\s*audio|bass\s*boost(?:ed)?)\b",
+    r"\b(slowed|speed\s*up|sped\s*up|nightcore|8d\s*audio|bass\s*boost(?:ed)?|slow\s*ver(?:sion)?|remix|rmx)\b|\(\s*slow\s*\)",
     re.IGNORECASE,
 )
+
+
+def _is_yt_bot_cooldown() -> bool:
+    return bool(not _cookie_file_path() and time.time() < _YT_BOT_BLOCKED_UNTIL)
 
 
 def _fold_accents(text: str) -> str:
@@ -255,17 +266,24 @@ def _score_audio_candidate(
 
     artist_tokens = _norm_tokens(expected_artist)
     if artist_tokens:
-        primary_tokens = _norm_tokens(expected_artist.split(",", 1)[0])
+        artist_parts = [a.strip() for a in expected_artist.split(",") if a.strip()]
+        primary_tokens = _norm_tokens(artist_parts[0]) if artist_parts else []
         matched_artist = sum(1 for tok in artist_tokens if tok in cand_text)
         aratio = matched_artist / len(artist_tokens)
         primary_ok = bool(primary_tokens) and all(tok in cand_text for tok in primary_tokens)
+        any_secondary_ok = any(
+            (sec_toks := _norm_tokens(part)) and all(tok in cand_text for tok in sec_toks)
+            for part in artist_parts[1:]
+        )
         if aratio >= 0.99 or primary_ok:
             score += 65.0
+        elif any_secondary_ok:
+            score += 55.0
         elif aratio >= 0.5:
             score += 30.0 * aratio
         else:
             score -= 40.0
-        if " - topic" in cand_uploader.lower() and (aratio >= 0.5 or primary_ok):
+        if " - topic" in cand_uploader.lower() and (aratio >= 0.5 or primary_ok or any_secondary_ok):
             score += 25.0
 
     if any(kw in cand_title_low for kw in ("official audio", "audio", "lyric", "topic")):
@@ -439,6 +457,7 @@ def _extract_ytdlp_sync(
     expected_artist: str = "",
     expected_duration: int = 0,
 ) -> dict[str, Any]:
+    global _YT_BOT_BLOCKED_UNTIL
     is_url = query.startswith(("http://", "https://"))
     sc_search_match = None if is_url else _SC_SEARCH_PREFIX_RE.match(query.strip())
     is_sc_source = bool(sc_search_match or (is_url and _SOUNDCLOUD_URL_RE.match(query)))
@@ -460,27 +479,29 @@ def _extract_ytdlp_sync(
     if cookie_path:
         flat_opts["cookiefile"] = cookie_path
 
+    skip_youtube = (not is_sc_source) and _is_yt_bot_cooldown()
     candidate_urls: list[str] = []
-    if is_url:
-        candidate_urls = [clean_query]
-    else:
-        search_queries = [clean_query]
-        if expected_title and expected_artist:
-            topic_q = f"{expected_title} {expected_artist} topic".strip()
-            if topic_q.lower() != clean_query.lower():
-                search_queries.insert(0, topic_q)
-        stripped = re.sub(r"\s+audio$", "", clean_query, flags=re.IGNORECASE).strip()
-        if stripped and stripped.lower() != clean_query.lower() and stripped not in search_queries:
-            search_queries.append(stripped)
-        candidate_urls = _collect_flat_candidates(
-            search_prefix,
-            search_queries,
-            flat_opts,
-            expected_title,
-            expected_artist,
-            expected_duration,
-            has_expected,
-        )
+    if not skip_youtube:
+        if is_url:
+            candidate_urls = [clean_query]
+        else:
+            search_queries = [clean_query]
+            if expected_title and expected_artist:
+                topic_q = f"{expected_title} {expected_artist} topic".strip()
+                if topic_q.lower() != clean_query.lower():
+                    search_queries.insert(0, topic_q)
+            stripped = re.sub(r"\s+audio$", "", clean_query, flags=re.IGNORECASE).strip()
+            if stripped and stripped.lower() != clean_query.lower() and stripped not in search_queries:
+                search_queries.append(stripped)
+            candidate_urls = _collect_flat_candidates(
+                search_prefix,
+                search_queries,
+                flat_opts,
+                expected_title,
+                expected_artist,
+                expected_duration,
+                has_expected,
+            )
 
     base_opts = _build_ytdlp_base_opts()
     attempts: list[dict[str, Any]] = (
@@ -495,29 +516,43 @@ def _extract_ytdlp_sync(
 
     info: dict[str, Any] | None = None
     last_err: Exception | None = None
-    hit_bot_block = False
-    if candidate_urls:
+    hit_bot_block = skip_youtube
+    if candidate_urls and not skip_youtube:
         info, last_err, hit_bot_block = _try_extract_ytdlp_candidates(candidate_urls, attempts, is_url=is_url)
+        if hit_bot_block and not cookie_path:
+            _YT_BOT_BLOCKED_UNTIL = time.time() + 300.0
 
     # Fallback to SoundCloud when YouTube finds no match or blocks the server IP with bot verification.
     if info is None and not is_sc_source:
         sc_exp_title = expected_title
         sc_exp_artist = expected_artist
         sc_queries: list[str] = []
+        seen_sc_q: set[str] = set()
+
+        def _add_sc_q(raw_q: str) -> None:
+            q_clean = raw_q.strip()
+            q_low = q_clean.lower()
+            if q_clean and q_low not in seen_sc_q:
+                seen_sc_q.add(q_low)
+                sc_queries.append(q_clean)
+
         if is_url:
             if "youtube.com" in clean_query.lower() or "youtu.be" in clean_query.lower():
                 yt_title, yt_author = _fetch_youtube_oembed_title(clean_query)
                 if yt_title:
-                    sc_queries.append(yt_title)
+                    _add_sc_q(yt_title)
+                    if yt_author:
+                        _add_sc_q(f"{yt_title} {yt_author}")
                     sc_exp_title = sc_exp_title or yt_title
                     sc_exp_artist = sc_exp_artist or yt_author
         else:
-            primary_artist = expected_artist.split(",", 1)[0].strip() if expected_artist else ""
-            if expected_title and primary_artist:
-                sc_queries.append(f"{expected_title} {primary_artist}".strip())
-            sc_queries.append(clean_query)
-            if expected_title and expected_title.lower() != clean_query.lower():
-                sc_queries.append(expected_title)
+            artist_parts = [a.strip() for a in expected_artist.split(",") if a.strip()] if expected_artist else []
+            if expected_title and artist_parts:
+                for artist_part in artist_parts[:2]:
+                    _add_sc_q(f"{expected_title} {artist_part}")
+            _add_sc_q(clean_query)
+            if expected_title:
+                _add_sc_q(expected_title)
 
         if sc_queries:
             sc_candidates = _collect_flat_candidates(
@@ -828,6 +863,7 @@ async def resolve_spotify_url(kind: str, spotify_id: str) -> tuple[str, list[dic
             warmed["cover"] = first_info["cover"]
         if first_info.get("sourceUrl"):
             warmed["sourceUrl"] = first_info["sourceUrl"]
+        warmed["isHls"] = bool(first_info.get("isHls"))
         if warmed_idx > 0:
             tracks.insert(0, tracks.pop(warmed_idx))
     elif kind == "track":
@@ -960,6 +996,103 @@ async def resolve_soundcloud_url(sc_url: str) -> tuple[str, list[dict[str, Any]]
     return playlist_name, tracks
 
 
+def _extract_youtube_playlist_flat_sync(pl_url: str) -> tuple[str, list[dict[str, Any]]]:
+    import yt_dlp
+
+    opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": True,
+        "playlistend": _MAX_SPOTIFY_TRACKS,
+        "socket_timeout": 12,
+        "cachedir": False,
+    }
+    cookie_path = _cookie_file_path()
+    if cookie_path:
+        opts["cookiefile"] = cookie_path
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(pl_url, download=False)
+    if not isinstance(info, dict):
+        raise ValueError("Không đọc được nội dung từ playlist YouTube này.")
+    playlist_name = str(info.get("title") or "YouTube Playlist").strip()[:120]
+    raw_items: list[dict[str, Any]] = []
+    for entry in (info.get("entries") or [])[:_MAX_SPOTIFY_TRACKS]:
+        if not isinstance(entry, dict) or entry.get("live_status") == "is_live":
+            continue
+        vid = str(entry.get("id") or "").strip()
+        if not _YT_ID_RE.fullmatch(vid):
+            continue
+        title = str(entry.get("title") or "").strip()[:120]
+        if not title or title.lower() in ("[deleted video]", "[private video]"):
+            continue
+        artist = str(entry.get("channel") or entry.get("uploader") or "YouTube").strip()[:80]
+        thumb = str(entry.get("thumbnail") or "").strip() or f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg"
+        try:
+            dur = max(1, int(round(float(entry.get("duration"))))) if entry.get("duration") else 180
+        except (TypeError, ValueError):
+            dur = 180
+        raw_items.append({"vid": vid, "title": title, "artist": artist, "cover": thumb, "duration": dur})
+    if not raw_items:
+        raise ValueError("Playlist YouTube này không có video công khai nào.")
+    return playlist_name, raw_items
+
+
+async def resolve_youtube_playlist_url(pl_url: str) -> tuple[str, list[dict[str, Any]]]:
+    playlist_name, raw_items = await asyncio.to_thread(_extract_youtube_playlist_flat_sync, pl_url)
+    tracks: list[dict[str, Any]] = []
+    for item in raw_items:
+        vid = item["vid"]
+        src_url = f"https://www.youtube.com/watch?v={vid}"
+        search_q = f"{item['title']} {item['artist']}".strip()
+        sid = _stream_id_for(f"yt:{vid}")
+        tracks.append(
+            {
+                "id": f"custom-{sid}",
+                "title": item["title"],
+                "artist": item["artist"],
+                "cover": item["cover"],
+                "audioUrl": (
+                    f"/api/study/stream/{sid}?q={quote(search_q)}"
+                    f"&title={quote(item['title'])}&artist={quote(item['artist'])}&dur={int(item['duration'] or 0)}"
+                ),
+                "sourceUrl": src_url,
+                "shareUrl": src_url,
+                "searchQuery": search_q,
+                "duration": item["duration"],
+                "license": "Custom",
+                "credit": f"YouTube · {playlist_name}",
+                "mood": "custom",
+                "fallbackColor": "#ff0000",
+                "isCustom": True,
+                "isHls": False,
+            }
+        )
+
+    for idx in range(min(3, len(tracks))):
+        try:
+            warmed = tracks[idx]
+            first_info = await _extract_ytdlp(
+                warmed["sourceUrl"],
+                expected_title=warmed["title"],
+                expected_artist=warmed["artist"],
+                expected_duration=int(warmed["duration"] or 0),
+            )
+            sid = warmed["id"].removeprefix("custom-")
+            _cache_resolved_info(sid, first_info)
+            warmed["duration"] = first_info["duration"]
+            if not warmed["cover"] and first_info.get("cover"):
+                warmed["cover"] = first_info["cover"]
+            warmed["isHls"] = bool(first_info.get("isHls"))
+            if idx > 0:
+                tracks.insert(0, tracks.pop(idx))
+            break
+        except Exception:
+            continue
+
+    return playlist_name, tracks
+
+
 async def resolve_query(raw_query: str) -> dict[str, Any]:
     query = str(raw_query or "").strip()
     if not query:
@@ -1008,6 +1141,16 @@ async def resolve_query(raw_query: str) -> dict[str, Any]:
                 raise ValueError("Link không hợp lệ hoặc không được phép truy cập.")
             if _SOUNDCLOUD_URL_RE.match(norm_q):
                 playlist_name, tracks = await resolve_soundcloud_url(norm_q)
+                result = {
+                    "track": tracks[0],
+                    "tracks": tracks,
+                    "playlistName": playlist_name,
+                }
+                _RESOLVE_CACHE[cache_key] = (time.time(), result)
+                fut.set_result(result)
+                return result
+            if _YT_PLAYLIST_URL_RE.match(query):
+                playlist_name, tracks = await resolve_youtube_playlist_url(query)
                 result = {
                     "track": tracks[0],
                     "tracks": tracks,
@@ -1429,6 +1572,8 @@ def _recommend_flat_sync(seed: dict[str, Any]) -> tuple[bool, list[dict[str, Any
         or "soundcloud.com" in source_url.lower()
         or "soundcloud.com" in share_url.lower()
     )
+    if not is_sc and _is_yt_bot_cooldown():
+        is_sc = True
 
     clean_t, clean_a = _clean_lyric_parts(raw_title, raw_artist)
     seed_text = f"{raw_title} {raw_artist} {search_q}"
@@ -1582,15 +1727,20 @@ async def recommend_tracks(seed: dict[str, Any]) -> list[dict[str, Any]]:
         is_sc, raw_items = await asyncio.to_thread(_recommend_flat_sync, seed)
     tracks: list[dict[str, Any]] = []
     for item in raw_items:
+        search_q = f"{item['title']} {item['artist']}".strip()
         tracks.append(
             {
                 "id": f"custom-{item['sid']}",
                 "title": item["title"],
                 "artist": item["artist"],
                 "cover": item["cover"],
-                "audioUrl": f"/api/study/stream/{item['sid']}",
+                "audioUrl": (
+                    f"/api/study/stream/{item['sid']}?q={quote(search_q)}"
+                    f"&title={quote(item['title'])}&artist={quote(item['artist'])}&dur={int(item['duration'] or 0)}"
+                ),
                 "sourceUrl": item["url"],
                 "shareUrl": item["url"],
+                "searchQuery": search_q,
                 "scTrackId": str(item.get("scTrackId") or ""),
                 "duration": item["duration"],
                 "license": "SoundCloud" if is_sc else "Custom",
@@ -2028,22 +2178,114 @@ def install_study_audio(app: web.Application, dashboard) -> None:
         target = source_url or search_q
         sid = req_sid if re.fullmatch(r"[a-f0-9]{16}", req_sid) else _stream_id_for(f"sc:{source_url}" if is_sc else target)
         cached = _STREAM_CACHE.get(sid)
-        if cached and (time.time() - cached.get("created_at", 0.0)) < 20 * 60:
-            return web.json_response({"ok": True, "cached": True}, headers={"Cache-Control": "no-store"})
+        if cached and (time.time() - cached.get("created_at", 0.0)) < _STREAM_URL_REFRESH_AGE_SEC:
+            return web.json_response({"ok": True, "cached": True, "isHls": bool(cached.get("isHls"))}, headers={"Cache-Control": "no-store"})
         try:
-            if source_url:
-                if not await asyncio.to_thread(_is_safe_public_url, source_url):
-                    return web.json_response({"ok": False}, status=400)
-                info = await asyncio.wait_for(_extract_ytdlp(source_url), timeout=20.0)
-            else:
+            info = None
+            if source_url and await asyncio.to_thread(_is_safe_public_url, source_url):
+                try:
+                    info = await asyncio.wait_for(
+                        _extract_ytdlp(
+                            source_url,
+                            expected_title=title_hint,
+                            expected_artist=artist_hint,
+                            expected_duration=dur_hint,
+                        ),
+                        timeout=20.0,
+                    )
+                except Exception:
+                    info = None
+            if not info and search_q:
                 info = await asyncio.wait_for(
                     _extract_ytdlp(search_q, expected_title=title_hint, expected_artist=artist_hint, expected_duration=dur_hint),
                     timeout=20.0,
                 )
+            if not info:
+                return web.json_response({"ok": False}, status=200, headers={"Cache-Control": "no-store"})
             _cache_resolved_info(sid, info)
-            return web.json_response({"ok": True, "cached": False}, headers={"Cache-Control": "no-store"})
+            return web.json_response({"ok": True, "cached": False, "isHls": bool(info.get("isHls"))}, headers={"Cache-Control": "no-store"})
         except Exception:
             return web.json_response({"ok": False}, status=200, headers={"Cache-Control": "no-store"})
+
+    async def _ensure_stream_entry(
+        sid: str,
+        source_hint: str,
+        search_q: str,
+        title_hint: str,
+        artist_hint: str,
+        dur_hint: int,
+        force_refresh: bool = False,
+    ) -> dict[str, Any] | None:
+        now = time.time()
+        existing = _STREAM_CACHE.get(sid)
+        if existing:
+            age = now - float(existing.get("created_at") or 0.0)
+            if not force_refresh and age < _STREAM_URL_REFRESH_AGE_SEC:
+                return existing
+            if force_refresh and age < 5.0:
+                return existing
+
+        inflight = _INFLIGHT_STREAMS.get(sid)
+        if inflight is not None and not inflight.done():
+            return await asyncio.shield(inflight)
+
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[dict[str, Any] | None] = loop.create_future()
+        _INFLIGHT_STREAMS[sid] = fut
+        try:
+            info: dict[str, Any] | None = None
+            clean_src = source_hint.strip()
+            if clean_src and await asyncio.to_thread(_is_safe_public_url, clean_src):
+                if _AUDIO_EXT_RE.search(clean_src):
+                    _STREAM_CACHE[sid] = {
+                        "streamUrl": clean_src,
+                        "sourceUrl": clean_src,
+                        "headers": {},
+                        "contentType": "audio/mpeg",
+                        "isHls": False,
+                        "segments": [],
+                        "created_at": time.time(),
+                    }
+                    entry = _STREAM_CACHE[sid]
+                    fut.set_result(entry)
+                    return entry
+                try:
+                    info = await _extract_ytdlp(
+                        clean_src,
+                        expected_title=title_hint,
+                        expected_artist=artist_hint,
+                        expected_duration=dur_hint,
+                    )
+                except Exception:
+                    info = None
+            if not info and search_q and len(search_q) <= 240:
+                try:
+                    info = await _extract_ytdlp(
+                        search_q,
+                        expected_title=title_hint,
+                        expected_artist=artist_hint,
+                        expected_duration=dur_hint,
+                    )
+                except Exception:
+                    info = None
+            if info:
+                _cache_resolved_info(sid, info)
+                entry = _STREAM_CACHE[sid]
+                fut.set_result(entry)
+                return entry
+            if existing is not None and not force_refresh:
+                fut.set_result(existing)
+                return existing
+            fut.set_result(None)
+            return None
+        except Exception as exc:
+            if not fut.done():
+                fut.set_exception(exc)
+                fut.exception()
+            return existing if (existing is not None and not force_refresh) else None
+        finally:
+            if _INFLIGHT_STREAMS.get(sid) is fut:
+                _INFLIGHT_STREAMS.pop(sid, None)
 
     async def handle_stream(request: web.Request) -> web.StreamResponse:
         if not dashboard._request_user(request):
@@ -2052,31 +2294,21 @@ def install_study_audio(app: web.Application, dashboard) -> None:
         search_q = request.query.get("q", "").strip()
         title_hint = request.query.get("title", "").strip()
         artist_hint = request.query.get("artist", "").strip()
+        source_hint = request.query.get("source", "").strip()
+        force_refresh = request.query.get("retry") == "1"
         try:
             dur_hint = int(request.query.get("dur") or 0)
         except ValueError:
             dur_hint = 0
-        entry = _STREAM_CACHE.get(sid)
-        if not entry:
-            source_hint = request.query.get("source", "").strip()
-            if source_hint and await asyncio.to_thread(_is_safe_public_url, source_hint):
-                try:
-                    await resolve_query(source_hint)
-                    entry = _STREAM_CACHE.get(sid)
-                except Exception:
-                    entry = None
-            elif search_q and len(search_q) <= 240:
-                try:
-                    info = await _extract_ytdlp(
-                        search_q,
-                        expected_title=title_hint,
-                        expected_artist=artist_hint,
-                        expected_duration=dur_hint,
-                    )
-                    _cache_resolved_info(sid, info)
-                    entry = _STREAM_CACHE.get(sid)
-                except Exception:
-                    entry = None
+        entry = await _ensure_stream_entry(
+            sid,
+            source_hint,
+            search_q,
+            title_hint,
+            artist_hint,
+            dur_hint,
+            force_refresh=force_refresh,
+        )
         if not entry:
             return web.Response(text="Stream expired", status=404)
 
@@ -2256,6 +2488,38 @@ def install_study_audio(app: web.Application, dashboard) -> None:
         try:
             session = await _get_stream_session()
             async with session.get(seg_url, headers=req_headers) as upstream:
+                if upstream.status in (403, 410) and entry.get("sourceUrl"):
+                    try:
+                        refreshed = await _extract_ytdlp(str(entry["sourceUrl"]))
+                    except Exception:
+                        refreshed = None
+                    if refreshed and refreshed.get("streamUrl"):
+                        _cache_resolved_info(sid, refreshed)
+                        entry = _STREAM_CACHE[sid]
+                        m_headers = {k: v for k, v in dict(entry.get("headers") or {}).items() if k.lower() != "range"}
+                        m_headers.setdefault("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                        async with session.get(entry["streamUrl"], headers=m_headers) as m_resp:
+                            if m_resp.status == 200:
+                                raw_m3u8 = await m_resp.text()
+                                new_segs: list[str] = []
+                                for line in raw_m3u8.splitlines():
+                                    st = line.strip()
+                                    if not st:
+                                        continue
+                                    if st.startswith("#"):
+                                        uri_m = re.search(r'URI="([^"]+)"', line)
+                                        if uri_m:
+                                            new_segs.append(urljoin(entry["streamUrl"], uri_m.group(1).strip()))
+                                    else:
+                                        new_segs.append(urljoin(entry["streamUrl"], st))
+                                entry["segments"] = new_segs
+                                if 0 <= idx < len(new_segs):
+                                    retry_headers = dict(entry.get("headers") or {})
+                                    retry_headers.setdefault("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                                    if "Range" in request.headers:
+                                        retry_headers["Range"] = request.headers["Range"]
+                                    async with session.get(new_segs[idx], headers=retry_headers) as retry_up:
+                                        return await _pipe_stream(request, retry_up, "audio/mp4")
                 return await _pipe_stream(request, upstream, "audio/mp4")
         except (asyncio.CancelledError, ConnectionResetError):
             return web.Response(status=499)

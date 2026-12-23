@@ -140,6 +140,8 @@ class StudyWebTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("XyalliaStudyPlayer", js_text)
         self.assertIn("clearCustomTracks", js_text)
         self.assertIn("xy-sp-queue-clear", js_text)
+        self.assertIn("hlsFallbackTriedGen", js_text)
+        self.assertIn("startHlsAudio", js_text)
 
         css_res = await self.web.get("/study-player.css")
         self.assertEqual(css_res.status, 200)
