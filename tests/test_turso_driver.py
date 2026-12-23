@@ -250,6 +250,42 @@ class TestTursoDriver(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(found), 1)
             self.assertEqual(found[0]["domain"], "docs.python.org")
 
+    async def test_pipeline_retries_once_on_stateless_server_disconnected(self):
+        import aiohttp
+        from unittest.mock import patch
+
+        class _OkResp:
+            status = 200
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            async def json(self, content_type=None):
+                return {
+                    "baton": None,
+                    "results": [{"type": "ok", "response": {"type": "execute", "result": {"cols": [{"name": "x"}], "rows": [[{"type": "integer", "value": "42"}]], "affected_row_count": 0}}}],
+                }
+
+        calls = {"n": 0}
+
+        class _FakeSession:
+            closed = False
+
+            def post(self, *_args, **_kwargs):
+                calls["n"] += 1
+                if calls["n"] == 1:
+                    raise aiohttp.ServerDisconnectedError()
+                return _OkResp()
+
+        with patch("db.turso_driver._get_http_session", return_value=_FakeSession()):
+            async with TursoConnection(self.base_url, "test-turso-token") as db:
+                rows = await db.execute_fetchall("SELECT 42 AS x")
+                self.assertEqual(rows[0]["x"], 42)
+                self.assertEqual(calls["n"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

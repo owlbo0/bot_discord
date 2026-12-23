@@ -301,11 +301,19 @@ class TursoConnection:
             "Authorization": f"Bearer {self._auth_token}",
             "Content-Type": "application/json",
         }
-        async with session.post(url, json=payload, headers=headers) as resp:
-            if resp.status >= 400:
-                body_txt = await resp.text()
-                raise sqlite3.OperationalError(f"Turso HTTP {resp.status}: {body_txt[:300]}")
-            data = await resp.json(content_type=None)
+        max_attempts = 2 if self._baton is None else 1
+        data = None
+        for attempt in range(max_attempts):
+            try:
+                async with session.post(url, json=payload, headers=headers) as resp:
+                    if resp.status >= 400:
+                        body_txt = await resp.text()
+                        raise sqlite3.OperationalError(f"Turso HTTP {resp.status}: {body_txt[:300]}")
+                    data = await resp.json(content_type=None)
+                break
+            except (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError):
+                if attempt + 1 >= max_attempts:
+                    raise
 
         new_base = data.get("base_url")
         if isinstance(new_base, str) and new_base.strip():

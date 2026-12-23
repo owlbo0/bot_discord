@@ -14,12 +14,6 @@ from web.dashboard import Dashboard, create_token
 
 
 class StudyAudioUnitTests(unittest.TestCase):
-    def setUp(self):
-        study_audio._YT_BOT_BLOCKED_UNTIL = 0.0
-
-    def tearDown(self):
-        study_audio._YT_BOT_BLOCKED_UNTIL = 0.0
-
     def test_cookie_file_path_supports_b64_and_raw_env(self):
         sample = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSAPISID\tabc\n"
         encoded = base64.b64encode(sample.encode("utf-8")).decode("ascii")
@@ -62,9 +56,19 @@ class StudyAudioUnitTests(unittest.TestCase):
             100.0,
         )
 
-    def test_bot_cooldown_skips_youtube_and_switches_recommend_to_soundcloud(self):
-        seen_prefixes: list[str] = []
+    def test_strict_artist_matching_rejects_wrong_artist_for_generic_lofi_title(self):
+        wrong_artist = {"title": "Toffee Creme", "uploader": "Other Random Producer", "duration": 160}
+        right_artist = {"title": "Toffee Creme", "uploader": "lilibu - Topic", "duration": 160}
+        self.assertEqual(
+            study_audio._score_audio_candidate(wrong_artist, "Toffee Creme", "lilibu", 160),
+            -200.0,
+        )
+        self.assertGreater(
+            study_audio._score_audio_candidate(right_artist, "Toffee Creme", "lilibu", 160),
+            150.0,
+        )
 
+    def test_youtube_bot_check_on_candidate1_tries_candidate2_and_skips_drm(self):
         class FakeYoutubeDL:
             def __init__(self, opts):
                 self.opts = opts
@@ -76,50 +80,57 @@ class StudyAudioUnitTests(unittest.TestCase):
                 return False
 
             def extract_info(self, target, download=False):
-                seen_prefixes.append(target)
                 if target.startswith("ytsearch"):
-                    return {"entries": [{"id": "IYQ0yM6Cce4", "title": "Song A", "uploader": "Artist A", "duration": 200}]}
-                if "youtube.com/watch" in target:
-                    raise RuntimeError("ERROR: [youtube] IYQ0yM6Cce4: Sign in to confirm you're not a bot.")
-                if target.startswith("scsearch"):
                     return {
                         "entries": [
-                            {
-                                "id": "999111",
-                                "url": "https://api.soundcloud.com/tracks/999111",
-                                "title": "Song A",
-                                "uploader": "Artist A",
-                                "duration": 200,
-                            }
+                            {"id": "11111111111", "title": "Toffee Creme", "uploader": "lilibu", "duration": 160},
+                            {"id": "22222222222", "title": "Toffee Creme", "uploader": "lilibu - Topic", "duration": 160},
                         ]
                     }
-                if "api.soundcloud.com" in target:
+                if "11111111111" in target:
+                    raise RuntimeError("ERROR: [youtube] 11111111111: Sign in to confirm you're not a bot.")
+                if "22222222222" in target:
                     return {
-                        "id": "999111",
-                        "title": "Song A",
-                        "uploader": "Artist A",
-                        "duration": 200,
-                        "webpage_url": "https://soundcloud.com/artist-a/song-a",
+                        "id": "22222222222",
+                        "title": "Toffee Creme",
+                        "uploader": "lilibu - Topic",
+                        "duration": 160,
+                        "webpage_url": "https://www.youtube.com/watch?v=22222222222",
                         "formats": [
-                            {"url": "https://cf-media.sndcdn.com/a.mp3", "acodec": "mp3", "vcodec": "none", "protocol": "https", "ext": "mp3", "abr": 128}
+                            {"url": "https://rr.example/topic.webm", "acodec": "opus", "vcodec": "none", "protocol": "https", "ext": "webm", "abr": 128}
+                        ],
+                    }
+                if target.startswith("scsearch5:"):
+                    return {
+                        "entries": [
+                            {"id": "1", "url": "https://api.soundcloud.com/tracks/1", "title": "Coffee Break", "uploader": "BeatMaker", "duration": 150},
+                            {"id": "2", "url": "https://api.soundcloud.com/tracks/2", "title": "Coffee Break", "uploader": "BeatMaker", "duration": 150},
+                            {"id": "3", "url": "https://api.soundcloud.com/tracks/3", "title": "Coffee Break", "uploader": "BeatMaker", "duration": 150},
+                        ]
+                    }
+                if target.endswith("/1") or target.endswith("/2"):
+                    raise RuntimeError("ERROR: [soundcloud] 1: This video is DRM protected")
+                if target.endswith("/3"):
+                    return {
+                        "id": "3",
+                        "title": "Coffee Break",
+                        "uploader": "BeatMaker",
+                        "duration": 150,
+                        "webpage_url": "https://soundcloud.com/beatmaker/coffee-break",
+                        "formats": [
+                            {"url": "https://cf-media.sndcdn.com/3.mp3", "acodec": "mp3", "vcodec": "none", "protocol": "https", "ext": "mp3", "abr": 128}
                         ],
                     }
                 return {}
 
-        with patch("yt_dlp.YoutubeDL", FakeYoutubeDL), patch.dict(
-            os.environ, {"YOUTUBE_COOKIES_FILE": "", "YOUTUBE_COOKIES_B64": "", "YOUTUBE_COOKIES": ""}
-        ):
-            study_audio._extract_ytdlp_sync("Song A Artist A", expected_title="Song A", expected_artist="Artist A", expected_duration=200)
-            self.assertGreater(study_audio._YT_BOT_BLOCKED_UNTIL, 0.0)
-            seen_prefixes.clear()
-            info2 = study_audio._extract_ytdlp_sync("Song A Artist A", expected_title="Song A", expected_artist="Artist A", expected_duration=200)
-            self.assertTrue(info2["isSoundCloud"])
-            self.assertFalse(any(t.startswith("ytsearch") or "youtube.com" in t for t in seen_prefixes))
+        with patch("yt_dlp.YoutubeDL", FakeYoutubeDL):
+            yt_info = study_audio._extract_ytdlp_sync("Toffee Creme lilibu", expected_title="Toffee Creme", expected_artist="lilibu", expected_duration=160)
+            self.assertFalse(yt_info["isSoundCloud"])
+            self.assertEqual(yt_info["streamUrl"], "https://rr.example/topic.webm")
 
-            with patch.object(study_audio, "_fetch_sc_related_api", return_value=[]):
-                is_sc, recs = study_audio._recommend_flat_sync({"title": "Midnight Ocean", "artist": "Lofi Composer", "license": "Spotify"})
-                self.assertTrue(is_sc)
-                self.assertEqual(len(recs), 1)
+            sc_info = study_audio._extract_ytdlp_sync("sc: Coffee Break BeatMaker", expected_title="Coffee Break", expected_artist="BeatMaker", expected_duration=150)
+            self.assertTrue(sc_info["isSoundCloud"])
+            self.assertEqual(sc_info["streamUrl"], "https://cf-media.sndcdn.com/3.mp3")
 
     def test_extract_falls_back_to_soundcloud_when_youtube_hits_bot_check(self):
         class FakeYoutubeDL:

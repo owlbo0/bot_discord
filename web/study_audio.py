@@ -24,7 +24,6 @@ _RESOLVE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _LYRICS_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _INFLIGHT_RESOLVES: dict[str, asyncio.Future[dict[str, Any]]] = {}
 _INFLIGHT_STREAMS: dict[str, asyncio.Future[dict[str, Any] | None]] = {}
-_YT_BOT_BLOCKED_UNTIL: float = 0.0
 _STREAM_URL_REFRESH_AGE_SEC = 15 * 60
 _YTDLP_SEM = asyncio.Semaphore(4)
 _CACHE_TTL_SEC = 5 * 60 * 60
@@ -224,10 +223,14 @@ _ALTERED_AUDIO_RE = re.compile(
     r"\b(slowed|speed\s*up|sped\s*up|nightcore|8d\s*audio|bass\s*boost(?:ed)?|slow\s*ver(?:sion)?|remix|rmx)\b|\(\s*slow\s*\)",
     re.IGNORECASE,
 )
-
-
-def _is_yt_bot_cooldown() -> bool:
-    return bool(not _cookie_file_path() and time.time() < _YT_BOT_BLOCKED_UNTIL)
+_GENERIC_ARTISTS = frozenset({
+    "youtube", "spotify", "soundcloud", "custom", "unknown", "various artists", "va", "v.a",
+})
+_GENERIC_TITLE_TOKENS = frozenset({
+    "lofi", "chill", "beats", "music", "remix", "rmx", "audio", "official",
+    "song", "mix", "ver", "version", "slow", "night", "rain", "love", "sleep",
+    "study", "beat", "type", "instrumental", "cover", "live", "edit",
+})
 
 
 def _fold_accents(text: str) -> str:
@@ -254,27 +257,46 @@ def _score_audio_candidate(
 
     score = 0.0
     title_tokens = _norm_tokens(expected_title)
+    title_ratio = 0.0
     if title_tokens:
         matched_title = sum(1 for tok in title_tokens if tok in cand_title_low)
-        ratio = matched_title / len(title_tokens)
-        if ratio >= 0.99:
+        title_ratio = matched_title / len(title_tokens)
+        if title_ratio >= 0.99:
             score += 55.0
-        elif ratio >= 0.5:
-            score += 25.0 * ratio
+        elif title_ratio >= 0.5:
+            score += 25.0 * title_ratio
         else:
             score -= 60.0
 
-    artist_tokens = _norm_tokens(expected_artist)
+    exp_artist_low = _fold_accents(expected_artist).strip().lower()
+    artist_tokens = _norm_tokens(expected_artist) if exp_artist_low not in _GENERIC_ARTISTS else []
     if artist_tokens:
         artist_parts = [a.strip() for a in expected_artist.split(",") if a.strip()]
         primary_tokens = _norm_tokens(artist_parts[0]) if artist_parts else []
         matched_artist = sum(1 for tok in artist_tokens if tok in cand_text)
         aratio = matched_artist / len(artist_tokens)
+        compact_cand = re.sub(r"[^a-z0-9]+", "", cand_text)
         primary_ok = bool(primary_tokens) and all(tok in cand_text for tok in primary_tokens)
+        if not primary_ok and artist_parts:
+            compact_primary = re.sub(r"[^a-z0-9]+", "", _fold_accents(artist_parts[0]).lower())
+            if len(compact_primary) >= 4 and compact_primary in compact_cand:
+                primary_ok = True
         any_secondary_ok = any(
-            (sec_toks := _norm_tokens(part)) and all(tok in cand_text for tok in sec_toks)
+            (
+                ((sec_toks := _norm_tokens(part)) and all(tok in cand_text for tok in sec_toks))
+                or (
+                    len(sec_compact := re.sub(r"[^a-z0-9]+", "", _fold_accents(part).lower())) >= 4
+                    and sec_compact in compact_cand
+                )
+            )
             for part in artist_parts[1:]
         )
+        any_artist_tok_match = any(len(tok) >= 3 and tok in cand_text for tok in artist_tokens)
+        if not (primary_ok or any_secondary_ok or aratio >= 0.4 or any_artist_tok_match):
+            distinctive_title_tokens = [t for t in title_tokens if t not in _GENERIC_TITLE_TOKENS]
+            tight_dur_match = expected_duration > 0 and cand_dur > 0 and abs(cand_dur - expected_duration) <= 6
+            if not (len(distinctive_title_tokens) >= 3 and title_ratio >= 0.99 and tight_dur_match):
+                return -200.0
         if aratio >= 0.99 or primary_ok:
             score += 65.0
         elif any_secondary_ok:
@@ -284,7 +306,7 @@ def _score_audio_candidate(
         else:
             score -= 40.0
         if " - topic" in cand_uploader.lower() and (aratio >= 0.5 or primary_ok or any_secondary_ok):
-            score += 25.0
+            score += 30.0
 
     if any(kw in cand_title_low for kw in ("official audio", "audio", "lyric", "topic")):
         score += 8.0
@@ -343,8 +365,8 @@ def _build_ytdlp_base_opts() -> dict[str, Any]:
         "no_warnings": True,
         "skip_download": True,
         "extract_flat": False,
-        "socket_timeout": 10,
-        "retries": 1,
+        "socket_timeout": 8,
+        "retries": 0,
         "cachedir": False,
     }
     cookie_path = _cookie_file_path()
@@ -362,8 +384,7 @@ def _try_extract_ytdlp_candidates(
 
     last_err: Exception | None = None
     hit_bot_block = False
-    for target in candidate_urls[:3]:
-        target_bot_blocked = False
+    for target in candidate_urls[:5]:
         for opts in attempts:
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
@@ -392,19 +413,17 @@ def _try_extract_ytdlp_candidates(
             except Exception as exc:
                 last_err = exc
                 msg = str(exc).lower()
+                if "drm protected" in msg:
+                    break
                 if _is_yt_bot_error(msg):
-                    target_bot_blocked = True
                     hit_bot_block = True
                     continue
-                target_bot_blocked = False
                 if "video is not available" in msg or "private video" in msg or "unavailable" in msg:
                     break
                 if is_url and "live stream" in msg:
                     raise ValueError(
                         "Link này là livestream hoặc bản ghi livestream chưa hỗ trợ phát nhạc trực tiếp."
                     ) from exc
-        if target_bot_blocked:
-            break
     return None, last_err, hit_bot_block
 
 
@@ -457,7 +476,6 @@ def _extract_ytdlp_sync(
     expected_artist: str = "",
     expected_duration: int = 0,
 ) -> dict[str, Any]:
-    global _YT_BOT_BLOCKED_UNTIL
     is_url = query.startswith(("http://", "https://"))
     sc_search_match = None if is_url else _SC_SEARCH_PREFIX_RE.match(query.strip())
     is_sc_source = bool(sc_search_match or (is_url and _SOUNDCLOUD_URL_RE.match(query)))
@@ -472,36 +490,34 @@ def _extract_ytdlp_sync(
         "no_warnings": True,
         "skip_download": True,
         "extract_flat": True,
-        "socket_timeout": 10,
+        "socket_timeout": 8,
         "cachedir": False,
     }
     cookie_path = _cookie_file_path()
     if cookie_path:
         flat_opts["cookiefile"] = cookie_path
 
-    skip_youtube = (not is_sc_source) and _is_yt_bot_cooldown()
     candidate_urls: list[str] = []
-    if not skip_youtube:
-        if is_url:
-            candidate_urls = [clean_query]
-        else:
-            search_queries = [clean_query]
-            if expected_title and expected_artist:
-                topic_q = f"{expected_title} {expected_artist} topic".strip()
-                if topic_q.lower() != clean_query.lower():
-                    search_queries.insert(0, topic_q)
-            stripped = re.sub(r"\s+audio$", "", clean_query, flags=re.IGNORECASE).strip()
-            if stripped and stripped.lower() != clean_query.lower() and stripped not in search_queries:
-                search_queries.append(stripped)
-            candidate_urls = _collect_flat_candidates(
-                search_prefix,
-                search_queries,
-                flat_opts,
-                expected_title,
-                expected_artist,
-                expected_duration,
-                has_expected,
-            )
+    if is_url:
+        candidate_urls = [clean_query]
+    else:
+        search_queries = [clean_query]
+        if expected_title and expected_artist:
+            topic_q = f"{expected_title} {expected_artist} topic".strip()
+            if topic_q.lower() != clean_query.lower():
+                search_queries.insert(0, topic_q)
+        stripped = re.sub(r"\s+audio$", "", clean_query, flags=re.IGNORECASE).strip()
+        if stripped and stripped.lower() != clean_query.lower() and stripped not in search_queries:
+            search_queries.append(stripped)
+        candidate_urls = _collect_flat_candidates(
+            search_prefix,
+            search_queries,
+            flat_opts,
+            expected_title,
+            expected_artist,
+            expected_duration,
+            has_expected,
+        )
 
     base_opts = _build_ytdlp_base_opts()
     attempts: list[dict[str, Any]] = (
@@ -510,17 +526,14 @@ def _extract_ytdlp_sync(
         else [
             base_opts,
             {**base_opts, "extractor_args": {"youtube": {"player_client": ["android"]}}},
-            {**base_opts, "extractor_args": {"youtube": {"player_client": ["tv"]}}},
         ]
     )
 
     info: dict[str, Any] | None = None
     last_err: Exception | None = None
-    hit_bot_block = skip_youtube
-    if candidate_urls and not skip_youtube:
+    hit_bot_block = False
+    if candidate_urls:
         info, last_err, hit_bot_block = _try_extract_ytdlp_candidates(candidate_urls, attempts, is_url=is_url)
-        if hit_bot_block and not cookie_path:
-            _YT_BOT_BLOCKED_UNTIL = time.time() + 300.0
 
     # Fallback to SoundCloud when YouTube finds no match or blocks the server IP with bot verification.
     if info is None and not is_sc_source:
@@ -540,18 +553,21 @@ def _extract_ytdlp_sync(
             if "youtube.com" in clean_query.lower() or "youtu.be" in clean_query.lower():
                 yt_title, yt_author = _fetch_youtube_oembed_title(clean_query)
                 if yt_title:
-                    _add_sc_q(yt_title)
-                    if yt_author:
+                    if yt_author and _fold_accents(yt_author).strip().lower() not in _GENERIC_ARTISTS:
                         _add_sc_q(f"{yt_title} {yt_author}")
+                    else:
+                        _add_sc_q(yt_title)
                     sc_exp_title = sc_exp_title or yt_title
                     sc_exp_artist = sc_exp_artist or yt_author
         else:
-            artist_parts = [a.strip() for a in expected_artist.split(",") if a.strip()] if expected_artist else []
+            exp_artist_low = _fold_accents(expected_artist).strip().lower()
+            has_real_artist = bool(exp_artist_low and exp_artist_low not in _GENERIC_ARTISTS)
+            artist_parts = [a.strip() for a in expected_artist.split(",") if a.strip()] if has_real_artist else []
             if expected_title and artist_parts:
                 for artist_part in artist_parts[:2]:
                     _add_sc_q(f"{expected_title} {artist_part}")
             _add_sc_q(clean_query)
-            if expected_title:
+            if expected_title and not has_real_artist:
                 _add_sc_q(expected_title)
 
         if sc_queries:
@@ -621,7 +637,7 @@ async def _extract_ytdlp(
     async with _YTDLP_SEM:
         return await asyncio.wait_for(
             asyncio.to_thread(_extract_ytdlp_sync, query, expected_title, expected_artist, expected_duration),
-            timeout=22.0,
+            timeout=25.0,
         )
 
 
@@ -1572,8 +1588,6 @@ def _recommend_flat_sync(seed: dict[str, Any]) -> tuple[bool, list[dict[str, Any
         or "soundcloud.com" in source_url.lower()
         or "soundcloud.com" in share_url.lower()
     )
-    if not is_sc and _is_yt_bot_cooldown():
-        is_sc = True
 
     clean_t, clean_a = _clean_lyric_parts(raw_title, raw_artist)
     seed_text = f"{raw_title} {raw_artist} {search_q}"

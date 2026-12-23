@@ -76,6 +76,7 @@
       diRadioV1: true,
       shuffle: false,
       ambientOnly: false,
+      ownerTabId: '',
       customTracks: [],
       pinnedAmbients: DEFAULT_PINNED_AMBIENTS.slice(),
       ambients: {
@@ -117,6 +118,9 @@
     }
     if (typeof parsed.wasPlaying === 'boolean') {
       next.wasPlaying = parsed.wasPlaying;
+    }
+    if (typeof parsed.ownerTabId === 'string') {
+      next.ownerTabId = parsed.ownerTabId.trim();
     }
     if (typeof parsed.muted === 'boolean') {
       next.muted = parsed.muted;
@@ -739,6 +743,7 @@
     let lastMediaMetaKey = '';
     let lastMediaPosSync = 0;
     let mediaSessionBound = false;
+    const TAB_ID = Math.random().toString(36).slice(2) + '-' + Date.now();
 
     const rootEl = document.createElement('aside');
     rootEl.className = 'xy-study-player';
@@ -749,9 +754,13 @@
         .map(sanitizeCustomTrack)
         .filter(Boolean)
         .slice(0, MAX_CUSTOM_TRACKS);
+      if (isPlaying || autoplayBlocked) {
+        state.ownerTabId = TAB_ID;
+      }
       const payload = Object.assign({}, state, {
         customTracks: persistedCustom,
-        wasPlaying: isPlaying || autoplayBlocked
+        wasPlaying: isPlaying || autoplayBlocked,
+        ownerTabId: state.ownerTabId || ''
       });
       try {
         window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -1644,17 +1653,21 @@
               track &&
               track.audioUrl &&
               track.audioUrl.indexOf('/api/study/stream/') === 0 &&
-              lastProgressMoveAt > 0 &&
-              Date.now() - lastProgressMoveAt > 15000
+              lastProgressMoveAt > 0
             ) {
-              if (retryTriedGen !== playbackGen) {
-                retryTriedGen = playbackGen;
-                lastProgressMoveAt = Date.now();
-                retryCurrentTrackInPlace(track, playbackGen, curPos);
-              } else {
-                handleStreamFailure(track, playbackGen);
+              const stalledMs = Date.now() - lastProgressMoveAt;
+              const midTrackStall = curPos > 0.25 && htmlAudio.readyState >= 2 && stalledMs > 15000;
+              const coldLoadHang = htmlAudio.readyState === 0 && stalledMs > 28000;
+              if (midTrackStall || coldLoadHang) {
+                if (retryTriedGen !== playbackGen) {
+                  retryTriedGen = playbackGen;
+                  lastProgressMoveAt = Date.now();
+                  retryCurrentTrackInPlace(track, playbackGen, curPos);
+                } else {
+                  handleStreamFailure(track, playbackGen);
+                }
+                return;
               }
-              return;
             }
           }
         } else {
@@ -1769,6 +1782,8 @@
         hlsFallbackTriedGen = -1;
         retryTriedGen = -1;
       }
+      lastProgressPos = -1;
+      lastProgressMoveAt = 0;
       const track = getCurrentTrack();
       if (!track || track.isEmpty || !track.audioUrl) {
         isPlaying = false;
@@ -2073,6 +2088,8 @@
       isPlaying = false;
       autoplayBlocked = false;
       ambientUnlockedByUser = false;
+      usingHtmlAudio = false;
+      destroyHls();
       stopSynthLoop();
       stopProgressLoop();
       if (htmlAudio && !htmlAudio.paused) {
@@ -2084,10 +2101,6 @@
       stopVisualizer();
       saveState();
       render();
-      if (isPlaying) {
-        prewarmNextTrack();
-        maybePrefetchRecommendedTracks();
-      }
     }
 
     function handleStreamFailure(failedTrack, expectedGen) {
@@ -2136,8 +2149,12 @@
       stepIndex = 0;
       const track = getCurrentTrack();
       extractCoverTint(track);
-      if (htmlAudio && !htmlAudio.paused) {
-        try { htmlAudio.pause(); } catch (_) {}
+      destroyHls();
+      if (htmlAudio) {
+        try {
+          htmlAudio.pause();
+          htmlAudio.removeAttribute('src');
+        } catch (_) {}
       }
       saveState();
       if (autoPlay || isPlaying) {
@@ -3929,7 +3946,28 @@
 
     window.addEventListener('storage', function (ev) {
       if (ev && ev.key === STORAGE_KEY) {
-        state = loadSavedState();
+        const next = loadSavedState();
+        const otherTabTookOver = Boolean(
+          next.trackId !== state.trackId ||
+          (next.wasPlaying && next.ownerTabId && next.ownerTabId !== TAB_ID)
+        );
+        if (otherTabTookOver && (isPlaying || hlsInstance || (htmlAudio && !htmlAudio.paused))) {
+          playbackGen++;
+          isPlaying = false;
+          autoplayBlocked = false;
+          usingHtmlAudio = false;
+          destroyHls();
+          stopSynthLoop();
+          stopProgressLoop();
+          stopVisualizer();
+          if (htmlAudio) {
+            try {
+              htmlAudio.pause();
+              htmlAudio.removeAttribute('src');
+            } catch (_) {}
+          }
+        }
+        state = next;
         syncMasterGain();
         syncAmbientVolumes();
         render();
