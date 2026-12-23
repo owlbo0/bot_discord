@@ -1174,6 +1174,20 @@
   opacity: 1;
 }
 
+.xy-sp-queue-clear {
+  font-size: 11px !important;
+  line-height: 1 !important;
+  padding: 2px 6px !important;
+  border-radius: 6px !important;
+  opacity: 0.78;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.xy-sp-queue-clear:hover {
+  opacity: 1;
+}
+
 .xy-sp-ambient-toggle {
   font-size: 11px !important;
   padding: 3px 8px !important;

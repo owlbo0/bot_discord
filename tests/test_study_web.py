@@ -136,13 +136,18 @@ class StudyWebTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(js_res.status, 200)
         self.assertEqual(js_res.content_type, "application/javascript")
         self.assertEqual(js_res.headers.get("X-Content-Type-Options"), "nosniff")
-        self.assertIn("XyalliaStudyPlayer", await js_res.text())
+        js_text = await js_res.text()
+        self.assertIn("XyalliaStudyPlayer", js_text)
+        self.assertIn("clearCustomTracks", js_text)
+        self.assertIn("xy-sp-queue-clear", js_text)
 
         css_res = await self.web.get("/study-player.css")
         self.assertEqual(css_res.status, 200)
         self.assertEqual(css_res.content_type, "text/css")
         self.assertEqual(css_res.headers.get("X-Content-Type-Options"), "nosniff")
-        self.assertIn(".xy-study-player", await css_res.text())
+        css_text = await css_res.text()
+        self.assertIn(".xy-study-player", css_text)
+        self.assertIn(".xy-sp-queue-clear", css_text)
 
     async def test_study_presence_deduplicates_recent_and_hides_active_session(self):
         import time

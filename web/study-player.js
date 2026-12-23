@@ -2080,6 +2080,30 @@
       }
     }
 
+    function clearCustomTracks() {
+      for (let i = 0; i < sessionBlobTracks.length; i++) {
+        const u = sessionBlobTracks[i] && sessionBlobTracks[i].audioUrl;
+        if (u && u.indexOf('blob:') === 0 && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          try { URL.revokeObjectURL(u); } catch (_) {}
+        }
+      }
+      sessionBlobTracks = [];
+      state.customTracks = [];
+      state.trackId = '';
+      state.currentTime = 0;
+      isPlaying = false;
+      autoplayBlocked = false;
+      if (htmlAudio) {
+        try {
+          htmlAudio.pause();
+          htmlAudio.removeAttribute('src');
+          htmlAudio.load();
+        } catch (_) {}
+      }
+      saveState();
+      render();
+    }
+
     function resolveAndAddMusic(rawQuery) {
       const query = String(rawQuery || '').trim();
       if (!query || addBusy) return;
@@ -3355,8 +3379,20 @@
             })
           : [el('div', { className: 'xy-sp-empty-tracks', textContent: tr('Danh sách trống — bấm + ở trên để dán link SoundCloud, Spotify, YouTube hoặc tải file MP3.') })]);
 
+        const queueTitleChildren = [el('span', { textContent: tr('Danh sách phát') })];
+        if (visibleTracks.length) {
+          queueTitleChildren.push(el('button', {
+            type: 'button',
+            className: 'xy-sp-btn xy-sp-queue-clear',
+            title: tr('Xóa toàn bộ danh sách phát'),
+            'aria-label': tr('Xóa toàn bộ danh sách phát'),
+            textContent: '✕',
+            onclick: clearCustomTracks
+          }));
+        }
+
         panelChildren.push(el('div', { className: 'xy-sp-section' }, [
-          el('div', { className: 'xy-sp-section-title' }, [el('span', { textContent: tr('Danh sách phát') })]),
+          el('div', { className: 'xy-sp-section-title' }, queueTitleChildren),
           trackList
         ]));
 
