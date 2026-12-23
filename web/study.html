@@ -466,7 +466,7 @@
     top: 68px;
     left: 14px;
     z-index: 14;
-    width: min(304px, calc(100% - 28px));
+    width: min(336px, calc(100% - 28px));
     padding: 14px;
     border-radius: 16px;
     background: rgba(22, 18, 17, 0.9);
@@ -488,35 +488,43 @@
   .pomo-head-left {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     min-width: 0;
+    flex: 1;
   }
   .pomo-title {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 900;
     letter-spacing: 0.05em;
     color: #fff7ef;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
-  .pomo-sep { color: rgba(255, 255, 255, 0.32); font-size: 12px; }
+  .pomo-sep { color: rgba(255, 255, 255, 0.32); font-size: 12px; flex-shrink: 0; }
   .pomo-step {
     font-size: 12.5px;
     font-weight: 800;
     color: rgba(255, 245, 235, 0.72);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .pomo-phase-tag {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 800;
     letter-spacing: 0.04em;
-    padding: 2px 7px;
+    padding: 3px 8px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.1);
-    color: rgba(255, 245, 235, 0.85);
+    color: rgba(255, 245, 235, 0.88);
     text-transform: uppercase;
+    white-space: nowrap;
+    flex-shrink: 0;
   }
   .pomo-close-btn {
     width: 28px;
     height: 28px;
+    flex-shrink: 0;
     padding: 0 !important;
     border: 0 !important;
     border-radius: 8px !important;
@@ -564,7 +572,11 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    min-width: 34px;
+    min-width: 40px;
+    padding: 4px 6px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.04);
   }
   .pomo-progress-long[hidden] { display: none !important; }
   .pomo-seg {
