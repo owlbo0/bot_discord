@@ -1426,11 +1426,13 @@
       const params = typeof window.location !== 'undefined' ? new URLSearchParams(window.location.search || '') : null;
       const tok = params ? params.get('token') : '';
       const ep = tok ? '/api/study/prewarm?token=' + encodeURIComponent(tok) : '/api/study/prewarm';
+      const sidMatch = /\/api\/study\/stream\/([a-f0-9]{16})/i.exec(nextTrack.audioUrl || '');
       fetch(ep, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          streamId: sidMatch ? sidMatch[1] : '',
           sourceUrl: nextTrack.sourceUrl || '',
           searchQuery: nextTrack.searchQuery || '',
           title: nextTrack.title || '',

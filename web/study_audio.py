@@ -9,7 +9,9 @@ import json
 import os
 import re
 import socket
+import tempfile
 import time
+import unicodedata
 import urllib.request
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
@@ -40,6 +42,7 @@ _SOUNDCLOUD_URL_RE = re.compile(
 )
 _SC_SEARCH_PREFIX_RE = re.compile(r"^(?:sc|soundcloud)\s*:\s*(.+)$", re.IGNORECASE)
 _YT_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{11}$")
+_COOKIE_TEMP_CACHE: tuple[str, str] = ("", "")
 
 
 def _normalize_youtube_url(raw_url: str) -> str:
@@ -169,12 +172,39 @@ def _pick_playable_audio_url(info: dict[str, Any]) -> tuple[str, str, bool]:
 
 
 def _cookie_file_path() -> str:
+    global _COOKIE_TEMP_CACHE
     env_path = os.getenv("YOUTUBE_COOKIES_FILE", "").strip()
     if env_path and os.path.isfile(env_path):
         return env_path
     local_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "youtube_cookies.txt")
     if os.path.isfile(local_path):
         return local_path
+
+    raw_b64 = os.getenv("YOUTUBE_COOKIES_B64", "").strip()
+    raw_txt = os.getenv("YOUTUBE_COOKIES", "").strip()
+    cookie_text = ""
+    if raw_b64:
+        try:
+            cookie_text = base64.b64decode(raw_b64).decode("utf-8", errors="ignore")
+        except Exception:
+            cookie_text = ""
+    elif raw_txt:
+        cookie_text = raw_txt.replace("\\r\\n", "\n").replace("\\n", "\n")
+
+    if cookie_text and ("\t" in cookie_text or "youtube.com" in cookie_text.lower()):
+        digest = hashlib.sha256(cookie_text.encode("utf-8")).hexdigest()
+        cached_digest, cached_path = _COOKIE_TEMP_CACHE
+        if cached_digest == digest and cached_path and os.path.isfile(cached_path):
+            return cached_path
+        tmp_path = os.path.join(tempfile.gettempdir(), "xyallia_youtube_cookies.txt")
+        with open(tmp_path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(cookie_text.replace("\r\n", "\n"))
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+        _COOKIE_TEMP_CACHE = (digest, tmp_path)
+        return tmp_path
     return ""
 
 
@@ -183,10 +213,19 @@ _NON_MUSIC_RE = re.compile(
     r"trailer|review|audiobook|gameplay|shorts|unboxing|lesson|news|highlight)\b",
     re.IGNORECASE,
 )
+_ALTERED_AUDIO_RE = re.compile(
+    r"\b(slowed|speed\s*up|sped\s*up|nightcore|8d\s*audio|bass\s*boost(?:ed)?)\b",
+    re.IGNORECASE,
+)
+
+
+def _fold_accents(text: str) -> str:
+    norm = unicodedata.normalize("NFD", (text or "").replace("đ", "d").replace("Đ", "D"))
+    return "".join(ch for ch in norm if unicodedata.category(ch) != "Mn")
 
 
 def _norm_tokens(text: str) -> list[str]:
-    cleaned = re.sub(r"[^\w\s]", " ", (text or "").lower())
+    cleaned = re.sub(r"[^\w\s]", " ", _fold_accents(text).lower())
     return [t for t in cleaned.split() if len(t) >= 2]
 
 
@@ -198,8 +237,8 @@ def _score_audio_candidate(
 ) -> float:
     cand_title = str(entry.get("title") or "").strip()
     cand_uploader = str(entry.get("uploader") or entry.get("channel") or "").strip()
-    cand_text = f"{cand_title} {cand_uploader}".lower()
-    cand_title_low = cand_title.lower()
+    cand_text = _fold_accents(f"{cand_title} {cand_uploader}").lower()
+    cand_title_low = _fold_accents(cand_title).lower()
     cand_dur = int(entry.get("duration") or 0)
 
     score = 0.0
@@ -216,15 +255,17 @@ def _score_audio_candidate(
 
     artist_tokens = _norm_tokens(expected_artist)
     if artist_tokens:
+        primary_tokens = _norm_tokens(expected_artist.split(",", 1)[0])
         matched_artist = sum(1 for tok in artist_tokens if tok in cand_text)
         aratio = matched_artist / len(artist_tokens)
-        if aratio >= 0.99:
+        primary_ok = bool(primary_tokens) and all(tok in cand_text for tok in primary_tokens)
+        if aratio >= 0.99 or primary_ok:
             score += 65.0
         elif aratio >= 0.5:
             score += 30.0 * aratio
         else:
-            score -= 55.0
-        if " - topic" in cand_uploader.lower() and aratio >= 0.5:
+            score -= 40.0
+        if " - topic" in cand_uploader.lower() and (aratio >= 0.5 or primary_ok):
             score += 25.0
 
     if any(kw in cand_title_low for kw in ("official audio", "audio", "lyric", "topic")):
@@ -232,11 +273,13 @@ def _score_audio_candidate(
 
     if _NON_MUSIC_RE.search(cand_title) and not _NON_MUSIC_RE.search(expected_title or ""):
         score -= 80.0
+    if _ALTERED_AUDIO_RE.search(cand_title) and not _ALTERED_AUDIO_RE.search(expected_title or ""):
+        score -= 35.0
 
     if expected_duration > 0 and cand_dur > 0:
         diff = abs(cand_dur - expected_duration)
-        if cand_dur < 20 or cand_dur > max(int(expected_duration * 2.2), expected_duration + 180):
-            score -= 120.0
+        if cand_dur < 20 or (expected_duration >= 60 and cand_dur <= 35) or cand_dur > max(int(expected_duration * 2.2), expected_duration + 180):
+            score -= 140.0
         elif diff <= 15:
             score += 45.0
         elif diff <= 35:
@@ -246,95 +289,36 @@ def _score_audio_candidate(
     return score
 
 
-def _extract_ytdlp_sync(
-    query: str,
-    expected_title: str = "",
-    expected_artist: str = "",
-    expected_duration: int = 0,
-) -> dict[str, Any]:
-    import yt_dlp
-
-    is_url = query.startswith(("http://", "https://"))
-    sc_search_match = None if is_url else _SC_SEARCH_PREFIX_RE.match(query.strip())
-    is_sc_source = bool(sc_search_match or (is_url and _SOUNDCLOUD_URL_RE.match(query)))
-    clean_query = _normalize_youtube_url(query) if is_url else (
-        sc_search_match.group(1).strip() if sc_search_match else query.strip()
+def _is_yt_bot_error(exc: Exception | str) -> bool:
+    msg = str(exc or "").lower()
+    return any(
+        tok in msg
+        for tok in (
+            "sign in to confirm",
+            "not a bot",
+            "confirm your age",
+            "use --cookies",
+            "http error 429",
+            "too many requests",
+        )
     )
-    has_expected = bool(expected_title or expected_artist)
-    search_prefix = "scsearch5:" if sc_search_match else ("ytsearch5:" if has_expected else "ytsearch3:")
 
-    # For text searches, first run a fast flat search (extract_flat=True) to gather candidate URLs
-    # and score them by title, artist/Topic channel, and duration so unrelated videos are rejected.
-    candidate_urls: list[str] = []
-    if is_url:
-        candidate_urls = [clean_query]
-    else:
-        search_queries = [clean_query]
-        if expected_title and expected_artist:
-            topic_q = f"{expected_title} {expected_artist} topic".strip()
-            if topic_q.lower() != clean_query.lower():
-                search_queries.insert(0, topic_q)
-        stripped = re.sub(r"\s+audio$", "", clean_query, flags=re.IGNORECASE).strip()
-        if stripped and stripped.lower() != clean_query.lower() and stripped not in search_queries:
-            search_queries.append(stripped)
-        flat_opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-            "extract_flat": True,
-            "socket_timeout": 10,
-            "cachedir": False,
-        }
-        cookie_path = _cookie_file_path()
-        if cookie_path:
-            flat_opts["cookiefile"] = cookie_path
-        scored_candidates: dict[str, tuple[float, str]] = {}
 
-        def _collect_flat(prefix: str, sq: str) -> None:
-            try:
-                with yt_dlp.YoutubeDL(flat_opts) as ydl:
-                    flat = ydl.extract_info(f"{prefix}{sq}", download=False)
-                for entry in (flat or {}).get("entries") or []:
-                    if not isinstance(entry, dict) or entry.get("live_status") == "is_live":
-                        continue
-                    vid = str(entry.get("id") or "").strip()
-                    u = str(entry.get("url") or "").strip()
-                    if prefix.startswith("ytsearch") and _YT_ID_RE.fullmatch(vid):
-                        u = f"https://www.youtube.com/watch?v={vid}"
-                    if not u:
-                        continue
-                    sc = _score_audio_candidate(entry, expected_title, expected_artist, expected_duration) if has_expected else 0.0
-                    prev = scored_candidates.get(u)
-                    if prev is None or sc > prev[0]:
-                        scored_candidates[u] = (sc, u)
-            except Exception:
-                pass
+def _fetch_youtube_oembed_title(yt_url: str) -> tuple[str, str]:
+    oembed_url = f"https://www.youtube.com/oembed?url={quote(yt_url, safe='')}&format=json"
+    req = urllib.request.Request(oembed_url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8", "ignore"))
+        if isinstance(data, dict):
+            return str(data.get("title") or "").strip(), str(data.get("author_name") or "").strip()
+    except Exception:
+        pass
+    return "", ""
 
-        for sq in search_queries:
-            _collect_flat(search_prefix, sq)
-            if has_expected and any(sc >= 60.0 for sc, _ in scored_candidates.values()):
-                break
-            if not has_expected and scored_candidates:
-                break
 
-        # If YouTube candidates don't match artist/title/duration well, try SoundCloud search fallback.
-        best_score = max((sc for sc, _ in scored_candidates.values()), default=-999.0)
-        if not sc_search_match and has_expected and best_score < 15.0:
-            _collect_flat("scsearch5:", clean_query)
-
-        if has_expected:
-            ranked = sorted(scored_candidates.values(), key=lambda x: x[0], reverse=True)
-            min_accept = 10.0 if expected_artist else -10.0
-            candidate_urls = [u for sc, u in ranked if sc >= min_accept]
-            if not candidate_urls:
-                raise ValueError("Không tìm thấy đúng bản nhạc khớp tên và nghệ sĩ.")
-        else:
-            candidate_urls = [u for _, u in scored_candidates.values()]
-
-    if not candidate_urls:
-        raise ValueError("Không tìm thấy kết quả nào trên SoundCloud." if sc_search_match else "Không tìm thấy kết quả nào trên YouTube.")
-
-    base_opts = {
+def _build_ytdlp_base_opts() -> dict[str, Any]:
+    opts: dict[str, Any] = {
         "format": "bestaudio/best",
         "noplaylist": True,
         "quiet": True,
@@ -347,19 +331,21 @@ def _extract_ytdlp_sync(
     }
     cookie_path = _cookie_file_path()
     if cookie_path:
-        base_opts["cookiefile"] = cookie_path
+        opts["cookiefile"] = cookie_path
+    return opts
 
-    # Prefer yt-dlp's native default client first (returns 206 audio/webm reliably),
-    # falling back to android progressive client for YouTube if default fails.
-    attempts: list[dict[str, Any]] = (
-        [base_opts]
-        if is_sc_source
-        else [base_opts, {**base_opts, "extractor_args": {"youtube": {"player_client": ["android"]}}}]
-    )
 
-    info = None
+def _try_extract_ytdlp_candidates(
+    candidate_urls: list[str],
+    attempts: list[dict[str, Any]],
+    is_url: bool,
+) -> tuple[dict[str, Any] | None, Exception | None, bool]:
+    import yt_dlp
+
     last_err: Exception | None = None
+    hit_bot_block = False
     for target in candidate_urls[:3]:
+        target_bot_blocked = False
         for opts in attempts:
             try:
                 with yt_dlp.YoutubeDL(opts) as ydl:
@@ -379,29 +365,187 @@ def _extract_ytdlp_sync(
                     break
                 stream_url, ext, is_hls = _pick_playable_audio_url(item)
                 if stream_url:
-                    info = item
-                    info["_resolved_stream_url"] = stream_url
-                    info["_resolved_ext"] = ext
-                    info["_resolved_hls"] = is_hls
-                    break
+                    item["_resolved_stream_url"] = stream_url
+                    item["_resolved_ext"] = ext
+                    item["_resolved_hls"] = is_hls
+                    return item, None, False
             except ValueError:
                 raise
             except Exception as exc:
                 last_err = exc
                 msg = str(exc).lower()
+                if _is_yt_bot_error(msg):
+                    target_bot_blocked = True
+                    hit_bot_block = True
+                    continue
+                target_bot_blocked = False
                 if "video is not available" in msg or "private video" in msg or "unavailable" in msg:
-                    # This entry is dead/blocked — skip straight to next candidate
                     break
                 if is_url and "live stream" in msg:
                     raise ValueError(
                         "Link này là livestream hoặc bản ghi livestream chưa hỗ trợ phát nhạc trực tiếp."
                     ) from exc
-        if info:
+        if target_bot_blocked:
+            break
+    return None, last_err, hit_bot_block
+
+
+def _collect_flat_candidates(
+    prefix: str,
+    search_queries: list[str],
+    flat_opts: dict[str, Any],
+    expected_title: str,
+    expected_artist: str,
+    expected_duration: int,
+    has_expected: bool,
+) -> list[str]:
+    import yt_dlp
+
+    scored: dict[str, tuple[float, str]] = {}
+    for sq in search_queries:
+        try:
+            with yt_dlp.YoutubeDL(flat_opts) as ydl:
+                flat = ydl.extract_info(f"{prefix}{sq}", download=False)
+            for entry in (flat or {}).get("entries") or []:
+                if not isinstance(entry, dict) or entry.get("live_status") == "is_live":
+                    continue
+                vid = str(entry.get("id") or "").strip()
+                u = str(entry.get("url") or "").strip()
+                if prefix.startswith("ytsearch") and _YT_ID_RE.fullmatch(vid):
+                    u = f"https://www.youtube.com/watch?v={vid}"
+                if not u:
+                    continue
+                sc = _score_audio_candidate(entry, expected_title, expected_artist, expected_duration) if has_expected else 0.0
+                prev = scored.get(u)
+                if prev is None or sc > prev[0]:
+                    scored[u] = (sc, u)
+        except Exception:
+            continue
+        if has_expected and any(sc >= 60.0 for sc, _ in scored.values()):
+            break
+        if not has_expected and scored:
             break
 
+    if has_expected:
+        ranked = sorted(scored.values(), key=lambda x: x[0], reverse=True)
+        min_accept = 10.0 if expected_artist else -10.0
+        return [u for sc, u in ranked if sc >= min_accept]
+    return [u for _, u in scored.values()]
+
+
+def _extract_ytdlp_sync(
+    query: str,
+    expected_title: str = "",
+    expected_artist: str = "",
+    expected_duration: int = 0,
+) -> dict[str, Any]:
+    is_url = query.startswith(("http://", "https://"))
+    sc_search_match = None if is_url else _SC_SEARCH_PREFIX_RE.match(query.strip())
+    is_sc_source = bool(sc_search_match or (is_url and _SOUNDCLOUD_URL_RE.match(query)))
+    clean_query = _normalize_youtube_url(query) if is_url else (
+        sc_search_match.group(1).strip() if sc_search_match else query.strip()
+    )
+    has_expected = bool(expected_title or expected_artist)
+    search_prefix = "scsearch5:" if sc_search_match else ("ytsearch5:" if has_expected else "ytsearch3:")
+
+    flat_opts: dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": True,
+        "socket_timeout": 10,
+        "cachedir": False,
+    }
+    cookie_path = _cookie_file_path()
+    if cookie_path:
+        flat_opts["cookiefile"] = cookie_path
+
+    candidate_urls: list[str] = []
+    if is_url:
+        candidate_urls = [clean_query]
+    else:
+        search_queries = [clean_query]
+        if expected_title and expected_artist:
+            topic_q = f"{expected_title} {expected_artist} topic".strip()
+            if topic_q.lower() != clean_query.lower():
+                search_queries.insert(0, topic_q)
+        stripped = re.sub(r"\s+audio$", "", clean_query, flags=re.IGNORECASE).strip()
+        if stripped and stripped.lower() != clean_query.lower() and stripped not in search_queries:
+            search_queries.append(stripped)
+        candidate_urls = _collect_flat_candidates(
+            search_prefix,
+            search_queries,
+            flat_opts,
+            expected_title,
+            expected_artist,
+            expected_duration,
+            has_expected,
+        )
+
+    base_opts = _build_ytdlp_base_opts()
+    attempts: list[dict[str, Any]] = (
+        [base_opts]
+        if is_sc_source
+        else [
+            base_opts,
+            {**base_opts, "extractor_args": {"youtube": {"player_client": ["android"]}}},
+            {**base_opts, "extractor_args": {"youtube": {"player_client": ["tv"]}}},
+        ]
+    )
+
+    info: dict[str, Any] | None = None
+    last_err: Exception | None = None
+    hit_bot_block = False
+    if candidate_urls:
+        info, last_err, hit_bot_block = _try_extract_ytdlp_candidates(candidate_urls, attempts, is_url=is_url)
+
+    # Fallback to SoundCloud when YouTube finds no match or blocks the server IP with bot verification.
+    if info is None and not is_sc_source:
+        sc_exp_title = expected_title
+        sc_exp_artist = expected_artist
+        sc_queries: list[str] = []
+        if is_url:
+            if "youtube.com" in clean_query.lower() or "youtu.be" in clean_query.lower():
+                yt_title, yt_author = _fetch_youtube_oembed_title(clean_query)
+                if yt_title:
+                    sc_queries.append(yt_title)
+                    sc_exp_title = sc_exp_title or yt_title
+                    sc_exp_artist = sc_exp_artist or yt_author
+        else:
+            primary_artist = expected_artist.split(",", 1)[0].strip() if expected_artist else ""
+            if expected_title and primary_artist:
+                sc_queries.append(f"{expected_title} {primary_artist}".strip())
+            sc_queries.append(clean_query)
+            if expected_title and expected_title.lower() != clean_query.lower():
+                sc_queries.append(expected_title)
+
+        if sc_queries:
+            sc_candidates = _collect_flat_candidates(
+                "scsearch5:",
+                sc_queries,
+                flat_opts,
+                sc_exp_title,
+                sc_exp_artist,
+                expected_duration,
+                bool(sc_exp_title or sc_exp_artist),
+            )
+            if sc_candidates:
+                sc_info, sc_err, _ = _try_extract_ytdlp_candidates(sc_candidates, [base_opts], is_url=False)
+                if sc_info:
+                    info = sc_info
+                    is_sc_source = True
+                elif sc_err and not last_err:
+                    last_err = sc_err
+
     if not info:
+        if hit_bot_block:
+            raise ValueError(
+                "YouTube đang chặn IP máy chủ (bot-check) và không có bản thay thế trên SoundCloud. Hãy dán link SoundCloud, dùng `sc: tên bài`, hoặc cấu hình YOUTUBE_COOKIES_B64."
+            ) from last_err
         if last_err:
             raise ValueError("Không lấy được luồng nhạc từ nguồn này (riêng tư, bị giới hạn hoặc đang lỗi). Hãy thử link khác hoặc nhập tên bài hát.") from last_err
+        if has_expected:
+            raise ValueError("Không tìm thấy đúng bản nhạc khớp tên và nghệ sĩ.")
         raise ValueError("Không tìm thấy kết quả nhạc phù hợp.")
 
     stream_url = info["_resolved_stream_url"]
@@ -1877,11 +2021,12 @@ def install_study_audio(app: web.Application, dashboard) -> None:
         title_hint = str(body.get("title") or "").strip()
         artist_hint = str(body.get("artist") or "").strip()
         dur_hint = int(body.get("duration") or 0)
+        req_sid = str(body.get("streamId") or "").strip()
         if not source_url and not search_q:
             return web.json_response({"ok": False}, status=200)
         is_sc = "soundcloud.com" in source_url.lower()
         target = source_url or search_q
-        sid = _stream_id_for(f"sc:{source_url}" if is_sc else target)
+        sid = req_sid if re.fullmatch(r"[a-f0-9]{16}", req_sid) else _stream_id_for(f"sc:{source_url}" if is_sc else target)
         cached = _STREAM_CACHE.get(sid)
         if cached and (time.time() - cached.get("created_at", 0.0)) < 20 * 60:
             return web.json_response({"ok": True, "cached": True}, headers={"Cache-Control": "no-store"})
@@ -1964,65 +2109,77 @@ def install_study_audio(app: web.Application, dashboard) -> None:
                     out_lines.append(_reg(st))
             return "\n".join(out_lines) + "\n", segs
 
+        async def _refresh_stream_entry(current_entry: dict[str, Any]) -> dict[str, Any] | None:
+            refreshed = None
+            src_u = str(current_entry.get("sourceUrl") or "").strip()
+            if src_u:
+                try:
+                    refreshed = await _extract_ytdlp(
+                        src_u,
+                        expected_title=title_hint,
+                        expected_artist=artist_hint,
+                        expected_duration=dur_hint,
+                    )
+                except Exception:
+                    refreshed = None
+            if not refreshed and search_q and len(search_q) <= 240:
+                try:
+                    refreshed = await _extract_ytdlp(
+                        search_q,
+                        expected_title=title_hint,
+                        expected_artist=artist_hint,
+                        expected_duration=dur_hint,
+                    )
+                except Exception:
+                    refreshed = None
+            if refreshed:
+                _cache_resolved_info(sid, refreshed)
+                return _STREAM_CACHE[sid]
+            return None
+
         try:
             session = await _get_stream_session()
+            tok_val = request.query.get("token", "").strip()
+
+            def _hls_response(m3u8_text: str, active_entry: dict[str, Any], base_u: str) -> web.Response:
+                rewritten, segs = _rewrite_m3u8(m3u8_text, sid, tok_val, base_u)
+                active_entry["segments"] = segs
+                return web.Response(
+                    text=rewritten,
+                    content_type="application/vnd.apple.mpegurl",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+                )
+
             if entry.get("isHls") or ".m3u8" in str(entry.get("streamUrl") or "").lower():
-                tok_val = request.query.get("token", "").strip()
                 manifest_url = entry["streamUrl"]
                 m_headers = {k: v for k, v in req_headers.items() if k.lower() != "range"}
                 async with session.get(manifest_url, headers=m_headers) as m_resp:
                     if m_resp.status in (403, 410) and (entry.get("sourceUrl") or search_q):
-                        refreshed = None
-                        if entry.get("sourceUrl"):
-                            try:
-                                refreshed = await _extract_ytdlp(entry["sourceUrl"])
-                            except Exception:
-                                refreshed = None
-                        if not refreshed and search_q and len(search_q) <= 240:
-                            refreshed = await _extract_ytdlp(search_q)
-                        if refreshed:
-                            _cache_resolved_info(sid, refreshed)
-                            entry = _STREAM_CACHE[sid]
+                        new_entry = await _refresh_stream_entry(entry)
+                        if new_entry:
+                            entry = new_entry
                             manifest_url = entry["streamUrl"]
                             m_headers = dict(entry.get("headers") or {})
                             async with session.get(manifest_url, headers=m_headers) as m_retry:
                                 if m_retry.status != 200:
                                     return web.Response(text="HLS manifest unavailable", status=502)
-                                raw_m3u8 = await m_retry.text()
-                                rewritten, segs = _rewrite_m3u8(raw_m3u8, sid, tok_val, manifest_url)
-                                entry["segments"] = segs
-                                return web.Response(
-                                    text=rewritten,
-                                    content_type="application/vnd.apple.mpegurl",
-                                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-                                )
+                                return _hls_response(await m_retry.text(), entry, manifest_url)
                     if m_resp.status != 200:
                         return web.Response(text="HLS manifest unavailable", status=502)
-                    raw_m3u8 = await m_resp.text()
-                    rewritten, segs = _rewrite_m3u8(raw_m3u8, sid, tok_val, manifest_url)
-                    entry["segments"] = segs
-                    return web.Response(
-                        text=rewritten,
-                        content_type="application/vnd.apple.mpegurl",
-                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-                    )
+                    return _hls_response(await m_resp.text(), entry, manifest_url)
 
             async with session.get(entry["streamUrl"], headers=req_headers) as upstream:
                 if upstream.status in (403, 410) and (entry.get("sourceUrl") or search_q):
-                    # Upstream signed URL expired or blocked: refresh via sourceUrl, falling back to search_q
-                    refreshed = None
-                    if entry.get("sourceUrl"):
-                        try:
-                            refreshed = await _extract_ytdlp(entry["sourceUrl"])
-                        except Exception:
-                            refreshed = None
-                    if not refreshed and search_q and len(search_q) <= 240:
-                        refreshed = await _extract_ytdlp(search_q)
-                    if refreshed:
-                        entry["streamUrl"] = refreshed["streamUrl"]
-                        entry["headers"] = refreshed["headers"]
-                        entry["created_at"] = time.time()
-                        req_headers = dict(entry["headers"])
+                    new_entry = await _refresh_stream_entry(entry)
+                    if new_entry:
+                        entry = new_entry
+                        req_headers = dict(entry.get("headers") or {})
+                        if entry.get("isHls") or ".m3u8" in str(entry.get("streamUrl") or "").lower():
+                            m_headers = {k: v for k, v in req_headers.items() if k.lower() != "range"}
+                            async with session.get(entry["streamUrl"], headers=m_headers) as m_retry:
+                                if m_retry.status != 200:
+                                    return web.Response(text="HLS manifest unavailable", status=502)
+                                return _hls_response(await m_retry.text(), entry, entry["streamUrl"])
                         if "Range" in request.headers:
                             req_headers["Range"] = request.headers["Range"]
                         async with session.get(entry["streamUrl"], headers=req_headers) as retry_up:
